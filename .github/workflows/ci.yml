@@ -34,7 +34,8 @@ jobs:
         run: |
           # the build is deterministic apart from its commit/date line
           cmp -s <(grep -v 'name="tinyscan-build"' dist/tinyscan-ide.html) <(grep -v 'name="tinyscan-build"' tinyscan-ide.html) ||
-            echo "::warning::tinyscan-ide.html is out of date: run node tools/build-single.mjs --out tinyscan-ide.html"
+            { echo "::warning::tinyscan-ide.html is out of date: run node tools/build-single.mjs --out tinyscan-ide.html"
+              node -e 'const fs=require("fs"),s=(f)=>fs.readFileSync(f,"latin1").replace(/<meta name="tinyscan-build"[^>]*>/,"");const a=s(process.argv[1]),b=s(process.argv[2]);let i=0;while(i<a.length&&a[i]===b[i])i++;console.log("sizes",a.length,b.length,"first difference at",i);console.log("built:    ",JSON.stringify(a.slice(i-80,i+80)));console.log("committed:",JSON.stringify(b.slice(i-80,i+80)))' dist/tinyscan-ide.html tinyscan-ide.html; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tinyscan-ide
