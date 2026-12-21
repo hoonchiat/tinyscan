@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0-dev
+
+In development; not released yet. The latest release is 1.0.0.
+
 ## 1.0.0
 
 The first release.

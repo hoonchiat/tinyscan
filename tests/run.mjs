@@ -694,13 +694,13 @@ await t('IDE board profiles match the Arduino sketch, pin for pin', () => {
 
 await t('one version everywhere: IDE, package.json, Arduino library, changelog, docs', async () => {
   const { VERSION } = await import('../ide/js/version.js');
-  ok(/^\d+\.\d+\.\d+$/.test(VERSION), 'semver');
+  ok(/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(VERSION), 'semver');
   eq(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version, VERSION, 'package.json');
   eq(/^version=(.*)$/m.exec(readFileSync(join(root, 'runtime/library.properties'), 'utf8'))[1], VERSION, 'library.properties');
   eq(/^## (\S+)/m.exec(readFileSync(join(root, 'CHANGELOG.md'), 'utf8'))[1], VERSION, 'latest CHANGELOG entry');
   eq(/\*\*Version (\S+)\*\*/.exec(readFileSync(join(root, 'README.md'), 'utf8'))[1], VERSION, 'README');
   for (const d of ['INSTALL', 'USER_GUIDE', 'LANGUAGE']) {
-    eq(/^For TinyScan (\d+\.\d+\.\d+)\./m.exec(readFileSync(join(root, `docs/${d}.md`), 'utf8'))?.[1], VERSION, `docs/${d}.md`);
+    eq(/^For TinyScan (\d+\.\d+\.\d+(?:-[\w.]+)?)\./m.exec(readFileSync(join(root, `docs/${d}.md`), 'utf8'))?.[1], VERSION, `docs/${d}.md`);
   }
 });
 
