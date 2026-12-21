@@ -44,6 +44,7 @@ end
 | Compiler | `ide/js/compiler.js` | Source → bytecode image, in the browser (and in Node for the CLI). |
 | Simulator | `ide/js/vm.js` | The same VM in JavaScript, step by step. A test checks it gives exactly the same results as the C VM. |
 | IDE | `ide/` | Editor with syntax highlighting and live errors, simulated IO panel, watch/force, breakpoints, trace plot, bytecode view, Web Serial upload and live debugging. Plain static files, no build step. |
+| ESP32 port | `ports/esp-idf` | Native ESP-IDF 5.x app for ESP32 / S3 / C3: GPIO, ADC, PWM, program kept in NVS, link over UART or built-in USB. |
 | Host tools | `host/`, `tools/` | `tsrun` (run an image on the PC), `tsdev` (a fake device on stdin/stdout), `tsc` (CLI compiler). |
 
 ## Quick start
@@ -55,7 +56,10 @@ node tools/serve.mjs            # then open http://localhost:8080/
 Use Chrome or Edge to upload to a board (the Web Serial API needs `https://`
 or `http://localhost`). The simulator works in any modern browser.
 
-To run a real board, flash `runtime/examples/tinyscan_basic/tinyscan_basic.ino`
+For ESP32 boards, build and flash the ESP-IDF port: see
+[ports/esp-idf](ports/esp-idf/README.md).
+
+For Arduino-compatible boards, flash `runtime/examples/tinyscan_basic/tinyscan_basic.ino`
 once (copy the `runtime` folder into your Arduino `libraries` folder as
 `TinyScan`, and edit the pin tables in the sketch). Then in the IDE choose
 **Device → Connect → Upload**. The program is stored in EEPROM and runs again

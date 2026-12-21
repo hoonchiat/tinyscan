@@ -1,0 +1,222 @@
+/*
+ * TinyScan runtime for ESP32 chips (ESP-IDF 5.x).
+ *
+ * - IO: GPIO digital in/out, ADC1 oneshot analog in, LEDC PWM analog out
+ *   (pin map in board.h).
+ * - Host link: UART or USB Serial/JTAG (menuconfig -> TinyScan).
+ * - The program is stored in NVS and starts again at power-up.
+ */
+#include <stdbool.h>
+#include <string.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "driver/gpio.h"
+#include "driver/ledc.h"
+#include "esp_adc/adc_oneshot.h"
+#include "esp_timer.h"
+#include "nvs.h"
+#include "nvs_flash.h"
+#include "sdkconfig.h"
+
+#if CONFIG_TINYSCAN_LINK_USB_SERIAL_JTAG
+#include "driver/usb_serial_jtag.h"
+#else
+#include "driver/uart.h"
+#endif
+
+#include "ts_runtime.h"
+#include "board.h"
+
+#define COUNT(a) (sizeof(a) / sizeof((a)[0]))
+#define N_DI COUNT(DI_PINS)
+#define N_DO COUNT(DO_PINS)
+#define N_AI COUNT(AI_PINS)
+#define N_AO COUNT(AO_PINS)
+
+_Static_assert(N_DI <= 255 && N_DO <= 255 && N_AI <= 255 && N_AO <= 255, "too many pins");
+_Static_assert(N_AO <= LEDC_CHANNEL_MAX, "more AO pins than LEDC channels");
+_Static_assert(CONFIG_TINYSCAN_STACK_MAX <= 255, "stack too deep");
+
+static uint8_t prog[CONFIG_TINYSCAN_PROG_MAX];
+static int32_t vars[CONFIG_TINYSCAN_VARS_MAX];
+static int32_t stack_mem[CONFIG_TINYSCAN_STACK_MAX];
+
+static adc_oneshot_unit_handle_t adc_unit[2];
+static adc_unit_t ai_unit[N_AI];
+static adc_channel_t ai_chan[N_AI];
+static bool ai_ok[N_AI];
+static int32_t ao_last[N_AO];
+static nvs_handle_t nvs;
+
+#define LEDC_RES LEDC_TIMER_10_BIT
+#define LEDC_MAXDUTY ((1u << 10) - 1u)
+
+/* ------------------------------------------------------------------ IO */
+
+int32_t ts_hal_read(uint8_t kind, uint8_t ch)
+{
+    if (kind == TS_IO_DI)
+        return gpio_get_level(DI_PINS[ch]) == DI_ACTIVE_LEVEL;
+    if (kind == TS_IO_AI && ai_ok[ch]) {
+        int raw = 0;
+        if (adc_oneshot_read(adc_unit[ai_unit[ch]], ai_chan[ch], &raw) == ESP_OK)
+            return raw;
+    }
+    return 0;
+}
+
+void ts_hal_write(uint8_t kind, uint8_t ch, int32_t v)
+{
+    if (kind == TS_IO_DO) {
+        gpio_set_level(DO_PINS[ch], v ? DO_ACTIVE_LEVEL : !DO_ACTIVE_LEVEL);
+        return;
+    }
+    if (v < 0) v = 0;
+    if (v > 1000) v = 1000;
+    if (v == ao_last[ch]) return; /* LEDC updates are not free: skip repeats */
+    ao_last[ch] = v;
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)ch, (uint32_t)v * LEDC_MAXDUTY / 1000u);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)ch);
+}
+
+static void io_init(void)
+{
+    size_t i;
+    for (i = 0; i < N_DI; i++) {
+        gpio_reset_pin(DI_PINS[i]);
+        gpio_set_direction(DI_PINS[i], GPIO_MODE_INPUT);
+        gpio_set_pull_mode(DI_PINS[i], DI_ACTIVE_LEVEL ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);
+    }
+    for (i = 0; i < N_DO; i++) {
+        gpio_reset_pin(DO_PINS[i]);
+        gpio_set_direction(DO_PINS[i], GPIO_MODE_OUTPUT);
+        gpio_set_level(DO_PINS[i], !DO_ACTIVE_LEVEL);
+    }
+    for (i = 0; i < N_AI; i++) {
+        adc_oneshot_chan_cfg_t cc = { .atten = ADC_ATTEN_DB_12, .bitwidth = ADC_BITWIDTH_12 };
+        if (adc_oneshot_io_to_channel(AI_PINS[i], &ai_unit[i], &ai_chan[i]) != ESP_OK) continue;
+        if (!adc_unit[ai_unit[i]]) {
+            adc_oneshot_unit_init_cfg_t uc = { .unit_id = ai_unit[i] };
+            if (adc_oneshot_new_unit(&uc, &adc_unit[ai_unit[i]]) != ESP_OK) continue;
+        }
+        ai_ok[i] = adc_oneshot_config_channel(adc_unit[ai_unit[i]], ai_chan[i], &cc) == ESP_OK;
+    }
+    if (N_AO) {
+        ledc_timer_config_t t = {
+            .speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_RES,
+            .timer_num = LEDC_TIMER_0, .freq_hz = AO_FREQ_HZ, .clk_cfg = LEDC_AUTO_CLK,
+        };
+        ESP_ERROR_CHECK(ledc_timer_config(&t));
+    }
+    for (i = 0; i < N_AO; i++) {
+        ledc_channel_config_t c = {
+            .gpio_num = AO_PINS[i], .speed_mode = LEDC_LOW_SPEED_MODE,
+            .channel = (ledc_channel_t)i, .timer_sel = LEDC_TIMER_0, .duty = 0, .hpoint = 0,
+        };
+        ESP_ERROR_CHECK(ledc_channel_config(&c));
+    }
+}
+
+/* ------------------------------------------------------------------ time */
+
+uint32_t ts_hal_millis(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+uint32_t ts_hal_micros(void) { return (uint32_t)esp_timer_get_time(); }
+
+/* ------------------------------------------------------------------ link */
+
+#if CONFIG_TINYSCAN_LINK_USB_SERIAL_JTAG
+static void link_init(void)
+{
+    usb_serial_jtag_driver_config_t c = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    c.rx_buffer_size = 1024;
+    c.tx_buffer_size = 1024;
+    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&c));
+}
+static int link_read(uint8_t *buf, size_t max, TickType_t wait)
+{
+    return usb_serial_jtag_read_bytes(buf, max, wait);
+}
+void ts_hal_tx(const uint8_t *buf, uint16_t len)
+{
+    usb_serial_jtag_write_bytes(buf, len, pdMS_TO_TICKS(100));
+}
+#else
+static void link_init(void)
+{
+    uart_config_t c = {
+        .baud_rate = CONFIG_TINYSCAN_UART_BAUD, .data_bits = UART_DATA_8_BITS,
+        .parity = UART_PARITY_DISABLE, .stop_bits = UART_STOP_BITS_1,
+        .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT,
+    };
+    ESP_ERROR_CHECK(uart_driver_install(CONFIG_TINYSCAN_UART_NUM, 1024, 1024, 0, NULL, 0));
+    ESP_ERROR_CHECK(uart_param_config(CONFIG_TINYSCAN_UART_NUM, &c));
+}
+static int link_read(uint8_t *buf, size_t max, TickType_t wait)
+{
+    return uart_read_bytes(CONFIG_TINYSCAN_UART_NUM, buf, (uint32_t)max, wait);
+}
+void ts_hal_tx(const uint8_t *buf, uint16_t len)
+{
+    uart_write_bytes(CONFIG_TINYSCAN_UART_NUM, buf, len);
+}
+#endif
+
+/* ------------------------------------------------------------------ storage */
+
+int ts_hal_store(const uint8_t *img, uint16_t len)
+{
+    if (nvs_set_blob(nvs, "prog", img, len) != ESP_OK) return -1;
+    return nvs_commit(nvs) == ESP_OK ? 0 : -1;
+}
+
+uint16_t ts_hal_load(uint8_t *buf, uint16_t max)
+{
+    size_t len = max;
+    if (nvs_get_blob(nvs, "prog", buf, &len) != ESP_OK) return 0;
+    return (uint16_t)len; /* the VM checks the CRC before running it */
+}
+
+static void storage_init(void)
+{
+    esp_err_t e = nvs_flash_init();
+    if (e == ESP_ERR_NVS_NO_FREE_PAGES || e == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        e = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(e);
+    ESP_ERROR_CHECK(nvs_open("tinyscan", NVS_READWRITE, &nvs));
+}
+
+/* ------------------------------------------------------------------ main */
+
+void app_main(void)
+{
+    ts_rt_config_t cfg;
+
+    storage_init();
+    io_init();
+    link_init();
+
+    memset(&cfg, 0, sizeof cfg);
+    cfg.mem.vars = vars;
+    cfg.mem.vars_max = CONFIG_TINYSCAN_VARS_MAX;
+    cfg.mem.stack = stack_mem;
+    cfg.mem.stack_max = CONFIG_TINYSCAN_STACK_MAX;
+    cfg.mem.n_ch[TS_IO_DI] = N_DI;
+    cfg.mem.n_ch[TS_IO_DO] = N_DO;
+    cfg.mem.n_ch[TS_IO_AI] = N_AI;
+    cfg.mem.n_ch[TS_IO_AO] = N_AO;
+    cfg.prog = prog;
+    cfg.prog_max = CONFIG_TINYSCAN_PROG_MAX;
+    ts_rt_init(&cfg);
+
+    /* Waiting at most one tick (1 ms) for link bytes keeps the scan on time
+     * and lets the idle task run, so the task watchdog stays quiet. */
+    for (;;) {
+        uint8_t buf[64];
+        int n = link_read(buf, sizeof buf, 1);
+        for (int i = 0; i < n; i++) ts_rt_rx(buf[i]);
+        ts_rt_poll();
+    }
+}

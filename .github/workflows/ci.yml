@@ -20,3 +20,17 @@ jobs:
           avr-gcc -mmcu=atmega328p -Os -std=c99 -Wall -Wextra -Werror -c -Iruntime/src runtime/src/tinyscan_vm.c -o vm.o
           avr-gcc -mmcu=atmega328p -Os -std=c99 -Wall -Wextra -Werror -c -Iruntime/src runtime/src/ts_runtime.c -o rt.o
           avr-size vm.o rt.o
+
+  esp-idf:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target: [esp32, esp32s3, esp32c3]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build ESP-IDF port (${{ matrix.target }})
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.3.2
+          target: ${{ matrix.target }}
+          path: ports/esp-idf

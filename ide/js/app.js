@@ -11,7 +11,9 @@ const $ = (s) => document.querySelector(s);
 const BOARDS = [
   DEFAULT_BOARD,
   { name: 'Arduino Uno', DI: 6, DO: 6, AI: 6, AO: 3 },
-  { name: 'ESP32', DI: 8, DO: 8, AI: 6, AO: 4 },
+  { name: 'ESP32 (IDF port)', DI: 4, DO: 4, AI: 4, AO: 2 },
+  { name: 'ESP32-S3 (IDF port)', DI: 4, DO: 4, AI: 2, AO: 2 },
+  { name: 'ESP32-C3 (IDF port)', DI: 2, DO: 2, AI: 3, AO: 1 },
   { name: 'RP2040 Pico', DI: 8, DO: 8, AI: 3, AO: 4 },
   { name: 'Tiny (ATtiny85)', DI: 2, DO: 2, AI: 1, AO: 1 },
 ];
@@ -216,7 +218,13 @@ async function devConnect() {
     S.dev = new SerialDevice();
     S.dev.onDisconnect = () => devGone();
     S.link = await S.dev.connect(115200);
-    S.devInfo = await S.link.info();
+    // Boards that reset when the port opens (ESP32, Uno) need a moment to boot.
+    for (let attempt = 1; ; attempt++) {
+      try { S.devInfo = await S.link.info(); break; } catch (e) {
+        if (attempt >= 4) throw e;
+        log(`no answer yet, retrying (${attempt})…`);
+      }
+    }
     const i = S.devInfo;
     log(`connected: protocol ${i.proto}, max program ${i.progMax} B, ${i.varsMax} vars, stack ${i.stackMax}, IO DI${i.ch[0]} DO${i.ch[1]} AI${i.ch[2]} AO${i.ch[3]}, state ${STATE_NAMES[i.state]}`);
     const devBoard = { name: 'Connected device', DI: i.ch[0], DO: i.ch[1], AI: i.ch[2], AO: i.ch[3] };

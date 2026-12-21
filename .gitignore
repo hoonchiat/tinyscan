@@ -4,3 +4,7 @@ host/tsdev
 *.o
 node_modules/
 .DS_Store
+ports/esp-idf/build/
+ports/esp-idf/sdkconfig
+ports/esp-idf/sdkconfig.old
+ports/esp-idf/dependencies.lock
