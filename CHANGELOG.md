@@ -56,6 +56,10 @@ In development; not released yet. The latest release is 1.0.0.
   moves to the model the error suggests, or a current one from your key's
   list, and asks again. A busy provider (429, 5xx) is asked again after 2
   and 6 s; a request ends after 2 minutes.
+  Prompts can be used again: ↑/↓ in the input box, a **Recent** list (last
+  50, kept in the browser), and **Edit** / **Resend** on each sent message,
+  which take the conversation back to that point. A failed message goes
+  back into the box.
 - **⟲ Cold** button; the watch list opens arrays into their elements; the
   simulator keeps retained values in the browser.
 - The IDE tells you when a board's firmware is too old for a program.

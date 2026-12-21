@@ -90,6 +90,8 @@ bug, and a reboot is the safe answer.
   sees your program and can replace the editor's text (undoable), and it
   compiles and simulates, but it cannot upload or flash: that stays a
   button you press. Read what it wrote before you upload to a machine.
+  Your last 50 AI prompts are kept in the browser's storage too (for
+  **Recent** and ↑/↓); don't put secrets in a prompt.
 - The MCP server (`tools/mcp-server.mjs`) only compiles and simulates. Over
   HTTP it listens on 127.0.0.1, refuses requests from non-local web pages
   (DNS rebinding), takes at most 1 MB per request, and can require a token

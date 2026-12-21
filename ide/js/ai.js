@@ -277,4 +277,19 @@ export class Chat {
       throw e;
     }
   }
+
+  // Go back to an earlier point (a length of msgs recorded before a send):
+  // that message and everything after it are forgotten.
+  rewind(mark) {
+    if (!(mark >= 0 && mark <= this.msgs.length)) throw new Error('no such point in the conversation');
+    this.msgs.length = mark;
+  }
+}
+
+// The prompts the person sent, newest last: a repeat moves to the end.
+export const HISTORY_MAX = 50;
+export function addHistory(list, text, max = HISTORY_MAX) {
+  const t = text.trim();
+  if (!t) return list;
+  return [...list.filter((x) => x !== t), t].slice(-max);
 }

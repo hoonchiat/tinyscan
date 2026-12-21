@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { complete, expand, declared } from '../ide/js/complete.js';
 import { makeTools, ToolError } from '../ide/js/aitools.js';
-import { Chat, listModels, API_HOSTS, modelRefused, pickModel, RETRY_MS, LIMITS } from '../ide/js/ai.js';
+import { Chat, listModels, API_HOSTS, modelRefused, pickModel, RETRY_MS, LIMITS, addHistory } from '../ide/js/ai.js';
 import { boardByName } from '../ide/js/boards.js';
 
 export async function aiTests({ t, eq, ok, root }) {
@@ -176,6 +176,38 @@ export async function aiTests({ t, eq, ok, root }) {
         .catch((e) => { err = e; });
       eq(err.name, 'AbortError');
     } finally { RETRY_MS.splice(0, RETRY_MS.length, ...saved); }
+  });
+
+  await t('AI chat: an earlier message can be edited or sent again (rewind); prompt history', async () => {
+    const replies = {
+      anthropic: (n) => ({ content: [{ type: 'text', text: `reply ${n}` }], stop_reason: 'end_turn' }),
+      openai: (n) => ({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: `reply ${n}` } }] }),
+      gemini: (n) => ({ candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: `reply ${n}` }] } }] }),
+    };
+    for (const p of Object.keys(replies)) {
+      let n = 0;
+      const sent = [];
+      const f = async (url, init) => { sent.push(JSON.parse(init.body)); return new Response(JSON.stringify(replies[p](++n))); };
+      const chat = new Chat(p);
+      const say = (text) => chat.send({ key: 'K', model: 'm', text, tools: makeTools(ctx), system: 's', fetch: f });
+      await say('one');
+      const mark = chat.msgs.length;
+      await say('two');
+      const full = chat.msgs.length;
+      chat.rewind(mark);
+      eq(chat.msgs.length, mark, `${p}: back to before "two"`);
+      await say('two, changed');
+      eq(chat.msgs.length, full, `${p}: same shape again`);
+      const body = JSON.stringify(sent.at(-1));
+      ok(body.includes('two, changed') && body.includes('one') && body.includes('reply 1') && !body.includes('"two"') && !body.includes('reply 2'), `${p}: the edited message replaces the old one`);
+      let err = null;
+      try { chat.rewind(full + 1); } catch (e) { err = e; }
+      ok(err, `${p}: no rewind past the end`);
+    }
+    let h = [];
+    for (const x of ['a', ' b ', '', 'a', 'c']) h = addHistory(h, x);
+    eq(h, ['b', 'a', 'c'], 'a repeat moves to the end; blank is not kept');
+    eq(addHistory(['1', '2', '3'], '4', 3), ['2', '3', '4'], 'only the newest are kept');
   });
 
   await t('the IDE may reach only the three AI APIs (CSP), in the folder and the single file', () => {

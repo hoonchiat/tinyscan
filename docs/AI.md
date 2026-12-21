@@ -59,6 +59,22 @@ at once; **Undo** brings back what you had. A program in its answer has a
 **Put in editor** button. **Stop** ends an answer; **New chat** forgets the
 conversation.
 
+To use a prompt again:
+
+- **↑ / ↓** in the input box step through the prompts you sent before, as
+  in a terminal (on a box of several lines, from its first or last line).
+- **Recent** lists your last 50 prompts; pick one to put it in the box.
+  They are kept in this browser (`tinyscan.ai.history`), not sent anywhere
+  until you send one.
+- Each message you sent has **Edit** and **Resend**. **Edit** puts it in the
+  box to change (Esc or **Cancel** stops editing); **Resend** sends it again
+  as it is. Either way the conversation goes back to that point: the
+  message and everything after it are dropped, and the model answers as if
+  they never happened. Changes it made to your program stay in the editor:
+  **Undo** takes them back.
+- When a message fails (no network, a refused key, **Stop**), it is marked
+  with a dashed line and put back in the box, ready to send again.
+
 Your key is sent only to the provider you chose, straight from your
 browser. It stays in memory until you close the page, unless you tick
 **remember**: then it is kept in this browser's storage (anyone who can use

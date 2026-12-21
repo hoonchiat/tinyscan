@@ -4,7 +4,7 @@
 // Keys are sent only to the chosen provider. They stay in memory unless the
 // person ticks "remember" (then localStorage, per provider).
 
-import { Chat, PROVIDERS, listModels, modelRefused, pickModel } from './ai.js';
+import { Chat, PROVIDERS, listModels, modelRefused, pickModel, addHistory } from './ai.js';
 import { makeTools, INSTRUCTIONS } from './aitools.js';
 
 const K = (s) => `tinyscan.ai.${s}`;
@@ -22,6 +22,13 @@ export function initAI(ctx) {
     editor: { get: ctx.getSource, set: ctx.setSource },
   });
   let chat = null, busy = null;
+  // an earlier message being edited: { bubble, mark }
+  let editing = null;
+  const editBar = $('#aiEditing'), histSel = $('#aiHistory');
+  // prompts sent before, newest last (kept in this browser)
+  let history = [];
+  try { history = JSON.parse(get('history') ?? '[]').filter((x) => typeof x === 'string'); } catch { /* bad entry */ }
+  let histPos = history.length, draft = '';
 
   prov.innerHTML = '';
   for (const [id, p] of Object.entries(PROVIDERS)) {
@@ -44,6 +51,7 @@ export function initAI(ctx) {
   }
   function newChat() {
     busy?.abort();
+    stopEditing();
     chat = new Chat(prov.value);
     log.textContent = '';
     const h = document.createElement('div');
@@ -124,14 +132,97 @@ export function initAI(ctx) {
     d.onclick = () => { open = !open; d.textContent = open ? `⚙ ${ev.name}(${args})\n${ev.result}` : `⚙ ${ev.name}(${args}) → ${first}`; };
   }
 
-  async function go() {
+  // --- reusing prompts: history, Edit and Resend ---------------------------
+  function showHistory() {
+    histSel.length = 1;
+    for (const h of [...history].reverse()) {
+      const o = document.createElement('option');
+      o.value = h;
+      const one = h.replace(/\s+/g, ' ');
+      o.textContent = one.length > 70 ? one.slice(0, 70) + '…' : one;
+      o.title = h;
+      histSel.appendChild(o);
+    }
+    histSel.disabled = !history.length;
+  }
+  function putInBox(s) {
+    text.value = s;
+    text.focus();
+    text.setSelectionRange(s.length, s.length);
+  }
+  histSel.onchange = () => {
+    if (histSel.value) putInBox(histSel.value);
+    histSel.value = '';
+    histPos = history.length;
+  };
+  // ↑ on the first line and ↓ on the last line step through the history
+  function recall(e) {
+    const v = text.value, a = text.selectionStart;
+    if (a !== text.selectionEnd || !history.length) return false;
+    if (e.key === 'ArrowUp') {
+      if (v.lastIndexOf('\n', a - 1) !== -1 || histPos === 0) return false;
+      if (histPos === history.length) draft = v;
+      histPos--;
+    } else {
+      if (v.indexOf('\n', a) !== -1 || histPos >= history.length) return false;
+      histPos++;
+    }
+    putInBox(histPos === history.length ? draft : history[histPos]);
+    return true;
+  }
+
+  function stopEditing() {
+    editing?.bubble.classList.remove('editing');
+    editing = null;
+    editBar.hidden = true;
+  }
+  $('#aiCancelEdit').onclick = () => { stopEditing(); text.value = ''; text.focus(); };
+  function edit(bubble, mark, q) {
+    if (busy) return;
+    stopEditing();
+    editing = { bubble, mark };
+    bubble.classList.add('editing');
+    editBar.hidden = false;
+    putInBox(q);
+  }
+  // forget a sent message and everything after it, in the chat and on screen
+  function rewind(bubble, mark) {
+    chat.rewind(Math.min(mark, chat.msgs.length));
+    while (bubble.nextSibling) bubble.nextSibling.remove();
+    bubble.remove();
+  }
+  function addUser(q, mark) {
+    const d = add('m user', q);
+    const acts = document.createElement('div');
+    acts.className = 'acts';
+    const b1 = document.createElement('button'), b2 = document.createElement('button');
+    b1.textContent = 'Edit';
+    b1.title = 'Change this message and send it again: the conversation goes back to this point';
+    b1.onclick = () => edit(d, mark, q);
+    b2.textContent = 'Resend';
+    b2.title = 'Send this message again: the conversation goes back to this point (changes to the editor stay: Undo takes them back)';
+    b2.onclick = () => { if (!busy) go(q, { bubble: d, mark }); };
+    acts.append(b1, b2);
+    d.appendChild(acts);
+    return d;
+  }
+
+  async function go(again, from) {
     if (busy) { busy.abort(); return; }
-    const q = text.value.trim();
+    const q = (again ?? text.value).trim();
     if (!q) return;
     if (!keys[prov.value]) { add('m err', `Enter your ${PROVIDERS[prov.value].label} API key first.`); key.focus(); return; }
     log.querySelector('.hint')?.remove();
-    add('m user', q);
-    text.value = '';
+    from ??= editing;
+    if (from) rewind(from.bubble, from.mark);
+    if (again === undefined) text.value = '';
+    stopEditing();
+    history = addHistory(history, q);
+    set('history', JSON.stringify(history));
+    histPos = history.length;
+    draft = '';
+    showHistory();
+    const bubble = addUser(q, chat.msgs.length);
     busy = new AbortController();
     send.textContent = 'Stop';
     const system = `${INSTRUCTIONS}\n\nThe person is using the TinyScan IDE; the selected board is "${ctx.board().name}". When they speak of "my program" or "this", read it with read_editor. To change their program, call write_editor with the whole new program (they can undo it), after it compiles. Show code in \`\`\`tinyscan blocks.`;
@@ -159,16 +250,24 @@ export function initAI(ctx) {
         }
       }
     } catch (e) {
+      // the message was not kept: mark it, and put it back in the box to send again
+      bubble.classList.add('failed');
+      bubble.title = 'Not sent: Resend, or change it in the box below';
       add('m err', why(e));
+      if (!text.value.trim()) putInBox(q);
     } finally {
       busy = null;
       send.textContent = 'Send';
     }
   }
-  send.onclick = go;
+  send.onclick = () => go();
   text.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); }
+    else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing && recall(e)) e.preventDefault();
+    else if (e.key === 'Escape' && editing) { e.preventDefault(); stopEditing(); text.value = ''; }
   });
+  text.addEventListener('input', () => { histPos = history.length; });
 
+  showHistory();
   showProvider();
 }

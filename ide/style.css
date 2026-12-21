@@ -101,6 +101,13 @@ main { flex: 1; display: flex; min-height: 0; }
 .ai-log .code-bar { display: flex; gap: 6px; justify-content: flex-end; }
 .ai-log .hint { color: var(--muted); padding: 6px 8px; white-space: pre-wrap; }
 .ai-input { display: flex; gap: 6px; }
+.ai-input #aiHistory { width: 86px; align-self: stretch; }
+.ai-log .m.user .acts { display: flex; gap: 4px; justify-content: flex-end; margin-top: 4px; }
+.ai-log .m.user .acts button { font-size: 11px; padding: 1px 7px; }
+.ai-log .m.user.failed { border: 1px dashed var(--err); }
+.ai-log .m.user.editing { outline: 1px solid var(--accent, #4aa3ff); }
+.ai-editing { color: var(--muted); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+.ai-editing[hidden] { display: none; }
 .ai-input textarea { flex: 1; resize: none; font: inherit; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; }
 #problems { list-style: none; margin: 0; padding: 0; font-family: var(--mono); }
 #problems li { padding: 3px 4px; cursor: pointer; border-radius: 3px; }
