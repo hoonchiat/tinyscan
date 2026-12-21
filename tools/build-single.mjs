@@ -84,8 +84,9 @@ const walk = (dir) => readdirSync(join(ide, dir)).sort().flatMap((f) => {
   const p = posix.join(dir, f);
   return statSync(join(ide, p)).isDirectory() ? walk(p) : [p];
 });
-for (const p of walk('examples')) assets[p] = { t: readFileSync(join(ide, p), 'utf8') };
-if (withFirmware) for (const p of walk('firmware')) {
+// only what the IDE loads: no stray build outputs (a compiled .tsb) from a work tree
+for (const p of walk('examples').filter((f) => /\.(tsn|json)$/.test(f))) assets[p] = { t: readFileSync(join(ide, p), 'utf8') };
+if (withFirmware) for (const p of walk('firmware').filter((f) => /\.(bin|json)$/.test(f))) {
   assets[p] = p.endsWith('.json') ? { t: readFileSync(join(ide, p), 'utf8') } : { b: readFileSync(join(ide, p)).toString('base64') };
 }
 
