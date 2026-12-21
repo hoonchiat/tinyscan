@@ -44,7 +44,10 @@ A simulation runs on simulated time, so `simulate` with 6000 cycles of
    and pick one in the model box. Providers retire models often: if the
    one in the box is refused, the IDE switches to the model the error
    names, or else to a current one your key can use, says so, and asks
-   again. It keeps that model for next time.
+   again. It keeps that model for next time. When a model is busy (Google
+   answers *high demand* at times), the IDE asks again after 2 and 6
+   seconds, and gives up on a request after 2 minutes; then send again
+   later or pick another model.
 5. Ask, for example: *"Make the LED blink twice as fast while the button is
    held"*, *"Why does my timer never fire?"* or *"Write a program for a
    pump that runs for 5 minutes every hour on an ESP32-S3"*. Press Enter to

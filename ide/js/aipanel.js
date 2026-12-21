@@ -81,7 +81,11 @@ export function initAI(ctx) {
     return d;
   }
   const note = (s) => add('m note', s);
-  const why = (e) => (e.name === 'AbortError' ? 'stopped' : e instanceof TypeError ? `could not reach ${PROVIDERS[prov.value].label} (no network, or the browser blocked the request)` : e.message);
+  const why = (e) => (e.name === 'AbortError' ? 'stopped'
+    : e instanceof TypeError ? `could not reach ${PROVIDERS[prov.value].label} (no network, or the browser blocked the request)`
+    : e.status === 429 ? `${e.message}\nYour key's limit is used up for now: wait a while, or choose another model.`
+    : e.status >= 500 ? `${e.message}\nThe provider is busy: send again later, or choose another model (↻ lists them).`
+    : e.message);
 
   // the model's text: plain text, with ``` code blocks shown as code
   function addBot(s) {

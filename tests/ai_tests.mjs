@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { complete, expand, declared } from '../ide/js/complete.js';
 import { makeTools, ToolError } from '../ide/js/aitools.js';
-import { Chat, listModels, API_HOSTS, modelRefused, pickModel } from '../ide/js/ai.js';
+import { Chat, listModels, API_HOSTS, modelRefused, pickModel, RETRY_MS, LIMITS } from '../ide/js/ai.js';
 import { boardByName } from '../ide/js/boards.js';
 
 export async function aiTests({ t, eq, ok, root }) {
@@ -142,6 +142,40 @@ export async function aiTests({ t, eq, ok, root }) {
     eq(pickModel('anthropic', ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-sonnet-4-5-20250929']), 'claude-sonnet-5-5');
     eq(pickModel('openai', ['gpt-5.2', 'gpt-5', 'gpt-5-mini', 'gpt-4o-2024-05-13', 'o3']), 'gpt-5.2');
     eq(pickModel('openai', []), null);
+  });
+
+  await t('AI providers: a busy provider is asked again; a reply in parts is one message', async () => {
+    const saved = [...RETRY_MS];
+    RETRY_MS.splice(0, RETRY_MS.length, 1, 1);
+    try {
+      const ok200 = { candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: 'Here ' }, { text: 'it is.' }] } }] };
+      let n = 0;
+      const events = [];
+      await new Chat('gemini').send({ key: 'K', model: 'm', text: 'x', tools: makeTools(ctx), system: '', onEvent: (e) => events.push(e),
+        fetch: async () => (++n < 3 ? new Response('{"error":{"message":"high demand"}}', { status: 503 }) : new Response(JSON.stringify(ok200))) });
+      eq([n, events.map((e) => e.type), events.at(-1).text], [3, ['note', 'note', 'text'], 'Here it is.']);
+      let err = null;
+      await new Chat('openai').send({ key: 'K', model: 'm', text: 'x', tools: makeTools(ctx), system: '',
+        fetch: async () => new Response('{"error":{"message":"slow down"}}', { status: 429 }) }).catch((e) => { err = e; });
+      eq([err.status, err.message], [429, '429: slow down'], 'gives up after the retries');
+      // a request that never answers ends after LIMITS.requestMs
+      const was = LIMITS.requestMs;
+      LIMITS.requestMs = 30;
+      err = null;
+      const chat = new Chat('anthropic');
+      await chat.send({ key: 'K', model: 'm', text: 'x', tools: makeTools(ctx), system: '',
+        fetch: (url, init) => new Promise((res, rej) => init.signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))) })
+        .catch((e) => { err = e; }).finally(() => { LIMITS.requestMs = was; });
+      eq([err.status, err.message, chat.msgs.length], [504, 'no answer in 0.03 s', 0]);
+      // Stop (the person's abort) is not a time-out
+      const ac = new AbortController();
+      setTimeout(() => ac.abort(), 10);
+      err = null;
+      await new Chat('anthropic').send({ key: 'K', model: 'm', text: 'x', tools: makeTools(ctx), system: '', signal: ac.signal,
+        fetch: (url, init) => new Promise((res, rej) => init.signal.addEventListener('abort', () => rej(new DOMException('aborted', 'AbortError')))) })
+        .catch((e) => { err = e; });
+      eq(err.name, 'AbortError');
+    } finally { RETRY_MS.splice(0, RETRY_MS.length, ...saved); }
   });
 
   await t('the IDE may reach only the three AI APIs (CSP), in the folder and the single file', () => {

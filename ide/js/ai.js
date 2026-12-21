@@ -38,9 +38,43 @@ export const API_HOSTS = ['https://api.anthropic.com', 'https://generativelangua
 const MAX_ROUNDS = 16;  // model turns per message (each may call tools)
 const MAX_TOKENS = 8192;
 
-async function post(f, url, headers, body, signal) {
-  const r = await f(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal });
-  return answer(r);
+// A busy or overloaded provider (429, 500, 502, 503, 504) is asked again
+// after a pause: 2 s, then 6 s.
+export const RETRY_MS = [2000, 6000];
+// One request may take this long (an overloaded model can hold it open).
+export const LIMITS = { requestMs: 120000 };
+const BUSY = new Set([429, 500, 502, 503, 504]);
+const pause = (ms, signal) => new Promise((res, rej) => {
+  if (signal?.aborted) return rej(signal.reason);
+  const id = setTimeout(res, ms);
+  signal?.addEventListener('abort', () => { clearTimeout(id); rej(signal.reason); }, { once: true });
+});
+async function post(f, url, headers, body, signal, onRetry) {
+  for (let i = 0; ; i++) {
+    signal?.throwIfAborted();
+    const ac = new AbortController();
+    const stop = () => ac.abort(signal.reason);
+    signal?.addEventListener('abort', stop, { once: true });
+    let late = false;
+    const timer = setTimeout(() => { late = true; ac.abort(); }, LIMITS.requestMs);
+    let r;
+    try {
+      r = await f(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: ac.signal });
+      if (!BUSY.has(r.status) || i >= RETRY_MS.length) return await answer(r);
+    } catch (e) {
+      if (late) {
+        const t = new Error(`no answer in ${LIMITS.requestMs / 1000} s`);
+        t.status = 504;
+        throw t;
+      }
+      throw e;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
+    }
+    onRetry?.(r.status, RETRY_MS[i]);
+    await pause(RETRY_MS[i], signal);
+  }
 }
 async function answer(r) {
   let j = null;
@@ -69,7 +103,9 @@ export async function listModels(provider, key, f = fetch) {
   }
   if (provider === 'gemini') {
     const j = await answer(await f('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } }));
-    return (j.models ?? []).filter((m) => m.supportedGenerationMethods?.includes('generateContent') && /gemini/.test(m.name))
+    // text models only: not speech, image, music, transcription or embedding ones
+    return (j.models ?? []).filter((m) => m.supportedGenerationMethods?.includes('generateContent') && /^models\/gemini-/.test(m.name)
+      && !/(tts|image|banana|transcribe|embedding|omni|robotics|computer-use|customtools|live)/.test(m.name))
       .map((m) => m.name.replace(/^models\//, ''));
   }
   if (provider === 'openai') {
@@ -119,11 +155,11 @@ export function pickModel(provider, list, skip = []) {
 
 const ADAPTERS = {
   anthropic: {
-    async turn({ f, key, model, system, tools, msgs, signal }) {
+    async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {
       const j = await post(f, 'https://api.anthropic.com/v1/messages', anthropicHeaders(key), {
         model, max_tokens: MAX_TOKENS, system, messages: msgs,
         tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema })),
-      }, signal);
+      }, signal, onRetry);
       const content = j.content ?? [];
       msgs.push({ role: 'assistant', content });
       return {
@@ -139,11 +175,11 @@ const ADAPTERS = {
   },
 
   openai: {
-    async turn({ f, key, model, system, tools, msgs, signal }) {
+    async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {
       const j = await post(f, 'https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${key}` }, {
         model, messages: [{ role: 'system', content: system }, ...msgs],
         tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })),
-      }, signal);
+      }, signal, onRetry);
       const ch = j.choices?.[0];
       const m = ch?.message ?? { role: 'assistant', content: '' };
       msgs.push({ role: 'assistant', content: m.content ?? null, ...(m.tool_calls?.length ? { tool_calls: m.tool_calls } : {}) });
@@ -164,7 +200,7 @@ const ADAPTERS = {
   },
 
   gemini: {
-    async turn({ f, key, model, system, tools, msgs, signal }) {
+    async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {
       if (!/^[\w.-]+$/.test(model)) throw new Error('bad model name');
       const j = await post(f, `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { 'x-goog-api-key': key }, {
         systemInstruction: { parts: [{ text: system }] },
@@ -176,7 +212,7 @@ const ADAPTERS = {
             ...(Object.keys(t.schema.properties ?? {}).length ? { parameters: t.schema } : {}),
           })),
         }],
-      }, signal);
+      }, signal, onRetry);
       const cand = j.candidates?.[0];
       if (!cand) throw new Error(`no answer${j.promptFeedback?.blockReason ? ' (blocked: ' + j.promptFeedback.blockReason + ')' : ''}`);
       const parts = cand.content?.parts ?? [];
@@ -212,8 +248,11 @@ export class Chat {
     a.user(this.msgs, text);
     try {
       for (let round = 0; round < MAX_ROUNDS; round++) {
-        const r = await a.turn({ f, key, model, system, tools: tools.list, msgs: this.msgs, signal });
-        for (const t of r.texts) if (t.trim()) onEvent({ type: 'text', text: t });
+        const onRetry = (status, ms) => onEvent({ type: 'note', text: `(${status === 429 ? 'too many requests' : 'the provider is busy'} (${status}): trying again in ${ms / 1000} s)` });
+        const r = await a.turn({ f, key, model, system, tools: tools.list, msgs: this.msgs, signal, onRetry });
+        // one message per model turn, even when the reply comes in several parts
+        const said = r.texts.join('');
+        if (said.trim()) onEvent({ type: 'text', text: said });
         if (!r.calls.length) {
           if (r.stop === 'max_tokens' || r.stop === 'length' || r.stop === 'MAX_TOKENS') onEvent({ type: 'note', text: '(the answer was cut off at the length limit)' });
           return;
