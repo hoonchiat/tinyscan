@@ -117,12 +117,11 @@ function parse(toks) {
       const ty = parseType();
       expectOp('@');
       const slotTok = expectId('an IO slot like DI0');
-      const m = /^(DI|DO|AI|AO)([0-9]+)$/.exec(slotTok.v);
-      if (!m) fail(`'${slotTok.v}' is not an IO slot (use DI0, DO0, AI0, AO0 ...)`, slotTok);
+      const m = /^(DI|DO|AI|AO)([0-9]+)$/.exec(slotTok.v); // otherwise a board's named slot, e.g. BOOT
       if (names.length !== 1) fail('declare one IO variable per line', names[1]);
       let init = null;
       if (isOp('=')) { next(); init = parseExpr(); }
-      prog.decls.push({ k: kind, name: names[0].v, tok: names[0], ty, io: IO[m[1]], chan: Number(m[2]), slotTok, init });
+      prog.decls.push({ k: kind, name: names[0].v, tok: names[0], ty, io: m ? IO[m[1]] : null, chan: m ? Number(m[2]) : 0, slotTok, init });
     } else if (isKw('var')) {
       next();
       const names = parseNames();
@@ -385,15 +384,27 @@ function generate(prog, board, warn) {
     const sym = { kind: d.k, ty, slot: nslots++ };
     if (d.k === 'input' || d.k === 'output') {
       const want = d.k === 'input' ? (ty === 'bool' ? IO.DI : IO.AI) : ty === 'bool' ? IO.DO : IO.AO;
+      let key = d.slotTok.v, ok = true;
+      if (d.io === null) { // named slot: look it up on the board
+        const real = /^(DI|DO|AI|AO)([0-9]+)$/.exec(board.aliases?.[key] ?? '');
+        if (real) {
+          d.io = IO[real[1]]; d.chan = Number(real[2]); key = real[0];
+          sym.alias = d.slotTok.v;
+        } else {
+          const names = Object.keys(board.aliases ?? {});
+          err(`'${d.slotTok.v}' is not an IO slot on board '${board.name}' (use DI0, DO0, AI0, AO0 …${names.length ? `, or ${names.join(', ')}` : ''})`, d.slotTok);
+          d.io = want; ok = false;
+        }
+      }
+      const shown = sym.alias ? `${sym.alias} (${key})` : key;
       if (d.io !== want) {
-        err(`${d.k} '${d.name}' is ${ty}, so it must use a ${IO_NAMES[want]} slot, not ${d.slotTok.v}`, d.slotTok);
+        err(`${d.k} '${d.name}' is ${ty}, so it must use a ${IO_NAMES[want]} slot, not ${shown}`, d.slotTok);
       }
       const max = board[IO_NAMES[d.io]] ?? 0;
-      if (d.chan >= max) err(`${d.slotTok.v} does not exist on board '${board.name}' (it has ${max} ${IO_NAMES[d.io]})`, d.slotTok);
+      if (ok && d.chan >= max) err(`${d.slotTok.v} does not exist on board '${board.name}' (it has ${max} ${IO_NAMES[d.io]})`, d.slotTok);
       if (d.chan > 255) err('IO channel number too large', d.slotTok);
-      const key = d.slotTok.v;
-      if (ioUsed.has(key)) err(`${key} is already used by '${ioUsed.get(key)}'`, d.slotTok);
-      ioUsed.set(key, d.name);
+      if (ok && ioUsed.has(key)) err(`${shown} is already used by '${ioUsed.get(key)}'`, d.slotTok);
+      if (ok) ioUsed.set(key, d.name);
       if (d.k === 'input' && d.init) err('an input gets its value from the pin; it cannot have an initial value', d.init);
       sym.io = d.io;
       sym.chan = d.chan;
@@ -578,7 +589,7 @@ function generate(prog, board, warn) {
   img[o] = c & 0xff; img[o + 1] = (c >>> 8) & 0xff; img[o + 2] = (c >>> 16) & 0xff; img[o + 3] = c >>> 24;
 
   const symbols = symList.map((s) => ({
-    name: s.name, kind: s.kind, type: s.ty, slot: s.slot, value: s.value, io: s.io, chan: s.chan, slotName: s.slotName, line: s.line,
+    name: s.name, kind: s.kind, type: s.ty, slot: s.slot, value: s.value, io: s.io, chan: s.chan, slotName: s.slotName, alias: s.alias, line: s.line,
   }));
   return {
     image: img,

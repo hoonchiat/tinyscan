@@ -1,8 +1,8 @@
 /*
  * TinyScan runtime for ESP32 chips (ESP-IDF 5.x).
  *
- * - IO: GPIO digital in/out, ADC1 oneshot analog in, LEDC PWM analog out
- *   (pin map in board.h).
+ * - IO: GPIO digital in/out, ADC1 oneshot analog in, LEDC PWM analog out,
+ *   BOOT button and on-board WS2812 RGB LED (pin map in board.h).
  * - Host link: UART, USB Serial/JTAG, or both (menuconfig -> TinyScan).
  * - The program is stored in NVS and starts again at power-up.
  */
@@ -39,13 +39,26 @@
 #include "ts_runtime.h"
 #include "board.h"
 
+
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 #define N_DI COUNT(DI_PINS)
 #define N_DO COUNT(DO_PINS)
 #define N_AI COUNT(AI_PINS)
 #define N_AO COUNT(AO_PINS)
 
-_Static_assert(N_DI <= 255 && N_DO <= 255 && N_AI <= 255 && N_AO <= 255, "too many pins");
+/* RGB_PINS is a static const array, so the preprocessor can't test for it:
+ * each target that has one says so here. */
+#if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32C6
+#define HAS_RGB 1
+#include "driver/rmt_tx.h"
+#define N_RGB 3          /* AO slots after the PWM ones: red, green, blue */
+#define N_RGB_PINS COUNT(RGB_PINS)
+#else
+#define HAS_RGB 0
+#define N_RGB 0
+#endif
+
+_Static_assert(N_DI <= 255 && N_DO <= 255 && N_AI <= 255 && N_AO + N_RGB <= 255, "too many pins");
 _Static_assert(N_AO <= LEDC_CHANNEL_MAX, "more AO pins than LEDC channels");
 _Static_assert(CONFIG_TINYSCAN_STACK_MAX <= 255, "stack too deep");
 
@@ -77,6 +90,58 @@ int32_t ts_hal_read(uint8_t kind, uint8_t ch)
     return 0;
 }
 
+/* ------------------------------------------------------------------ RGB LED */
+#if HAS_RGB
+/* WS2812: 24 bits, GRB, MSB first. At 10 MHz: 0 = 0.3 us high + 0.9 us low,
+ * 1 = 0.9 us high + 0.3 us low. The line then idles low, which latches the
+ * colour; scans are at least 1 ms apart, far more than the 50 us needed. */
+static rmt_channel_handle_t rgb_ch[N_RGB_PINS];
+static rmt_encoder_handle_t rgb_enc[N_RGB_PINS];
+static int32_t rgb_val[N_RGB];
+static uint8_t rgb_buf[3];
+static bool rgb_dirty;
+
+static void rgb_init(void)
+{
+    const rmt_bytes_encoder_config_t ec = {
+        .bit0 = { .level0 = 1, .duration0 = 3, .level1 = 0, .duration1 = 9 },
+        .bit1 = { .level0 = 1, .duration0 = 9, .level1 = 0, .duration1 = 3 },
+        .flags.msb_first = 1,
+    };
+    for (size_t i = 0; i < N_RGB_PINS; i++) {
+        const rmt_tx_channel_config_t cc = {
+            .gpio_num = RGB_PINS[i], .clk_src = RMT_CLK_SRC_DEFAULT,
+            .resolution_hz = 10 * 1000 * 1000, .mem_block_symbols = SOC_RMT_MEM_WORDS_PER_CHANNEL,
+            .trans_queue_depth = 2,
+        };
+        ESP_ERROR_CHECK(rmt_new_tx_channel(&cc, &rgb_ch[i]));
+        ESP_ERROR_CHECK(rmt_new_bytes_encoder(&ec, &rgb_enc[i]));
+        ESP_ERROR_CHECK(rmt_enable(rgb_ch[i]));
+    }
+    rgb_dirty = true; /* start dark, whatever the LED powered up as */
+}
+
+/* Send the colour once per scan, after the outputs are written. */
+static void rgb_flush(void)
+{
+    if (!rgb_dirty) return;
+    const rmt_transmit_config_t tc = { .loop_count = 0 };
+    for (size_t i = 0; i < N_RGB_PINS; i++) /* rgb_buf may still be in use: if so, retry next scan */
+        if (rmt_tx_wait_all_done(rgb_ch[i], 0) != ESP_OK) return;
+    rgb_dirty = false;
+    rgb_buf[0] = (uint8_t)((rgb_val[1] * 255 + 500) / 1000); /* G */
+    rgb_buf[1] = (uint8_t)((rgb_val[0] * 255 + 500) / 1000); /* R */
+    rgb_buf[2] = (uint8_t)((rgb_val[2] * 255 + 500) / 1000); /* B */
+    for (size_t i = 0; i < N_RGB_PINS; i++) {
+        rmt_encoder_reset(rgb_enc[i]);
+        rmt_transmit(rgb_ch[i], rgb_enc[i], rgb_buf, sizeof rgb_buf, &tc);
+    }
+}
+#else
+static void rgb_init(void) {}
+static void rgb_flush(void) {}
+#endif
+
 void ts_hal_write(uint8_t kind, uint8_t ch, int32_t v)
 {
     if (kind == TS_IO_DO) {
@@ -85,6 +150,12 @@ void ts_hal_write(uint8_t kind, uint8_t ch, int32_t v)
     }
     if (v < 0) v = 0;
     if (v > 1000) v = 1000;
+#if HAS_RGB
+    if (ch >= N_AO) {
+        if (rgb_val[ch - N_AO] != v) { rgb_val[ch - N_AO] = v; rgb_dirty = true; }
+        return;
+    }
+#endif
     if (v == ao_last[ch]) return; /* LEDC updates are not free: skip repeats */
     ao_last[ch] = v;
     ledc_set_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)ch, (uint32_t)v * LEDC_MAXDUTY / 1000u);
@@ -227,6 +298,7 @@ void app_main(void)
 
     storage_init();
     io_init();
+    rgb_init();
     link_init();
 
     memset(&cfg, 0, sizeof cfg);
@@ -237,7 +309,7 @@ void app_main(void)
     cfg.mem.n_ch[TS_IO_DI] = N_DI;
     cfg.mem.n_ch[TS_IO_DO] = N_DO;
     cfg.mem.n_ch[TS_IO_AI] = N_AI;
-    cfg.mem.n_ch[TS_IO_AO] = N_AO;
+    cfg.mem.n_ch[TS_IO_AO] = N_AO + N_RGB;
     cfg.prog = prog;
     cfg.prog_max = CONFIG_TINYSCAN_PROG_MAX;
     ts_rt_init(&cfg);
@@ -247,5 +319,6 @@ void app_main(void)
     for (;;) {
         link_poll(1);
         ts_rt_poll();
+        rgb_flush();
     }
 }

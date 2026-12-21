@@ -36,6 +36,20 @@ carry no meaning.
 Each IO slot (`DI0`, `DO2`, …) can be used once. The IDE checks slot numbers
 against the selected board.
 
+Some boards also have **named slots** for their on-board parts, e.g.
+`input b : bool @ BOOT`. A named slot is another name for a numbered one,
+given by the board profile, so the same program runs on every board that has
+that part:
+
+| Name | Kind | What | ESP32 | ESP32-S3 | ESP32-C3 | ESP32-C6 | Arduino Uno |
+|---|---|---|---|---|---|---|---|
+| `BOOT` | DI | BOOT button, `true` while pressed | DI4 | DI4 | DI2 | DI4 | |
+| `LED_R`, `LED_G`, `LED_B` | AO | on-board RGB LED, 0..1000 each | | AO2..AO4 | AO1..AO3 | AO2..AO4 | |
+| `LED` | DO | on-board LED (pin 13) | | | | | DO0 |
+
+The IDE lists these in the board profiles (`ide/js/boards.js`). A named slot
+and its number can't both be used in one program.
+
 ## Types and literals
 
 - `int`: 32-bit signed. Arithmetic wraps around on overflow. `x / 0` and

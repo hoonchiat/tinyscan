@@ -146,3 +146,4 @@ dialog#flashDlg::backdrop { background: rgba(0,0,0,.55); }
 #flashBar.ok { background: var(--ok); } #flashBar.bad { background: var(--err); }
 #flashLog { height: 140px; overflow: auto; margin: 8px 0; padding: 6px 8px; background: #12151a; border-radius: 4px; font: 11.5px/1.4 var(--mono); color: #b8c2d0; white-space: pre-wrap; }
 #flashDlg .dlg-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+.swatch { width: 22px; height: 22px; border-radius: 50%; border: 1px solid #000; background: #000; }

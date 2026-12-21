@@ -110,6 +110,38 @@ Rules:
   used.
 - An output can have a start value: `output speed : int @ AO0 = 500`.
 
+**Named slots.** Parts that are on the board itself have names, so you don't
+need to know their slot numbers:
+
+```tinyscan
+program onboard
+cycle 20ms
+
+input  boot  : bool @ BOOT     // the BOOT button
+output red   : int  @ LED_R    // the RGB LED, 0..1000 per colour
+output green : int  @ LED_G
+output blue  : int  @ LED_B
+
+loop
+  red   = 0
+  green = 0
+  blue  = 0
+  if boot then
+    blue = 300                 // blue while BOOT is held
+  end
+end
+```
+
+| Name | What | Boards |
+|---|---|---|
+| `BOOT` | the BOOT button (`true` while pressed) | ESP32, ESP32-S3, ESP32-C3, ESP32-C6 |
+| `LED_R`, `LED_G`, `LED_B` | the RGB LED, 0..1000 per colour | ESP32-S3, ESP32-C3, ESP32-C6 |
+| `LED` | the LED on pin 13 | Arduino Uno |
+
+Choose the board in the IDE's **Board** list first: on *Generic* the names
+don't exist. The RGB LED is very bright: 200–300 is plenty indoors. The
+**rgb** example cycles through colours with the BOOT button.
+
 ```tinyscan
 program io_demo
 cycle 50ms

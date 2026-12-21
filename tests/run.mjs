@@ -9,6 +9,11 @@ import { VM, VMError } from '../ide/js/vm.js';
 import { crc32, IO } from '../ide/js/opcodes.js';
 import { Link } from '../ide/js/protocol.js';
 import { disassemble } from '../ide/js/disasm.js';
+import { BOARDS, boardByName, matchBoard } from '../ide/js/boards.js';
+
+// Example name -> board profile it is written for (from ide/examples/index.json).
+const EXAMPLE_BOARD = Object.fromEntries(JSON.parse(readFileSync(new URL('../ide/examples/index.json', import.meta.url), 'utf8'))
+  .filter((e) => typeof e === 'object').map((e) => [e.name, boardByName(e.board)]));
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tmp = mkdtempSync(join(tmpdir(), 'tinyscan-'));
@@ -43,8 +48,12 @@ const sym = (r, name) => r.symbols.find((s) => s.name === name).slot;
 
 // ---------------------------------------------------------------- compiler
 await t('compiles all examples', () => {
+  const listed = JSON.parse(readFileSync(join(root, 'ide/examples/index.json'), 'utf8')).map((e) => e.name ?? e).sort();
+  eq(readdirSync(join(root, 'ide/examples')).filter((f) => f.endsWith('.tsn')).map((f) => f.slice(0, -4)).sort(), listed, 'index.json lists every example');
   for (const f of readdirSync(join(root, 'ide/examples')).filter((f) => f.endsWith('.tsn'))) {
-    const r = compile(readFileSync(join(root, 'ide/examples', f), 'utf8'));
+    const name = f.slice(0, -4);
+    if (name in EXAMPLE_BOARD) ok(EXAMPLE_BOARD[name], `${f}: unknown board in index.json`);
+    const r = compile(readFileSync(join(root, 'ide/examples', f), 'utf8'), EXAMPLE_BOARD[name]);
     ok(r.ok, `${f}: ${JSON.stringify(r.errors)}`);
     disassemble(r.image, r.symbols, r.lineMap);
   }
@@ -75,7 +84,8 @@ await t('every program in the user guide compiles cleanly', () => {
   const blocks = [...md.matchAll(/```tinyscan\n([\s\S]*?)```/g)].map((m) => m[1]);
   ok(blocks.length >= 10, `only ${blocks.length} guide examples found`);
   for (const b of blocks) {
-    const r = compile(b);
+    // programs using named slots (BOOT, LED_R …) are for an ESP32 board with an RGB LED
+    const r = compile(b, /@ +(?!(?:DI|DO|AI|AO)\d)[A-Z_]/.test(b) ? boardByName('ESP32-C6 (IDF port)') : undefined);
     const name = /program (\w+)/.exec(b)?.[1];
     ok(r.ok, `${name}: ${JSON.stringify(r.errors)}`);
     const w = r.warnings.filter((x) => !/never read/.test(x.msg));
@@ -308,11 +318,42 @@ ${stmts(3, 8)}end
 `;
 }
 
+await t('named slots (BOOT, LED_R …) come from the board profile', () => {
+  const c6 = boardByName('ESP32-C6 (IDF port)'), c3 = boardByName('ESP32-C3 (IDF port)');
+  const src = 'program t\ncycle 10ms\ninput b : bool @ BOOT\noutput r : int @ LED_R\nloop\n  r = 0\nend\n';
+  const io = (r) => r.symbols.filter((s) => s.io !== undefined).map((s) => [s.name, s.slotName, s.alias]);
+  eq(io(compile(src, c6)), [['b', 'DI4', 'BOOT'], ['r', 'AO2', 'LED_R']]);
+  eq(io(compile(src, c3)), [['b', 'DI2', 'BOOT'], ['r', 'AO1', 'LED_R']]);
+  ok(/'BOOT' is not an IO slot on board 'Generic'/.test(compile(src).errors[0].msg), 'unknown on Generic');
+  ok(/AO2 is already used by 'r'/.test(compile(src.replace('loop', 'output x : int @ AO2\nloop'), c6).errors[0]?.msg), 'same pin twice');
+  ok(/must use a DO slot, not BOOT \(DI4\)/.test(compile('program t\ncycle 10ms\noutput b : bool @ BOOT\nloop\nend\n', c6).errors[0]?.msg), 'wrong kind');
+  eq(matchBoard([5, 4, 4, 5], BOARDS[0]).name, 'ESP32-C6 (IDF port)', 'device counts pick the profile');
+  eq(matchBoard([9, 9, 9, 9], BOARDS[0]), null);
+});
+
+await t('IDE board profiles match the ESP-IDF pin tables (board.h)', () => {
+  const h = readFileSync(join(root, 'ports/esp-idf/main/board.h'), 'utf8');
+  const targets = { ESP32: 'ESP32 (IDF port)', ESP32S3: 'ESP32-S3 (IDF port)', ESP32C3: 'ESP32-C3 (IDF port)', ESP32C6: 'ESP32-C6 (IDF port)' };
+  for (const [t, name] of Object.entries(targets)) {
+    const part = h.split(/#(?:el)?if CONFIG_IDF_TARGET_/).find((x) => x.startsWith(t + '\n'));
+    ok(part, `no ${t} section`);
+    const pins = (k) => { const m = new RegExp(`${k}_PINS\\[\\] = \\{([^}]*)\\}`).exec(part); return m ? m[1].split(',').filter((x) => x.trim()).length : 0; };
+    const b = boardByName(name);
+    const rgb = pins('RGB') ? 3 : 0;
+    eq([b.DI, b.DO, b.AI, b.AO], [pins('DI'), pins('DO'), pins('AI'), pins('AO') + rgb], name);
+    // BOOT is the last DI; the LED is the three AO slots after the PWM ones
+    eq(b.aliases.BOOT, `DI${pins('DI') - 1}`, `${name} BOOT`);
+    if (rgb) eq([b.aliases.LED_R, b.aliases.LED_B], [`AO${pins('AO')}`, `AO${pins('AO') + 2}`], `${name} LED`);
+    else ok(!b.aliases.LED_R, `${name} has no RGB LED`);
+  }
+});
+
 if (haveHost) {
   await t('C VM == JS VM on the examples', () => {
     const rand = rng(42);
-    for (const f of ['blink', 'heater', 'conveyor']) {
-      const r = build(readFileSync(join(root, 'ide/examples', `${f}.tsn`), 'utf8'));
+    for (const f of ['blink', 'heater', 'conveyor', 'rgb']) {
+      const r = compile(readFileSync(join(root, 'ide/examples', `${f}.tsn`), 'utf8'), EXAMPLE_BOARD[f]);
+      ok(r.ok, f);
       const stim = randomStim(r, 400, rand);
       eq(cTrace(r, stim, 400, f), jsTrace(r, stim, 400), f);
     }

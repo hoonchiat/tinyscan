@@ -10,7 +10,7 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
 export function highlight(text) {
   const out = [];
   let cur = '';
-  const re = /(\/\/[^\n]*)|(\/\*[\s\S]*?(?:\*\/|$))|\b(0x[0-9a-fA-F_]+|0b[01_]+|[0-9][0-9_]*)(ms|s|m|h)?\b|\b((?:DI|DO|AI|AO)[0-9]+)\b|\b([a-zA-Z_][a-zA-Z0-9_]*)\b|(\n)/g;
+  const re = /(\/\/[^\n]*)|(\/\*[\s\S]*?(?:\*\/|$))|\b(0x[0-9a-fA-F_]+|0b[01_]+|[0-9][0-9_]*)(ms|s|m|h)?\b|\b((?:DI|DO|AI|AO)[0-9]+|(?<=@\s*)[A-Za-z_][A-Za-z0-9_]*)\b|\b([a-zA-Z_][a-zA-Z0-9_]*)\b|(\n)/g;
   let last = 0;
   const emit = (cls, s) => {
     const parts = s.split('\n');

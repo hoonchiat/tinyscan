@@ -1,6 +1,7 @@
 // TinyScan IDE: wires the editor, compiler, simulator and device link together.
 
-import { compile, BUILTINS, DEFAULT_BOARD } from './compiler.js';
+import { compile, BUILTINS } from './compiler.js';
+import { BOARDS, ALIAS_LABELS, boardByName, matchBoard } from './boards.js';
 import { VM } from './vm.js';
 import { IO, IO_NAMES, ERR, STATE_NAMES } from './opcodes.js';
 import { Editor } from './editor.js';
@@ -8,16 +9,6 @@ import { disassemble } from './disasm.js';
 import { SerialDevice, serialSupported, findPort } from './serial.js';
 
 const $ = (s) => document.querySelector(s);
-const BOARDS = [
-  DEFAULT_BOARD,
-  { name: 'Arduino Uno', DI: 6, DO: 6, AI: 6, AO: 3 },
-  { name: 'ESP32 (IDF port)', DI: 4, DO: 4, AI: 4, AO: 2 },
-  { name: 'ESP32-S3 (IDF port)', DI: 4, DO: 4, AI: 2, AO: 2 },
-  { name: 'ESP32-C3 (IDF port)', DI: 2, DO: 2, AI: 3, AO: 1 },
-  { name: 'ESP32-C6 (IDF port)', DI: 4, DO: 4, AI: 4, AO: 2 },
-  { name: 'RP2040 Pico', DI: 8, DO: 8, AI: 3, AO: 4 },
-  { name: 'Tiny (ATtiny85)', DI: 2, DO: 2, AI: 1, AO: 1 },
-];
 const STORE_KEY = 'tinyscan.source';
 const BP_KEY = 'tinyscan.breakpoints';
 
@@ -228,9 +219,14 @@ async function devConnect(port = null) {
     }
     const i = S.devInfo;
     log(`connected: protocol ${i.proto}, max program ${i.progMax} B, ${i.varsMax} vars, stack ${i.stackMax}, IO DI${i.ch[0]} DO${i.ch[1]} AI${i.ch[2]} AO${i.ch[3]}, state ${STATE_NAMES[i.state]}`);
-    const devBoard = { name: 'Connected device', DI: i.ch[0], DO: i.ch[1], AI: i.ch[2], AO: i.ch[3] };
-    const k = BOARDS.findIndex((b) => b.name === devBoard.name);
-    if (k >= 0) BOARDS[k] = devBoard; else BOARDS.push(devBoard);
+    // A known board with the same slot counts keeps its named slots (BOOT, LED_R …).
+    let devBoard = matchBoard(i.ch, S.board);
+    if (devBoard) log(`board profile: ${devBoard.name}`);
+    else {
+      devBoard = { name: 'Connected device', DI: i.ch[0], DO: i.ch[1], AI: i.ch[2], AO: i.ch[3] };
+      const k = BOARDS.findIndex((b) => b.name === devBoard.name);
+      if (k >= 0) BOARDS[k] = devBoard; else BOARDS.push(devBoard);
+    }
     fillBoards(BOARDS.indexOf(devBoard));
     S.board = devBoard;
     S.devSynced = false;
@@ -245,6 +241,7 @@ async function devConnect(port = null) {
 }
 
 // ------------------------------------------------------------------ firmware flashing
+const exampleBoards = {};  // example name -> board profile it is written for
 let flasher = null;   // the esptool-js bundle is large: load it only when needed
 let manifest = null;
 let flashing = false;
@@ -477,7 +474,8 @@ function buildIO() {
     const el = document.createElement('div');
     el.className = 'io';
     el.dataset.slot = s.slot;
-    el.innerHTML = `<div class="nm"><span>${s.name}</span><span>${s.slotName}</span></div><div class="row"></div>`;
+    const slot = s.alias ? `${s.alias} · ${s.slotName}` : s.slotName;
+    el.innerHTML = `<div class="nm"><span>${s.name}</span><span title="${ALIAS_LABELS[s.alias] ?? ''}">${slot}</span></div><div class="row"></div>`;
     const row = el.querySelector('.row');
     const sim = S.target === 'sim';
     if (s.io === IO.DI) {
@@ -506,6 +504,13 @@ function buildIO() {
     } else {
       row.innerHTML = '<div class="barv"><div></div></div><span class="val"></span>';
     }
+    box.appendChild(el);
+  }
+  // The on-board RGB LED, mixed from whichever of LED_R/G/B the program uses.
+  if (syms.some((s) => /^LED_[RGB]$/.test(s.alias ?? ''))) {
+    const el = document.createElement('div');
+    el.className = 'io rgb';
+    el.innerHTML = '<div class="nm"><span>RGB LED</span><span>on board</span></div><div class="row"><div class="swatch"></div><span class="val"></span></div>';
     box.appendChild(el);
   }
 }
@@ -570,10 +575,24 @@ function renderAll() {
       el.querySelector('.val').textContent = v ?? '–';
     }
   }
+  const rgb = document.querySelector('#io .rgb');
+  if (rgb) {
+    const c = ['LED_R', 'LED_G', 'LED_B'].map((a) => {
+      const s = syms.find((x) => x.alias === a);
+      if (!s) return 0;
+      const v = S.target === 'sim' ? S.outputs.ao[s.chan] : vals?.[s.slot] ?? 0;
+      return Math.round(Math.max(0, Math.min(1000, v)) * 255 / 1000);
+    });
+    const sw = rgb.querySelector('.swatch');
+    sw.style.background = `rgb(${c.join(',')})`;
+    sw.style.boxShadow = c.some((x) => x) ? `0 0 12px rgb(${c.join(',')})` : 'none';
+    rgb.querySelector('.val').textContent = c.some((x) => x) ? `#${c.map((x) => x.toString(16).padStart(2, '0')).join('')}` : 'off';
+  }
   // watch
   for (const tr of document.querySelectorAll('#watch tbody tr')) {
     const slot = Number(tr.dataset.slot);
     const s = syms.find((x) => x.slot === slot);
+    if (!s) continue; // the build failed (e.g. after a board change): keep the old row
     const cell = tr.querySelector('.v');
     const v = vals?.[slot];
     cell.textContent = vals ? fmt(s, v) : '–';
@@ -712,6 +731,7 @@ const HELP = `
 cycle 50ms            // scan interval (1ms … 65535ms)
 
 input  btn  : bool @ DI0     // inputs are read from the pin at the start of each cycle
+input  boot : bool @ BOOT    // named slot of the board: BOOT, LED_R/G/B (ESP32), LED (Uno)
 input  temp : int  @ AI0
 output led  : bool @ DO0     // outputs are written to the pin at the end of each cycle
 output pwm  : int  @ AO0
@@ -747,6 +767,10 @@ Hover a name to see its value. In the watch list click a value to change it, or 
 // ------------------------------------------------------------------ init
 async function loadExample(name) {
   try {
+    // An example made for a board's named slots switches to that board
+    // (unless the current board has them, or a device is connected).
+    const want = boardByName(exampleBoards[name]);
+    if (want && !S.dev && !S.board.aliases?.LED_R) { S.board = want; fillBoards(BOARDS.indexOf(want)); }
     const r = await fetch(`examples/${name}.tsn`);
     if (!r.ok) throw new Error(r.statusText);
     editor.value = await r.text();
@@ -764,6 +788,8 @@ async function init() {
   $('#help').innerHTML = HELP;
   let examples = ['blink', 'heater', 'conveyor'];
   try { examples = await (await fetch('examples/index.json')).json(); } catch { /* defaults */ }
+  // Entries are names, or { name, board } for examples that need a board's named slots.
+  examples = examples.map((e) => { if (typeof e === 'string') return e; exampleBoards[e.name] = e.board; return e.name; });
   $('#example').innerHTML = '<option value="">Examples…</option>' + examples.map((e) => `<option>${e}</option>`).join('');
   $('#example').onchange = (e) => { if (e.target.value) loadExample(e.target.value); e.target.value = ''; };
 

@@ -25,9 +25,11 @@ power-up.
 | Slot | ESP32 DevKitC | ESP32-S3 DevKitC-1 | ESP32-C3 DevKitM-1 | ESP32-C6 DevKitC-1 |
 |---|---|---|---|---|
 | DI0..   | 13, 14, 27, 26 | 4, 5, 6, 7 | 5, 6 | 18, 19, 20, 21 |
+| then `BOOT` | DI4 = GPIO0 | DI4 = GPIO0 | DI2 = GPIO9 | DI4 = GPIO9 |
 | DO0..   | 2, 4, 16, 17 | 15, 16, 17, 18 | 7, 10 | 22, 23, 10, 11 |
 | AI0..   | 36, 39, 34, 35 | 1, 2 | 0, 1, 3 | 0, 1, 2, 3 |
-| AO0..   | 18, 19 | 38, 39 | 4 | 6, 7 |
+| AO0..   | 18, 19 | 39, 40 | 4 | 6, 7 |
+| then `LED_R/G/B` | – | AO2..AO4: RGB LED, GPIO38 and GPIO48 | AO1..AO3: RGB LED, GPIO8 | AO2..AO4: RGB LED, GPIO8 |
 
 - **DI**: internal pull-up, active low: a button to GND reads `true`. Change
   `DI_ACTIVE_LEVEL` to 1 for active-high sensors (pull-down is used then).
@@ -35,9 +37,20 @@ power-up.
   ADC1 pins are listed, because ADC2 can't be read while Wi-Fi is running.
 - **AO**: LEDC PWM at 1 kHz, 10-bit. The TinyScan value 0..1000 maps to
   0..100 % duty.
+- **BOOT button**: the last DI slot, named `BOOT` in the IDE. It reads `true`
+  while pressed. Holding it while the board resets still starts the ROM
+  download mode, as usual.
+- **RGB LED** (WS2812, driven by the RMT peripheral): the three AO slots after
+  the PWM ones, named `LED_R`, `LED_G`, `LED_B` in the IDE, 0..1000 per
+  colour (sent as 0..255). The colour is sent once per scan, only when it
+  changed, and goes dark on a fault like every other output. The
+  ESP32-S3-DevKitC-1 has the LED on GPIO48 (board v1.0) or GPIO38 (v1.1): the
+  firmware drives both, so don't wire anything else to those two pins.
+  (Before this, AO0/AO1 on the S3 were GPIO38/39; they are now GPIO39/40.)
 
-The IDE has matching board profiles ("ESP32 (IDF port)" and so on). Once a
-board is connected, the IDE uses the channel counts the device reports.
+The IDE has matching board profiles ("ESP32 (IDF port)" and so on), with the
+named slots, in `ide/js/boards.js`; a test checks they match `board.h`. When a
+board is connected, the IDE picks the profile whose slot counts match it.
 
 ## Host link
 
