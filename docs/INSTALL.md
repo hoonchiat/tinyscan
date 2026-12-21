@@ -120,6 +120,7 @@ are uploaded from the IDE, with no more compiling or flashing.
 | ESP32-S3, ESP32-C6 | [Flash from the IDE](#esp32-s3-or-esp32-c6-flash-from-the-ide) (easiest, no tools), or Path B |
 | ESP32, ESP32-C3 | Path B (recommended), or Path A with the ESP32 Arduino core |
 | Raspberry Pi Pico (RP2040), SAMD and other Arduino-compatible boards | Path A |
+| STM32F103 ("Blue Pill"), GD32F303 and their clones | [The bare-metal port](#stm32f103-or-gd32f303-the-bare-metal-port) |
 | Something else | Port the runtime yourself: see [PORTING.md](PORTING.md) |
 
 ### ESP32-S3 or ESP32-C6: flash from the IDE
@@ -146,6 +147,24 @@ board. Tick it if the board ran other firmware that misbehaves after flashing.
 
 The default pins are in the [Path B pin table](#6-path-b-esp32-with-esp-idf)
 (step 4). To change pins or sizes, build the firmware yourself with Path B.
+
+### STM32F103 or GD32F303: the bare-metal port
+
+`ports/stm32` is register-level firmware for these chips, with no vendor
+library. It needs only `arm-none-eabi-gcc`:
+
+1. Build: `cd ports/stm32`, then `make TARGET=stm32f103` (or `gd32f303`).
+2. Flash `build/<target>/tinyscan.bin` at `0x08000000` with an ST-Link
+   (`st-flash --reset write build/stm32f103/tinyscan.bin 0x08000000`), OpenOCD,
+   or, with no probe, the chip's serial bootloader (BOOT0 = 1, then
+   `stm32flash`).
+3. Wire a 3.3 V USB-serial adapter to **PA9 (TX) / PA10 (RX)** and GND: this
+   is the link to the IDE, at 115200 baud.
+4. In the IDE pick the board **STM32F103 Blue Pill** or **GD32F303**, and
+   continue with [step 7](#7-connect-the-ide-to-the-board-and-upload).
+
+[ports/stm32/README.md](../ports/stm32/README.md) has the details: each way to
+flash, the pin map, and the settings in `board.h`.
 
 ## 5. Path A: Arduino boards
 

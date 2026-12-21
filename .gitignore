@@ -10,3 +10,4 @@ ports/esp-idf/sdkconfig.old
 ports/esp-idf/dependencies.lock
 ports/esp-idf/build-*/
 dist/
+ports/stm32/build/

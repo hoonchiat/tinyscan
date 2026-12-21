@@ -19,7 +19,7 @@ checks this when you pick a **Board**: `DI9 does not exist on board …`.
 |---|---|---|---|
 | `DI0`, `DI1`, … | digital input | `bool` | `true` = active: the pin is pulled to GND (a button pressed). Internal pull-up on. |
 | `DO0`, `DO1`, … | digital output | `bool` | `true` = pin high (on). |
-| `AI0`, `AI1`, … | analog input | `int` | 0..1000 = 0 V .. the ADC's full scale (5 V on Uno, 3.3 V on Pico, about 3.1 V on ESP32). |
+| `AI0`, `AI1`, … | analog input | `int` | 0..1000 = 0 V .. the ADC's full scale (5 V on Uno, 3.3 V on Pico and STM32/GD32, about 3.1 V on ESP32). |
 | `AO0`, `AO1`, … | analog output | `int` | 0..1000 = 0..100 % duty, PWM at a fixed frequency (about 1 kHz; 490/980 Hz on Uno). |
 | `PWM0`, `PWM1`, … | PWM output | `pwm` | duty 0..1000 = 0..100 %, frequency in Hz set with `pwm_freq(out, hz)` (0 = 1 kHz). |
 
@@ -34,47 +34,48 @@ Some boards also have names for their on-board parts. A name is another name
 for a numbered slot, so `input b : bool @ BOOT` works on every board that has a
 BOOT button, whichever slot it is.
 
-| Name | What | Arduino Uno | RP2040 Pico | ESP32 (IDF port) | ESP32-S3 (IDF port) | ESP32-C3 (IDF port) | ESP32-C6 (IDF port) |
-|---|---|---|---|---|---|---|---|
-| `LED` | on-board LED | DO0 | DO7 |  |  |  |  |
-| `BOOT` | BOOT button |  |  | DI4 | DI4 | DI2 | DI4 |
-| `LED_R` | RGB LED red |  |  |  | AO2 | AO1 | AO2 |
-| `LED_G` | RGB LED green |  |  |  | AO3 | AO2 | AO3 |
-| `LED_B` | RGB LED blue |  |  |  | AO4 | AO3 | AO4 |
+| Name | What | Arduino Uno | RP2040 Pico | ESP32 (IDF port) | ESP32-S3 (IDF port) | ESP32-C3 (IDF port) | ESP32-C6 (IDF port) | STM32F103 Blue Pill | GD32F303 |
+|---|---|---|---|---|---|---|---|---|---|
+| `LED` | on-board LED | DO0 | DO7 |  |  |  |  | DO0 | DO0 |
+| `BOOT` | BOOT button |  |  | DI4 | DI4 | DI2 | DI4 |  |  |
+| `LED_R` | RGB LED red |  |  |  | AO2 | AO1 | AO2 |  |  |
+| `LED_G` | RGB LED green |  |  |  | AO3 | AO2 | AO3 |  |  |
+| `LED_B` | RGB LED blue |  |  |  | AO4 | AO3 | AO4 |  |  |
 
 ## Slot to pin, by board
 
 An empty cell means the board has no such slot.
 
-| Slot | Arduino Uno | RP2040 Pico | ESP32 (IDF port) | ESP32-S3 (IDF port) | ESP32-C3 (IDF port) | ESP32-C6 (IDF port) |
-|---|---|---|---|---|---|---|
-| `DI0` | D2 | GP2 | GPIO13 | GPIO4 | GPIO5 | GPIO18 |
-| `DI1` | D3 | GP3 | GPIO14 | GPIO5 | GPIO6 | GPIO19 |
-| `DI2` | D4 | GP4 | GPIO27 | GPIO6 | GPIO9 (`BOOT`) | GPIO20 |
-| `DI3` | D5 | GP5 | GPIO26 | GPIO7 |  | GPIO21 |
-| `DI4` |  | GP6 | GPIO0 (`BOOT`) | GPIO0 (`BOOT`) |  | GPIO9 (`BOOT`) |
-| `DI5` |  | GP7 |  |  |  |  |
-| `DI6` |  | GP8 |  |  |  |  |
-| `DI7` |  | GP9 |  |  |  |  |
-| `DO0` | D13 (`LED`) | GP10 | GPIO2 | GPIO15 | GPIO7 | GPIO22 |
-| `DO1` | D12 | GP11 | GPIO4 | GPIO16 | GPIO10 | GPIO23 |
-| `DO2` | D8 | GP12 | GPIO16 | GPIO17 |  | GPIO10 |
-| `DO3` | D7 | GP13 | GPIO17 | GPIO18 |  | GPIO11 |
-| `DO4` |  | GP14 |  |  |  |  |
-| `DO5` |  | GP15 |  |  |  |  |
-| `DO6` |  | GP16 |  |  |  |  |
-| `DO7` |  | GP25 (`LED`) |  |  |  |  |
-| `AI0` | A0 | GP26 | GPIO36 | GPIO1 | GPIO0 | GPIO0 |
-| `AI1` | A1 | GP27 | GPIO39 | GPIO2 | GPIO1 | GPIO1 |
-| `AI2` | A2 | GP28 | GPIO34 |  | GPIO3 | GPIO2 |
-| `AI3` | A3 |  | GPIO35 |  |  | GPIO3 |
-| `AO0` | D9 | GP18 | GPIO18 | GPIO39 | GPIO4 | GPIO6 |
-| `AO1` | D10 | GP19 | GPIO19 | GPIO40 | RGB LED (GPIO8) (`LED_R`) | GPIO7 |
-| `AO2` | D6 | GP20 |  | RGB LED (GPIO38 or 48) (`LED_R`) | RGB LED (GPIO8) (`LED_G`) | RGB LED (GPIO8) (`LED_R`) |
-| `AO3` | D11 | GP21 |  | RGB LED (GPIO38 or 48) (`LED_G`) | RGB LED (GPIO8) (`LED_B`) | RGB LED (GPIO8) (`LED_G`) |
-| `AO4` |  |  |  | RGB LED (GPIO38 or 48) (`LED_B`) |  | RGB LED (GPIO8) (`LED_B`) |
-| `PWM0` |  |  | GPIO21 | GPIO10 |  | GPIO4 |
-| `PWM1` |  |  | GPIO22 | GPIO11 |  | GPIO5 |
+| Slot | Arduino Uno | RP2040 Pico | ESP32 (IDF port) | ESP32-S3 (IDF port) | ESP32-C3 (IDF port) | ESP32-C6 (IDF port) | STM32F103 Blue Pill | GD32F303 |
+|---|---|---|---|---|---|---|---|---|
+| `DI0` | D2 | GP2 | GPIO13 | GPIO4 | GPIO5 | GPIO18 | PB12 | PB12 |
+| `DI1` | D3 | GP3 | GPIO14 | GPIO5 | GPIO6 | GPIO19 | PB13 | PB13 |
+| `DI2` | D4 | GP4 | GPIO27 | GPIO6 | GPIO9 (`BOOT`) | GPIO20 | PB14 | PB14 |
+| `DI3` | D5 | GP5 | GPIO26 | GPIO7 |  | GPIO21 | PB15 | PB15 |
+| `DI4` |  | GP6 | GPIO0 (`BOOT`) | GPIO0 (`BOOT`) |  | GPIO9 (`BOOT`) |  |  |
+| `DI5` |  | GP7 |  |  |  |  |  |  |
+| `DI6` |  | GP8 |  |  |  |  |  |  |
+| `DI7` |  | GP9 |  |  |  |  |  |  |
+| `DO0` | D13 (`LED`) | GP10 | GPIO2 | GPIO15 | GPIO7 | GPIO22 | PC13 (`LED`) | PC13 (`LED`) |
+| `DO1` | D12 | GP11 | GPIO4 | GPIO16 | GPIO10 | GPIO23 | PB5 | PB5 |
+| `DO2` | D8 | GP12 | GPIO16 | GPIO17 |  | GPIO10 | PB8 | PB8 |
+| `DO3` | D7 | GP13 | GPIO17 | GPIO18 |  | GPIO11 | PB9 | PB9 |
+| `DO4` |  | GP14 |  |  |  |  |  |  |
+| `DO5` |  | GP15 |  |  |  |  |  |  |
+| `DO6` |  | GP16 |  |  |  |  |  |  |
+| `DO7` |  | GP25 (`LED`) |  |  |  |  |  |  |
+| `AI0` | A0 | GP26 | GPIO36 | GPIO1 | GPIO0 | GPIO0 | PA0 | PA0 |
+| `AI1` | A1 | GP27 | GPIO39 | GPIO2 | GPIO1 | GPIO1 | PA1 | PA1 |
+| `AI2` | A2 | GP28 | GPIO34 |  | GPIO3 | GPIO2 | PA4 | PA4 |
+| `AI3` | A3 |  | GPIO35 |  |  | GPIO3 | PA5 | PA5 |
+| `AO0` | D9 | GP18 | GPIO18 | GPIO39 | GPIO4 | GPIO6 | PA6 | PA6 |
+| `AO1` | D10 | GP19 | GPIO19 | GPIO40 | RGB LED (GPIO8) (`LED_R`) | GPIO7 | PA7 | PA7 |
+| `AO2` | D6 | GP20 |  | RGB LED (GPIO38 or 48) (`LED_R`) | RGB LED (GPIO8) (`LED_G`) | RGB LED (GPIO8) (`LED_R`) | PB0 | PB0 |
+| `AO3` | D11 | GP21 |  | RGB LED (GPIO38 or 48) (`LED_G`) | RGB LED (GPIO8) (`LED_B`) | RGB LED (GPIO8) (`LED_G`) | PB1 | PB1 |
+| `AO4` |  |  |  | RGB LED (GPIO38 or 48) (`LED_B`) |  | RGB LED (GPIO8) (`LED_B`) |  |  |
+| `PWM0` |  |  | GPIO21 | GPIO10 |  | GPIO4 | PB6 | PB6 |
+| `PWM1` |  |  | GPIO22 | GPIO11 |  | GPIO5 | PA8 | PA8 |
+| `PWM2` |  |  |  |  |  |  | PA2 | PA2 |
 
 | Board | Slots (DI DO AI AO PWM) | Firmware |
 |---|---|---|
@@ -84,6 +85,8 @@ An empty cell means the board has no such slot.
 | ESP32-S3 (IDF port) | 5 4 2 5 2 | ESP-IDF port (ports/esp-idf) |
 | ESP32-C3 (IDF port) | 3 2 3 4 0 | ESP-IDF port (ports/esp-idf) |
 | ESP32-C6 (IDF port) | 5 4 4 5 2 | ESP-IDF port (ports/esp-idf) |
+| STM32F103 Blue Pill | 4 4 4 4 3 | bare-metal port (ports/stm32) |
+| GD32F303 | 4 4 4 4 3 | bare-metal port (ports/stm32) |
 
 Board notes:
 
@@ -94,6 +97,10 @@ Board notes:
 - **ESP32-C3**: no PWM slots; its free pins are strapping, USB or console pins.
 - **Arduino Uno, RP2040 Pico**: no PWM slots, as Arduino cores have no portable
   way to set one pin's PWM frequency. Use AO for dimming and speed.
+- **STM32F103, GD32F303**: one pin map for both, on pins every package has.
+  `LED` (DO0) is PC13, the Blue Pill's LED; the firmware inverts it, so `true`
+  lights it. PA9/PA10 are the link to the IDE (USART1), PA13/PA14 are SWD.
+  PWM0..2 are on TIM4, TIM1 and TIM2, so each has its own frequency (up to 100 kHz).
 
 Profiles without firmware in this repository (for the simulator and size checks):
 

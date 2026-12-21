@@ -584,6 +584,25 @@ await t('IDE board profiles match the ESP-IDF pin tables (board.h), pin for pin'
   }
 });
 
+await t('IDE board profiles match the STM32/GD32 pin tables (board.h), pin for pin', () => {
+  const h = readFileSync(join(root, 'ports/stm32/board.h'), 'utf8');
+  const list = (re) => re.exec(h)[1].split(',').map((x) => x.trim()).filter(Boolean)
+    .map((p) => /^P([A-C])\((\d+)\)$/.exec(p)).map((m) => `P${m[1]}${m[2]}`);
+  const want = {
+    DI: list(/DI_PINS\[\] = \{([^}]*)\}/), DO: list(/DO_PINS\[\] = \{([^}]*)\}/),
+    AI: list(/AI_PINS\[\] = \{([^}]*)\}/), AO: list(/AO_PINS\[\] = \{([^}]*)\}/),
+    PWM: [...h.slice(h.indexOf('PWM_OUT[]')).split('};')[0].matchAll(/\{ (P[A-C]\(\d+\)),/g)].map((m) => m[1].replace(/\((\d+)\)/, '$1')),
+  };
+  ok(want.PWM.length === 3, 'PWM table parsed');
+  for (const name of ['STM32F103 Blue Pill', 'GD32F303']) {
+    const b = boardByName(name);
+    for (const k of ['DI', 'DO', 'AI', 'AO', 'PWM']) { eq(b.pins[k], want[k], `${name} ${k}`); eq(b[k], want[k].length); }
+    eq(b.aliases.LED, 'DO0', `${name} LED`);
+  }
+  eq(matchBoard([4, 4, 4, 4, 3], BOARDS[0]).name, 'STM32F103 Blue Pill', 'device counts pick the profile');
+  eq(matchBoard([4, 4, 4, 4, 3], boardByName('GD32F303')).name, 'GD32F303', 'the selected one when several fit');
+});
+
 await t('IDE board profiles match the Arduino sketch, pin for pin', () => {
   const ino = readFileSync(join(root, 'runtime/examples/tinyscan_basic/tinyscan_basic.ino'), 'utf8');
   // the Pico tables come first (#if ARDUINO_ARCH_RP2040), the Uno ones after #else

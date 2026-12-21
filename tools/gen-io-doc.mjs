@@ -10,7 +10,7 @@ import { BOARDS, KINDS, ALIAS_LABELS } from '../ide/js/boards.js';
 const KIND_INFO = {
   DI: ['digital input', '`bool`', '`true` = active: the pin is pulled to GND (a button pressed). Internal pull-up on.'],
   DO: ['digital output', '`bool`', '`true` = pin high (on).'],
-  AI: ['analog input', '`int`', '0..1000 = 0 V .. the ADC\'s full scale (5 V on Uno, 3.3 V on Pico, about 3.1 V on ESP32).'],
+  AI: ['analog input', '`int`', '0..1000 = 0 V .. the ADC\'s full scale (5 V on Uno, 3.3 V on Pico and STM32/GD32, about 3.1 V on ESP32).'],
   AO: ['analog output', '`int`', '0..1000 = 0..100 % duty, PWM at a fixed frequency (about 1 kHz; 490/980 Hz on Uno).'],
   PWM: ['PWM output', '`pwm`', 'duty 0..1000 = 0..100 %, frequency in Hz set with `pwm_freq(out, hz)` (0 = 1 kHz).'],
 };
@@ -71,6 +71,10 @@ export function ioMapDoc() {
   L.push('- **ESP32-C3**: no PWM slots; its free pins are strapping, USB or console pins.');
   L.push('- **Arduino Uno, RP2040 Pico**: no PWM slots, as Arduino cores have no portable');
   L.push('  way to set one pin\'s PWM frequency. Use AO for dimming and speed.');
+  L.push('- **STM32F103, GD32F303**: one pin map for both, on pins every package has.');
+  L.push('  `LED` (DO0) is PC13, the Blue Pill\'s LED; the firmware inverts it, so `true`');
+  L.push('  lights it. PA9/PA10 are the link to the IDE (USART1), PA13/PA14 are SWD.');
+  L.push('  PWM0..2 are on TIM4, TIM1 and TIM2, so each has its own frequency (up to 100 kHz).');
   L.push('');
   if (other.length) {
     L.push('Profiles without firmware in this repository (for the simulator and size checks):', '');

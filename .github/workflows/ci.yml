@@ -47,6 +47,29 @@ jobs:
           sudo apt-get install -y -q clang libclang-rt-dev || sudo apt-get install -y -q clang
           make -C tests/fuzz run SECONDS=60
 
+  stm32:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Toolchain and QEMU
+        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm
+      - name: Build STM32F103, GD32F303 and QEMU firmware (warnings are errors)
+        working-directory: ports/stm32
+        run: for t in stm32f103 gd32f303 qemu; do make TARGET=$t; done
+      - name: Link test in QEMU (stm32vldiscovery)
+        working-directory: ports/stm32
+        run: node qemu_test.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tinyscan-stm32
+          path: |
+            ports/stm32/build/stm32f103/tinyscan.*
+            ports/stm32/build/gd32f303/tinyscan.*
+            !ports/stm32/build/**/*.o
+
   esp-idf:
     runs-on: ubuntu-latest
     strategy:

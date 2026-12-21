@@ -94,6 +94,7 @@ To run a fixed program without the link, compile it with **Export → C header**
 in the IDE and call `ts_load()`, `ts_reset()`, then `ts_cycle(&vm, dt_ms)`
 from a timer.
 
-For working examples, see `runtime/examples/tinyscan_basic` (Arduino) and
-`ports/esp-idf` (ESP-IDF). With ESP-IDF or plain CMake, `runtime/` is a
+For working examples, see `runtime/examples/tinyscan_basic` (Arduino),
+`ports/esp-idf` (ESP-IDF) and `ports/stm32` (bare metal, register level: a
+good starting point for another Cortex-M chip without a vendor SDK). With ESP-IDF or plain CMake, `runtime/` is a
 component/library you can add directly.

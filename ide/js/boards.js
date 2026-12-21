@@ -10,7 +10,8 @@
 // (`input b : bool @ BOOT`).
 //
 // The counts and pins must match the firmware's tables
-// (ports/esp-idf/main/board.h, runtime/examples/tinyscan_basic): the tests
+// (ports/esp-idf/main/board.h, ports/stm32/board.h,
+// runtime/examples/tinyscan_basic): the tests
 // check that. docs/IO_MAP.md is generated from this file
 // (node tools/gen-io-doc.mjs).
 import { DEFAULT_BOARD } from './compiler.js';
@@ -25,6 +26,12 @@ const count = (p) => Object.fromEntries(KINDS.map((k) => [k, p[k].length]));
 const board = (name, pins, extra = {}) => ({ name, ...count(pins), pins, ...extra });
 const SKETCH = 'Arduino sketch (runtime/examples/tinyscan_basic)';
 const IDF = 'ESP-IDF port (ports/esp-idf)';
+const STM = 'bare-metal port (ports/stm32)';
+// STM32F103 and GD32F303 share one pin map (ports/stm32/board.h)
+const STM_PINS = {
+  DI: ['PB12', 'PB13', 'PB14', 'PB15'], DO: ['PC13', 'PB5', 'PB8', 'PB9'],
+  AI: ['PA0', 'PA1', 'PA4', 'PA5'], AO: ['PA6', 'PA7', 'PB0', 'PB1'], PWM: ['PB6', 'PA8', 'PA2'],
+};
 
 export const BOARDS = [
   DEFAULT_BOARD,
@@ -52,6 +59,8 @@ export const BOARDS = [
     DI: gpio(18, 19, 20, 21, 9), DO: gpio(22, 23, 10, 11), AI: gpio(0, 1, 2, 3),
     AO: [...gpio(6, 7), ...rgb('GPIO8')], PWM: gpio(4, 5),
   }, { aliases: ESP_RGB('DI4', 2), firmware: IDF }),
+  board('STM32F103 Blue Pill', STM_PINS, { aliases: { LED: 'DO0' }, firmware: STM }),
+  board('GD32F303', STM_PINS, { aliases: { LED: 'DO0' }, firmware: STM }),
   { name: 'Tiny (ATtiny85)', DI: 2, DO: 2, AI: 1, AO: 1, PWM: 0 },
 ];
 
