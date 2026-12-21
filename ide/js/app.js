@@ -281,12 +281,30 @@ async function flashOpen() {
   try {
     flasher ??= await import('./flasher.js');
     manifest ??= await flasher.loadManifest();
-    const v = manifest.baseCommit ? ` · firmware built from commit ${manifest.baseCommit}${manifest.built ? ` on ${manifest.built.slice(0, 10)}` : ''}` : '';
-    $('#flashChips').textContent = `Supported chips: ${flasher.supportedChips(manifest).join(', ')}${v}`;
+    const stm = Object.entries(manifest.targets).filter(([, t]) => t.family === 'stm32');
+    const esp = flasher.supportedChips(manifest);
+    const sel = $('#flashTarget'), was = sel.value;
+    sel.replaceChildren();
+    if (esp.length) sel.append(new Option(`${esp.join(' or ')} (detected automatically)`, 'esp'));
+    for (const [k, t] of stm) sel.append(new Option(`${t.chip} (through its serial bootloader)`, k));
+    // start with the chip of the board selected in the IDE
+    const want = /^GD32F303/.test(S.board.name) ? 'gd32f303' : /^STM32F103/.test(S.board.name) ? 'stm32f103' : null;
+    sel.value = was && !want ? was : (want && manifest.targets[want] ? want : sel.options[0]?.value);
+    flashTargetChanged();
   } catch (e) {
     $('#flashChips').textContent = `No firmware available: ${e.message}`;
     $('#flashGo').disabled = true;
   }
+}
+
+const flashIsStm = () => manifest?.targets[$('#flashTarget').value]?.family === 'stm32';
+function flashTargetChanged() {
+  $('#flashStepsEsp').hidden = flashIsStm();
+  $('#flashStepsStm').hidden = !flashIsStm();
+  const all = Object.values(manifest.targets).map((t) => t.chip);
+  const m = flashIsStm() ? manifest.targets[$('#flashTarget').value] : manifest;
+  const v = m.baseCommit ? ` · this firmware was built from commit ${m.baseCommit}${m.built ? ` on ${m.built.slice(0, 10)}` : ''}` : '';
+  $('#flashChips').textContent = `Supported chips: ${all.join(', ')}${v}`;
 }
 
 function flashStep(text, cls) {
@@ -312,26 +330,35 @@ async function flashGo() {
   // The port can't be shared: drop the debug link while flashing.
   const wasConnected = !!S.dev;
   if (S.dev) { await S.dev.disconnect(); devGone(); }
+  const target = $('#flashTarget').value, stm = flashIsStm();
+  const onProgress = (f, label) => { $('#flashBar').style.width = `${Math.round(f * 100)}%`; if (label) flashStep(label); };
   try {
-    const r = await flasher.flashFirmware(port, manifest, {
-      log: flashLog,
-      eraseAll: $('#flashErase').checked,
-      onProgress: (f, label) => { $('#flashBar').style.width = `${Math.round(f * 100)}%`; if (label) flashStep(label); },
-    });
-    flashStep(`Done: TinyScan firmware installed on the ${r.chip}. Reconnecting…`, 'ok');
-    log(`firmware flashed (${r.chip}: ${r.description})`);
-    // The board restarts; a native-USB board re-enumerates and gets a new port object.
-    await new Promise((res) => setTimeout(res, 1500));
-    const again = await findPort(port);
-    if (again) {
-      await devConnect(again);
-      flashStep(S.dev ? `Done: TinyScan firmware installed on the ${r.chip}, and the IDE is connected.` : `Done. Click Connect to talk to the board.`, 'ok');
+    if (stm) {
+      const { flashStm32 } = await import('./stmflash.js');
+      const r = await flashStm32(port, manifest, target, { log: flashLog, eraseAll: $('#flashErase').checked, onProgress });
+      log(`firmware flashed (${r.chip}: ${r.description})`);
+      flashStep(`Done: TinyScan firmware installed on the ${r.chip} and started. Connecting…`, 'ok');
+      // same adapter, same port: the firmware answers at 115200 8N1
+      await new Promise((res) => setTimeout(res, 300));
+      await devConnect(port);
+      flashStep(`Done: TinyScan firmware installed on the ${r.chip}${S.dev ? ', and the IDE is connected' : ''}. Set BOOT0 back to 0 so it starts TinyScan at the next power-up.`, 'ok');
     } else {
-      flashStep(`Done: TinyScan firmware installed on the ${r.chip}. Click Connect and pick the board's port.`, 'ok');
+      const r = await flasher.flashFirmware(port, manifest, { log: flashLog, eraseAll: $('#flashErase').checked, onProgress });
+      flashStep(`Done: TinyScan firmware installed on the ${r.chip}. Reconnecting…`, 'ok');
+      log(`firmware flashed (${r.chip}: ${r.description})`);
+      // The board restarts; a native-USB board re-enumerates and gets a new port object.
+      await new Promise((res) => setTimeout(res, 1500));
+      const again = await findPort(port);
+      if (again) {
+        await devConnect(again);
+        flashStep(S.dev ? `Done: TinyScan firmware installed on the ${r.chip}, and the IDE is connected.` : `Done. Click Connect to talk to the board.`, 'ok');
+      } else {
+        flashStep(`Done: TinyScan firmware installed on the ${r.chip}. Click Connect and pick the board's port.`, 'ok');
+      }
     }
   } catch (e) {
     flashLog(`error: ${e.message ?? e}`);
-    flashStep(`Flashing failed: ${e.message ?? e}. Put the board in download mode (hold BOOT, tap RESET, release BOOT) and try again.`, 'bad');
+    flashStep(stm ? `Flashing failed: ${e.message ?? e}.` : `Flashing failed: ${e.message ?? e}. Put the board in download mode (hold BOOT, tap RESET, release BOOT) and try again.`, 'bad');
     if (wasConnected) log('the device link was closed for flashing; click Connect to reconnect');
   } finally {
     flashing = false;
@@ -907,6 +934,7 @@ async function init() {
   $('#btnConnect').onclick = () => devConnect();
   $('#btnFlash').onclick = flashOpen;
   $('#flashGo').onclick = flashGo;
+  $('#flashTarget').onchange = flashTargetChanged;
   $('#flashClose').onclick = () => $('#flashDlg').close();
   $('#flashDlg').addEventListener('cancel', (e) => { if (flashing) e.preventDefault(); });
   $('#btnUpload').onclick = devUpload;

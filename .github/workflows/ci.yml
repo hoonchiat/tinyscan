@@ -55,13 +55,21 @@ jobs:
         with:
           node-version: 22
       - name: Toolchain and QEMU
-        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm
+        run: sudo apt-get update -q && sudo apt-get install -y -q gcc-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm stm32flash socat
       - name: Build STM32F103, GD32F303 and QEMU firmware (warnings are errors)
         working-directory: ports/stm32
         run: for t in stm32f103 gd32f303 qemu; do make TARGET=$t; done
       - name: Link test in QEMU (stm32vldiscovery)
         working-directory: ports/stm32
         run: node qemu_test.mjs
+      - name: The IDE's bootloader model agrees with stm32flash
+        run: node tests/stm32flash-xcheck.mjs ports/stm32/build/stm32f103/tinyscan.bin
+      - name: Bundled firmware in ide/firmware matches this build
+        run: |
+          for t in stm32f103 gd32f303; do
+            cmp -s ports/stm32/build/$t/tinyscan.bin ide/firmware/$t/tinyscan.bin ||
+              echo "::warning::ide/firmware/$t/tinyscan.bin differs from a fresh build: run node tools/build-firmware.mjs stm32f103 gd32f303"
+          done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tinyscan-stm32

@@ -141,6 +141,7 @@ dialog#flashDlg::backdrop { background: rgba(0,0,0,.55); }
 #flashDlg h3 { margin: 0 0 8px; color: var(--accent); }
 #flashDlg p { margin: 6px 0; line-height: 1.45; }
 #flashDlg .steps { margin: 6px 0 10px; padding-left: 20px; line-height: 1.5; }
+#flashDlg .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
 #flashDlg .chk { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
 #flashDlg .progress { height: 8px; background: #12151a; border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
 #flashBar { height: 100%; width: 0; background: var(--accent); transition: width .15s; }

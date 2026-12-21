@@ -49,7 +49,7 @@ end
 | Runtime (device) | `runtime/src` | C99 bytecode VM + scan scheduler + serial link. No heap, no recursion. 64-bit, float, double and math support can each be left out of a build. Also an Arduino library (`runtime/`). |
 | Compiler | `ide/js/compiler.js` | Source → bytecode image, in the browser (and in Node for the CLI). |
 | Simulator | `ide/js/vm.js` | The same VM in JavaScript, step by step. A test checks it gives exactly the same results as the C VM. |
-| IDE | `ide/` | Editor with syntax highlighting, undo/redo and live errors, simulated IO panel, watch/force (all value types), breakpoints (also in functions), trace plot, bytecode view, Web Serial upload and live debugging, firmware flashing for ESP32-S3/C6. Plain static files, no build step. |
+| IDE | `ide/` | Editor with syntax highlighting, undo/redo and live errors, simulated IO panel, watch/force (all value types), breakpoints (also in functions), trace plot, bytecode view, Web Serial upload and live debugging, firmware flashing for ESP32-S3/C6 and STM32F103/GD32F303. Plain static files, no build step. |
 | ESP32 port | `ports/esp-idf` | Native ESP-IDF 5.x app for ESP32 / S3 / C3 / C6: GPIO, ADC, analog out and PWM with per-channel frequency, program kept in NVS, link over UART or built-in USB. |
 | STM32 / GD32 port | `ports/stm32` | Bare-metal firmware for STM32F103 ("Blue Pill") and GD32F303, register-level C with no vendor library: GPIO, ADC, analog out and PWM on timers, program kept in flash, link over USART1. Tested in QEMU in CI. |
 | Host tools | `host/`, `tools/` | `tsrun` (run an image on the PC), `tsdev` (a fake device on stdin/stdout), `tsc` (CLI compiler). |
@@ -61,7 +61,7 @@ node tools/serve.mjs            # then open http://localhost:8080/
 ```
 
 Or build the IDE as one self-contained HTML file (scripts, examples and
-ESP32-S3/C6 firmware inside) that opens from disk with a double-click:
+firmware inside) that opens from disk with a double-click:
 
 ```bash
 node tools/build-single.mjs     # writes dist/tinyscan-ide.html
@@ -73,7 +73,9 @@ or `http://localhost`). The simulator works in any modern browser.
 For ESP32-S3 and ESP32-C6 boards, click **Flash…** in the IDE: it carries
 prebuilt firmware (`ide/firmware/`) and installs it over USB with Espressif's
 esptool-js. For other ESP32 chips, build and flash the ESP-IDF port: see
-[ports/esp-idf](ports/esp-idf/README.md).
+[ports/esp-idf](ports/esp-idf/README.md). **Flash…** also installs the
+STM32F103 and GD32F303 firmware, through the chip's serial bootloader and a
+USB-serial adapter: see [ports/stm32](ports/stm32/README.md).
 
 For Arduino-compatible boards, flash `runtime/examples/tinyscan_basic/tinyscan_basic.ino`
 once (copy the `runtime` folder into your Arduino `libraries` folder as

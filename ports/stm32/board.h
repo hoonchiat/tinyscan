@@ -56,8 +56,9 @@ static const struct { uint8_t pin; uint32_t tim; uint8_t ch; } PWM_OUT[] = {
 
 /* ---- per chip: clock, memory, where the program is kept in flash ---- */
 #if defined(TARGET_GD32F303)
-/* GD32F303xG: 1 MB flash, 96 KB RAM. The program is kept at the end of
- * flash bank 0 (2 KB pages). Runs at 64 MHz from the internal oscillator. */
+/* GD32F303xC and up (256 KB flash, 48 KB RAM or more). The program is kept
+ * in the last 16 KB of the first 256 KB (2 KB pages). 64 MHz from the
+ * internal oscillator. */
 #define CPU_HZ 64000000u
 #define FLASH_PAGE 2048u
 #define PROG_MAX 8192u

@@ -57,7 +57,7 @@
   <div class="group device">
     <button id="btnConnect">Connect</button>
     <button id="btnUpload" class="primary" disabled>Upload</button>
-    <button id="btnFlash" title="Install the TinyScan firmware (VM) on an ESP32-S3 or ESP32-C6 board">Flash…</button>
+    <button id="btnFlash" title="Install the TinyScan firmware (VM) on an ESP32-S3, ESP32-C6, STM32F103 or GD32F303 board">Flash…</button>
   </div>
 </header>
 
@@ -114,12 +114,20 @@
   <p>This installs the TinyScan VM on the board. Do it once per board, or to update the firmware.
      Your script is uploaded later with <b>Upload</b>.</p>
   <p id="flashChips" class="muted"></p>
-  <ol class="steps">
+  <label class="row">Chip <select id="flashTarget"></select></label>
+  <ol class="steps" id="flashStepsEsp">
     <li>Plug the board in with a USB <b>data</b> cable (the USB port of the chip, or the USB-UART port).</li>
     <li>Click <b>Flash</b> and pick the board's serial port.</li>
     <li>If it can't connect: hold <b>BOOT</b>, press and release <b>RESET</b>, release <b>BOOT</b>, then try again.</li>
   </ol>
-  <label class="chk"><input type="checkbox" id="flashErase"> Erase the whole flash first (also erases the stored script)</label>
+  <ol class="steps" id="flashStepsStm" hidden>
+    <li>Wire a 3.3 V USB-serial adapter to the board: adapter <b>TX → PA10</b>, <b>RX → PA9</b>, <b>GND → GND</b>.
+        This is also how the IDE talks to the board afterwards.</li>
+    <li>Set <b>BOOT0 to 1</b> (Blue Pill: the top jumper) and press <b>RESET</b>. The chip now waits in its built-in bootloader.</li>
+    <li>Click <b>Flash</b> and pick the adapter's serial port. The firmware is written, checked and started.</li>
+    <li>Then set <b>BOOT0 back to 0</b>, or the board starts the bootloader again at the next reset.</li>
+  </ol>
+  <label class="chk"><input type="checkbox" id="flashErase"> Erase the whole flash first (also erases the stored script; on STM32/GD32 it also removes read protection)</label>
   <div class="progress"><div id="flashBar"></div></div>
   <div id="flashStep" class="muted">Ready.</div>
   <pre id="flashLog"></pre>

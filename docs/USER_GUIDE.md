@@ -882,7 +882,9 @@ number, for building a fixed program into your own firmware (see
 
 A board needs the TinyScan firmware once. For an **ESP32-S3** or
 **ESP32-C6**, click **Flash…** in the toolbar, then **Flash**, and pick the
-board's port: the IDE installs the firmware and connects. For other boards,
+board's port: the IDE installs the firmware and connects. For an
+**STM32F103** or **GD32F303**, pick the chip in the dialog, set BOOT0 to 1
+and press RESET first (the dialog lists the steps). For other boards,
 see the [installation guide](INSTALL.md). Then:
 
 1. Select **Device** and press **Connect**, then choose the board's serial

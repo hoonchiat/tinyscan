@@ -150,18 +150,23 @@ The default pins are in the [Path B pin table](#6-path-b-esp32-with-esp-idf)
 
 ### STM32F103 or GD32F303: the bare-metal port
 
-`ports/stm32` is register-level firmware for these chips, with no vendor
-library. It needs only `arm-none-eabi-gcc`:
+The IDE installs the firmware through the chip's built-in serial bootloader.
+You need a 3.3 V USB-serial adapter (CP2102, CH340, FT232 …), and no other
+tools:
 
-1. Build: `cd ports/stm32`, then `make TARGET=stm32f103` (or `gd32f303`).
-2. Flash `build/<target>/tinyscan.bin` at `0x08000000` with an ST-Link
-   (`st-flash --reset write build/stm32f103/tinyscan.bin 0x08000000`), OpenOCD,
-   or, with no probe, the chip's serial bootloader (BOOT0 = 1, then
-   `stm32flash`).
-3. Wire a 3.3 V USB-serial adapter to **PA9 (TX) / PA10 (RX)** and GND: this
-   is the link to the IDE, at 115200 baud.
-4. In the IDE pick the board **STM32F103 Blue Pill** or **GD32F303**, and
-   continue with [step 7](#7-connect-the-ide-to-the-board-and-upload).
+1. Wire the adapter to the board: adapter **TX → PA10**, **RX → PA9**, **GND
+   → GND**. This stays: it is also the link to the IDE.
+2. In the IDE pick the board **STM32F103 Blue Pill** or **GD32F303**, then
+   click **Flash…**. The dialog selects the same chip.
+3. Set **BOOT0 to 1** (on a Blue Pill, move the top jumper to 1) and press
+   **RESET**.
+4. Click **Flash** and pick the adapter's port. The IDE writes the firmware,
+   reads it back to check it, starts it and connects.
+5. Set **BOOT0 back to 0**, so the board starts TinyScan at the next power-up.
+   Continue with [step 7](#7-connect-the-ide-to-the-board-and-upload).
+
+To change pins or sizes, build `ports/stm32` yourself (only `arm-none-eabi-gcc`
+is needed) and flash it with an ST-Link, OpenOCD or `stm32flash`.
 
 [ports/stm32/README.md](../ports/stm32/README.md) has the details: each way to
 flash, the pin map, and the settings in `board.h`.
@@ -346,6 +351,9 @@ TinyScan sets outputs to off on a fault, but it isn't a safety controller.
 | "device did not answer (timeout)" | The TinyScan firmware isn't on the board, or the link setting differs: ESP-IDF port built with *UART* or *USB Serial/JTAG* only, but plugged into the other port. The baud rate is 115200 on both ports. |
 | **Flash…** says "Failed to connect" | Put the chip in download mode: hold BOOT, tap RESET, release BOOT, and click **Flash** again. Close any other program or tab using the port. |
 | **Flash…** says "This board is an ESP32-C3" (or another chip) | The IDE only carries firmware for the ESP32-S3 and ESP32-C6. Use Path B for other chips. |
+| STM32/GD32: "no answer from the chip's bootloader" | BOOT0 must be 1 while you press RESET. Check the wiring: adapter TX to PA10, RX to PA9, and GND. Some cheap adapters are 5 V: use a 3.3 V one. |
+| STM32/GD32: "the chip is read-protected" | Tick *Erase the whole flash first* and flash again: that removes the protection and erases the chip. |
+| STM32/GD32: works once, but not after a power cycle | Set BOOT0 back to 0. |
 | After flashing, the IDE doesn't reconnect | Press the board's RESET button, then click **Connect**. Boards flashed in manual download mode need this. |
 | Upload says "program is … B, device accepts … B" or needs more variables | The program is too big for that firmware. Make it smaller, or raise `PROG_MAX` / `VARS_MAX` (Arduino sketch) or the sizes in `menuconfig` (ESP-IDF) and reflash. |
 | "IO map not valid for this board" or "DI5 does not exist" | The program uses a slot the board doesn't have. Add the pin to the firmware's pin table, or use another slot. |
@@ -363,7 +371,7 @@ git pull
 
 Restart `node tools/serve.mjs` and reload the browser page. When the
 `runtime/` or `ports/` folders changed, rebuild and reflash the board
-firmware too (**Flash…** in the IDE for ESP32-S3/C6, Path A step 5, Path B
+firmware too (**Flash…** in the IDE for ESP32-S3/C6 and STM32F103/GD32F303, Path A step 5, Path B
 step 6), then upload your program again.
 
 ## 11. Optional: command-line tools and tests

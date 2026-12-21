@@ -10,7 +10,10 @@ export async function loadManifest(base = 'firmware/') {
   return r.json();
 }
 
-export const supportedChips = (manifest) => Object.values(manifest.targets).map((t) => t.chip);
+// ESP32 targets (flashed with esptool-js); the STM32/GD32 ones (family
+// 'stm32') are flashed by stmflash.js
+const espTargets = (manifest) => Object.entries(manifest.targets).filter(([, t]) => t.family !== 'stm32');
+export const supportedChips = (manifest) => espTargets(manifest).map(([, t]) => t.chip);
 
 /**
  * Flash the firmware that matches the connected chip.
@@ -36,7 +39,7 @@ export async function flashFirmware(port, manifest, { log = () => {}, onProgress
     onProgress(0, 'Connecting to the chip…');
     const description = await loader.main(); // resets into the ROM bootloader, loads the flasher stub
     const chip = loader.chip.CHIP_NAME;
-    const entry = Object.entries(manifest.targets).find(([, t]) => t.chip === chip);
+    const entry = espTargets(manifest).find(([, t]) => t.chip === chip);
     if (!entry) {
       throw new Error(`This board is an ${chip}. The IDE can flash: ${supportedChips(manifest).join(', ')}.`);
     }

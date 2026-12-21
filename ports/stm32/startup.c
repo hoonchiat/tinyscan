@@ -18,8 +18,14 @@ void Default_Handler(void)
     for (;;) { }
 }
 
+#define N_IRQ 60
+static void (*const vectors[16 + N_IRQ])(void);
+
 void Reset_Handler(void)
 {
+    /* Our vector table, wherever we were started from: the ROM bootloader's
+     * Go command jumps here with its own table still mapped at address 0. */
+    *(volatile uint32_t *)0xE000ED08u = (uint32_t)(uintptr_t)vectors;
 #if defined(__ARM_FP)
     /* the VM uses the FPU: turn it on before any code can touch it */
     *(volatile uint32_t *)0xE000ED88u |= 0xFu << 20;
@@ -31,7 +37,6 @@ void Reset_Handler(void)
     for (;;) { }
 }
 
-#define N_IRQ 60
 __attribute__((section(".isr_vector"), used))
 static void (*const vectors[16 + N_IRQ])(void) = {
     (void (*)(void))(uintptr_t)_estack,

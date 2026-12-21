@@ -75,7 +75,9 @@ bug, and a reboot is the safe answer.
 - The single file has no network access at all (`connect-src 'none'`):
   examples and firmware are inside it.
 - Before flashing, the IDE checks each firmware image against the SHA-256 in
-  `ide/firmware/manifest.json`. The vendored esptool-js is checked against
+  `ide/firmware/manifest.json`. STM32/GD32 images must load at the start of
+  flash; they are read back and compared after writing, and only then
+  started. The vendored esptool-js is checked against
   the published npm package by the test suite.
 
 ## Review, December 2026

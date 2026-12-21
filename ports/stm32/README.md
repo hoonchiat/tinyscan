@@ -11,7 +11,7 @@ newlib) and `make`.
 | Target | Chip | Clock | Program buffer | Variables | Flash used | RAM used |
 |---|---|---|---|---|---|---|
 | `stm32f103` | STM32F103x8/xB (64/128 KB flash, 20 KB RAM) | 64 MHz, internal oscillator | 4 KB | 512 | 45 KB | 6.7 KB + stack |
-| `gd32f303` | GD32F303xC..xK (256 KB..3 MB flash, 48..96 KB RAM) | 64 MHz, internal oscillator | 8 KB | 1024 | 44 KB | 12.9 KB + stack |
+| `gd32f303` | GD32F303xC and up (256 KB flash, 48 KB RAM or more) | 64 MHz, internal oscillator | 8 KB | 1024 | 44 KB | 12.9 KB + stack |
 | `qemu` | QEMU's `stm32vldiscovery` (for the automated test) | 24 MHz | 2 KB | 256 | | |
 
 Every build has every language feature (64-bit integers, `float`, `double`,
@@ -36,8 +36,39 @@ macOS, Arm's "GNU Arm Embedded Toolchain" downloads work the same.
 
 ## Flash
 
-Any of these works. The first two need a debug probe on the SWD pins (SWDIO
-PA13, SWCLK PA14, GND, 3.3 V).
+### From the IDE
+
+The IDE carries both builds (`ide/firmware/stm32f103`, `gd32f303`) and
+installs them through the serial bootloader every one of these chips has in
+ROM, over the USB-serial adapter you use for the IDE anyway (wiring under
+[Connect the IDE](#connect-the-ide)):
+
+1. Click **Flash…** and choose the chip (it follows the board selected in the
+   IDE).
+2. Set BOOT0 to 1 and press RESET.
+3. Click **Flash** and pick the adapter's port. The IDE erases the pages the
+   firmware needs (a stored script stays, unless you tick *Erase the whole
+   flash first*), writes the image, reads it back and compares, starts it
+   with the bootloader's Go command, and connects.
+4. Set BOOT0 back to 0.
+
+The IDE refuses a chip with less flash than the build needs (64 KB for the
+STM32F103 build, 256 KB for the GD32F303 one). If the chip is read-protected,
+tick *Erase the whole flash first*: that removes the protection, which erases
+the whole chip.
+
+Pick the right chip: the bootloaders of both report the same IDs, so the
+IDE can't always tell them apart. The GD32F303 build uses the FPU, which an
+STM32F103 doesn't have: it won't start there (flash the right one over it).
+
+`ide/js/stmflash.js` implements the bootloader protocol (ST AN3155).
+`tests/stm32boot-sim.mjs` models the bootloader for the test suite, and CI
+checks that model against `stm32flash`. It is not yet tested on hardware.
+
+### With other tools
+
+The first two need a debug probe on the SWD pins (SWDIO PA13, SWCLK PA14,
+GND, 3.3 V).
 
 - **ST-Link** (the cheap USB sticks too), with [stlink](https://github.com/stlink-org/stlink):
 
@@ -78,9 +109,8 @@ FT232 …):
 
 In the IDE choose the board (**STM32F103 Blue Pill** or **GD32F303**),
 **Device → Connect**, pick the adapter's port, and **Upload**. The program is
-kept in the last pages of flash (5 KB on the F103, 16 KB on the GD32F303) and
-starts again at power-up. The IDE's **Flash…** button is for ESP32 chips
-only; flash this firmware as above.
+kept in the last pages of flash (5 KB at the end of the F103's first 64 KB; 16 KB at the end of the GD32F303's first 256 KB) and
+starts again at power-up.
 
 ## IO map (`board.h`)
 

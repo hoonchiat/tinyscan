@@ -281,6 +281,11 @@ static void clock_init(void)
 #if CPU_HZ == 64000000u
     /* internal 8 MHz / 2 x 16 = 64 MHz: the most both chip families reach
      * without a crystal. APB1 /2 (32 MHz), ADC /6 (10.7 MHz). */
+    /* The ROM bootloader (Go command) leaves the chip on HSI; make sure. */
+    REG(RCC + 0x04u) &= ~3u;                         /* system clock = HSI */
+    wait_for(RCC + 0x04u, 0xCu, 0x0u);
+    REG(RCC) &= ~(1u << 24);                         /* PLL off, to change it */
+    wait_for(RCC, 1u << 25, 0);
     REG(FLASHC) = (REG(FLASHC) & ~7u) | 2u;          /* 2 wait states */
     REG(RCC + 0x04u) = (14u << 18) | (4u << 8) | (2u << 14);
     REG(RCC) |= 1u << 24;                            /* PLL on */
@@ -373,6 +378,7 @@ int main(void)
 #endif
     ts_rt_init(&cfg);
 
+    __asm__ volatile("cpsie i");         /* in case a bootloader left them off */
     for (;;) {
         while (rx_tail != rx_head) {
             ts_rt_rx(rx_buf[rx_tail]);

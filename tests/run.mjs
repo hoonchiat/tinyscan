@@ -69,8 +69,8 @@ await t('bundled ESP32 firmware: manifest, image files and MD5', async () => {
   }
   const fw = join(root, 'ide', 'firmware');
   const m = JSON.parse(readFileSync(join(fw, 'manifest.json'), 'utf8'));
-  eq(Object.values(m.targets).map((x) => x.chip).sort(), ['ESP32-C6', 'ESP32-S3']);
-  for (const [name, tg] of Object.entries(m.targets)) {
+  eq(Object.values(m.targets).map((x) => x.chip).sort(), ['ESP32-C6', 'ESP32-S3', 'GD32F303', 'STM32F103']);
+  for (const [name, tg] of Object.entries(m.targets).filter(([, x]) => x.family !== 'stm32')) {
     eq(tg.files.map((f) => f.offset), [0, 0x8000, 0x10000], `${name} offsets`);
     for (const f of tg.files) {
       const d = readFileSync(join(fw, f.path));
@@ -79,6 +79,83 @@ await t('bundled ESP32 firmware: manifest, image files and MD5', async () => {
       eq(createHash('sha256').update(d).digest('hex'), f.sha256, `${f.path} sha256`);
     }
   }
+});
+
+await t('bundled STM32/GD32 firmware: manifest and images', async () => {
+  const { checkStmTarget } = await import('../ide/js/stmflash.js');
+  const { createHash } = await import('node:crypto');
+  const fw = join(root, 'ide', 'firmware');
+  const m = JSON.parse(readFileSync(join(fw, 'manifest.json'), 'utf8'));
+  for (const [name, ram] of [['stm32f103', 20], ['gd32f303', 48]]) {
+    const tg = m.targets[name], f = tg.files[0];
+    checkStmTarget(tg);
+    const d = readFileSync(join(fw, f.path));
+    eq(d.length, f.size, `${name} size`);
+    eq(createHash('sha256').update(d).digest('hex'), f.sha256, `${name} sha256`);
+    // a Cortex-M image: initial stack pointer at the top of RAM, reset vector in flash (Thumb)
+    eq(d.readUInt32LE(0), 0x20000000 + ram * 1024, `${name} stack pointer`);
+    const rv = d.readUInt32LE(4);
+    ok(rv & 1 && rv > 0x08000000 && rv < 0x08000000 + d.length, `${name} reset vector`);
+    ok(f.size + 4096 < tg.minFlashKB * 1024, `${name} fits`);
+  }
+});
+
+await t('STM32 flasher: writes, verifies and starts the firmware through the bootloader model', async () => {
+  const { flashStm32 } = await import('../ide/js/stmflash.js');
+  const { BootSim, simPort } = await import('./stm32boot-sim.mjs');
+  const fw = join(root, 'ide', 'firmware');
+  const m = JSON.parse(readFileSync(join(fw, 'manifest.json'), 'utf8'));
+  const fetchFile = async (p) => new Uint8Array(readFileSync(join(fw, p)));
+  const go = (sim, target, opts = {}) => flashStm32(simPort(sim), m, target, { fetchFile, ...opts });
+  for (const [target, sim, storeAt] of [
+    ['stm32f103', new BootSim({ flashKB: 64, pageSize: 1024 }), 0xec00],
+    ['gd32f303', new BootSim({ flashKB: 256, pageSize: 2048, extended: true, pid: 0x414 }), 0x3c000],
+  ]) {
+    sim.flash.fill(0x5a, storeAt, storeAt + 8); // a stored script
+    sim.flash.fill(0x00, 0, 0x100); // old firmware
+    const port = simPort(sim);
+    const steps = [];
+    const r = await flashStm32(port, m, target, { fetchFile, onProgress: (f, l) => steps.push(l) });
+    const img = readFileSync(join(fw, m.targets[target].files[0].path));
+    eq(Buffer.from(sim.flash.subarray(0, img.length)).equals(img), true, `${target} image in flash`);
+    eq(sim.wentTo, 0x08000000, `${target} started`);
+    eq(port.opened, { baudRate: 115200, dataBits: 8, parity: 'even', stopBits: 1 }, 'serial settings');
+    eq([...sim.flash.subarray(storeAt, storeAt + 8)], Array(8).fill(0x5a), `${target}: the stored script is kept`);
+    ok(sim.log.some((l) => l === `erase ${Math.ceil(img.length / m.targets[target].pageSize)} pages from 0`), `${target}: erases just the image's pages: ${sim.log}`);
+    eq(r.chip, m.targets[target].chip);
+    ok(steps.includes('Checking what was written…') && port.readable === null, 'verifies, closes the port');
+  }
+  // erase all: mass erase, the script goes too
+  let sim = new BootSim({ flashKB: 64 });
+  sim.flash.fill(0x5a, 0xec00, 0xec08);
+  await go(sim, 'stm32f103', { eraseAll: true });
+  ok(sim.log.includes('mass erase') && sim.flash[0xec00] === 0xff && sim.wentTo === 0x08000000, 'erase all');
+  // read protection: refused, unless erase all, which removes it
+  sim = new BootSim({ flashKB: 64, rdp: true });
+  await go(sim, 'stm32f103').then(() => ok(false, 'flashed a protected chip'), (e) => ok(/read-protected/.test(e.message), e.message));
+  sim = new BootSim({ flashKB: 64, rdp: true });
+  await go(sim, 'stm32f103', { eraseAll: true });
+  ok(!sim.rdp && sim.resets === 1 && sim.wentTo === 0x08000000, 'unprotected, then flashed');
+  // the wrong chip: too little flash for the GD32 image
+  sim = new BootSim({ flashKB: 64 });
+  await go(sim, 'gd32f303').then(() => ok(false, 'flashed a too-small chip'), (e) => ok(/has 64 KB of flash/.test(e.message), e.message));
+  ok(!sim.log.some((l) => l.startsWith('erase') || l.startsWith('mass')), 'nothing erased on the wrong chip');
+  // a write that doesn't stick is caught by the read-back
+  sim = new BootSim({ flashKB: 64 });
+  const set = sim.flash.set.bind(sim.flash);
+  sim.flash.set = (d, off) => { set(d, off); if (off === 0x400) sim.flash[0x401] ^= 1; };
+  await go(sim, 'stm32f103').then(() => ok(false, 'missed a bad write'), (e) => ok(/verify failed at 0x08000401/.test(e.message), e.message));
+  ok(sim.wentTo === null, 'not started after a failed verify');
+  // a damaged image is refused before the port is opened
+  const port = simPort(new BootSim());
+  await flashStm32(port, m, 'stm32f103', { fetchFile: async (p) => { const d = await fetchFile(p); d[100] ^= 1; return d; } })
+    .then(() => ok(false, 'flashed a damaged image'), (e) => ok(/SHA-256/.test(e.message) && !port.opened, e.message));
+  // a manifest entry pointing elsewhere is refused
+  const bad = structuredClone(m); bad.targets.stm32f103.files[0].offset = 0x08004000;
+  await flashStm32(simPort(new BootSim()), bad, 'stm32f103', { fetchFile }).then(() => ok(false, 'bad entry'), (e) => ok(/bad entry/.test(e.message), e.message));
+  // no bootloader on the line
+  const silent = { readable: null, writable: null, async open() { this.readable = new ReadableStream(); this.writable = new WritableStream(); }, async close() { this.readable = this.writable = null; } };
+  await flashStm32(silent, m, 'stm32f103', { fetchFile }).then(() => ok(false, 'no bootloader'), (e) => ok(/set BOOT0 to 1/.test(e.message), e.message));
 });
 
 await t('link refuses short or garbled device replies', async () => {
@@ -131,7 +208,7 @@ await t('single-file IDE build embeds everything', () => {
   ok(!/(?:src|href)="(?!https?:|#|data:)/.test(html), 'no external files');
   ok(!/^\s*(?:import|export)\s/m.test(html), 'no import/export left');
   ok((html.match(/<\/script>/g) ?? []).length === 1, 'one script element');
-  for (const f of ['examples/rgb.tsn', 'firmware/manifest.json', 'firmware/esp32s3/tinyscan_esp.bin', 'firmware/esp32c6/bootloader.bin']) ok(html.includes(JSON.stringify(f)), `embeds ${f}`);
+  for (const f of ['examples/rgb.tsn', 'firmware/manifest.json', 'firmware/esp32s3/tinyscan_esp.bin', 'firmware/esp32c6/bootloader.bin', 'firmware/stm32f103/tinyscan.bin', 'firmware/gd32f303/tinyscan.bin']) ok(html.includes(JSON.stringify(f)), `embeds ${f}`);
 });
 
 await t('serial link: disconnect closes the port; flasher refuses an open port', async () => {
