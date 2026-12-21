@@ -24,11 +24,12 @@ Contents
 13. [PWM outputs](#13-pwm-outputs)
 14. [Lists of values: arrays and for](#14-lists-of-values-arrays-and-for)
 15. [Values that survive a power cut: retain](#15-values-that-survive-a-power-cut-retain)
-16. [Common patterns](#16-common-patterns)
-17. [Using the IDE](#17-using-the-ide)
-18. [Running on a board](#18-running-on-a-board)
-19. [Common mistakes and error messages](#19-common-mistakes-and-error-messages)
-20. [Limits and sizes](#20-limits-and-sizes)
+16. [HVAC: air handlers and chiller plants](#16-hvac-air-handlers-and-chiller-plants)
+17. [Common patterns](#17-common-patterns)
+18. [Using the IDE](#18-using-the-ide)
+19. [Running on a board](#19-running-on-a-board)
+20. [Common mistakes and error messages](#20-common-mistakes-and-error-messages)
+21. [Limits and sizes](#21-limits-and-sizes)
 
 ---
 
@@ -60,7 +61,7 @@ There are no `while` loops, and a `for` loop runs a fixed number of times
 (see [section 14](#14-lists-of-values-arrays-and-for)). Every cycle always
 finishes, so a program can't hang the controller. To do something over time,
 spread it across cycles: count, use timers, or keep a state variable (see
-[section 16](#16-common-patterns)).
+[section 17](#17-common-patterns)).
 
 ## 2. Your first program
 
@@ -706,7 +707,7 @@ for i = 10 to 0 step -2   // 10, 8, … 0
 - `i` is a new `int` that exists only inside the loop, and the loop body
   can't change it.
 - `for` is for working through arrays. To do something *over time*, spread
-  it across cycles as before (see [section 16](#16-common-patterns)).
+  it across cycles as before (see [section 17](#17-common-patterns)).
 - `rise`, `fall` and timers inside a for loop share one memory for all
   passes, so they rarely do what you want; the compiler warns.
 
@@ -769,7 +770,89 @@ above, and when the values change all the time:
 100 000 writes per cell.) A board that keeps its values unchanged most of
 the time saves less often and lasts longer.
 
-## 16. Common patterns
+## 16. HVAC: air handlers and chiller plants
+
+TinyScan has a library for building services: PID control, staging,
+lead/lag, anti-short-cycle timers, reset schedules, trim & respond, an
+economizer switch and psychrometrics. The whole list is in the
+[language reference](LANGUAGE.md#hvac-library); the IDE's **Language** tab
+has it too. Open the **ahu** and **chiller** examples to see them at work.
+
+Two kinds of function:
+
+- **Blocks** (`pid`, `hyst`, `ramp`, `lag`, `minrun`, `stage`,
+  `trim_respond`, `econ`) remember things between scans, like a timer. Each
+  call is its own block: two `pid(…)` lines are two controllers. Call them on
+  every scan, at the top level of `loop`, and switch them off with their
+  enable or limits, not by putting them in an `if`.
+- **Functions** (`reset_sched`, `dewpoint`, `enthalpy`, `seq_on`, `chw_kw`, …)
+  only calculate, and can go anywhere.
+
+Times are milliseconds, so `30s`, `5m` and `2h` work. Temperatures are °C
+(`ftoc` and `ctof` convert). Inputs arrive as `int` (0..1000, or tenths of a
+degree from a transmitter scaled that way): turn them into `float` first.
+
+Each block call takes a few variable slots (a `pid` about 17), so a full air
+handler or chiller plant needs about 110 variables and 1.5 KB of program:
+fine on the ESP32 and STM32/GD32 boards, too much for an Arduino Uno.
+
+### A supply air temperature loop
+
+```
+input  satRaw : int @ AI0      // supply air, tenths of a degree
+input  oatRaw : int @ AI1      // outdoor air
+input  fanOn  : bool @ DI0     // fan proven
+output valve  : int @ AO0      // chilled water valve 0..1000
+var    sat, oat, sp, y : float
+loop
+  sat = lag(float(satRaw) / 10.0, 5s)              // smooth the sensor
+  oat = float(oatRaw) / 10.0
+  sp  = reset_sched(oat, 10.0, 25.0, 18.0, 13.0)   // 18 C at 10 C outside, 13 C at 25 C
+  y   = pid(fanOn, sp, sat, -8.0, 2m, 0, 0.0, 100.0)
+  valve = int(y * 10.0)
+end
+```
+
+`pid(en, sp, pv, kp, ti, td, lo, hi)`: the sign of `kp` says which way it
+acts. A cooling valve opens when the air is too warm, so `kp` is negative; a
+heating valve uses a positive `kp`. Start with a small `kp` and an integral
+time `ti` of one to a few minutes. `td = 0` (no derivative) suits almost every
+HVAC loop. While `fanOn` is false the output is `lo`, and the controller
+starts afresh when the fan runs again.
+
+One controller can drive heating, economizer and cooling in sequence: give it
+the range −100..100 and split it, as the **ahu** example does.
+
+### Staging chillers with lead/lag
+
+```
+var k : int
+var lead = 0                    // keep this in a retain var to survive power cuts
+loop
+  k = 1 + stage(demand, 2, 90.0, 40.0, 10m)   // lead chiller always on, up to 2 more
+  ch1 = minrun(seq_on(0, k, lead, 3), 10m, 5m)
+  ch2 = minrun(seq_on(1, k, lead, 3), 10m, 5m)
+  ch3 = minrun(seq_on(2, k, lead, 3), 10m, 5m)
+end
+```
+
+`stage` adds a stage after the demand stays above 90 % for 10 minutes and
+drops one after it stays below 40 % for 10 minutes. `seq_on` says which
+chillers those are, counting from the lead: changing `lead` rotates the
+duty. `minrun` keeps a chiller on for at least 10 minutes and off for at least
+5 (also after power-up), so it never short-cycles. The **chiller** example
+adds the load calculation, a weekly rotation, chilled water reset and a
+low-flow cut-out.
+
+### Testing it in the simulator
+
+Set the analog inputs in the **IO** panel and watch the outputs move. A PID
+controller with a 2-minute integral time takes minutes to settle, so use the
+speed selector (×20, ×100) to run faster than real time. The library's
+internal variables don't appear in the watch list; watch your own variables
+(`y`, `k`, `sp`).
+
+## 17. Common patterns
 
 ### Start/stop latch (motor control)
 
@@ -930,7 +1013,7 @@ loop
 end
 ```
 
-## 17. Using the IDE
+## 18. Using the IDE
 
 Start the IDE as described in the [installation guide](INSTALL.md#2-start-the-ide).
 
@@ -1015,7 +1098,7 @@ can pause, step cycles, watch, write and force values.
 number, for building a fixed program into your own firmware (see
 [PORTING.md](PORTING.md)).
 
-## 18. Running on a board
+## 19. Running on a board
 
 A board needs the TinyScan firmware once. For an **ESP32-S3** or
 **ESP32-C6**, click **Flash…** in the toolbar, then **Flash**, and pick the
@@ -1046,7 +1129,7 @@ the board switches every output to off / 0. Forced values are cleared when
 you upload. Still, be careful about uploading to a board connected to
 machinery that is running.
 
-## 19. Common mistakes and error messages
+## 20. Common mistakes and error messages
 
 | Message | Cause and fix |
 |---|---|
@@ -1083,7 +1166,7 @@ Problems that don't produce an error:
 - **A value jumps to a huge negative number.** That's integer overflow:
   divide earlier, or use smaller units.
 
-## 20. Limits and sizes
+## 21. Limits and sizes
 
 | Item | Limit |
 |---|---|

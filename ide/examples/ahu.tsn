@@ -1,0 +1,82 @@
+// Air handler: supply fan with duct static pressure control and trim & respond
+// reset, supply air temperature control in sequence (heating, economizer,
+// cooling), outdoor air reset and freeze protection. Uses the HVAC library.
+program ahu
+cycle 200ms
+
+input  occupied : bool @ DI0     // run command from the schedule
+input  fanProof : bool @ DI1     // fan status (differential pressure switch)
+input  freeze   : bool @ DI2     // freeze-stat: true = coil too cold
+input  zoneReq  : bool @ DI3     // a VAV box wants more air (from the BMS)
+input  satRaw   : int  @ AI0     // supply air, tenths of a degree C
+input  ratRaw   : int  @ AI1     // return air
+input  oatRaw   : int  @ AI2     // outdoor air
+input  sapRaw   : int  @ AI3     // duct static pressure, Pa
+output fan      : bool @ DO0
+output alarm    : bool @ DO1
+output heatV    : int  @ AO0     // 0..1000 = 0..100 %
+output coolV    : int  @ AO1
+output damperO  : int  @ AO2     // outdoor air damper
+output fanSpeed : int  @ AO3     // VFD speed
+
+const  MIN_OA = 20.0             // minimum outdoor air, %
+
+var    sat, rat, oat, sap : float
+var    spSat, spSap, y, speed : float
+var    heat, cool, damper : float
+var    proven, econOk, tripped, fanFail : bool
+timer  proofT
+
+loop
+  sat = lag(float(satRaw) / 10.0, 5s)          // smoothed
+  rat = float(ratRaw) / 10.0
+  oat = float(oatRaw) / 10.0
+  sap = lag(float(sapRaw), 2s)
+
+  // freeze protection latches until the unit is switched off
+  if freeze then
+    tripped = true
+  elsif not occupied then
+    tripped = false
+  end
+
+  // fan, with a failure alarm when there's no proof within 30 s
+  fan = occupied and not tripped
+  proven = fan and fanProof
+  fanFail = ton(proofT, fan and not fanProof, 30s)
+  alarm = fanFail or tripped
+
+  // duct static: setpoint by trim & respond (ASHRAE Guideline 36), PID on the fan speed
+  spSap = trim_respond(proven, int(zoneReq), 250.0, 100.0, 500.0, -10.0, 15.0, 40.0, 0, 2m)
+  speed = pid(proven, spSap, sap, 0.1, 30s, 0, 20.0, 100.0)
+
+  // supply air setpoint: 18 C when it is 10 C outside, 13 C at 25 C and above
+  spSat = reset_sched(oat, 10.0, 25.0, 18.0, 13.0)
+
+  // one loop for the supply air temperature: -100 = full heat, +100 = full cooling
+  y = pid(proven, spSat, sat, -8.0, 2m, 0, -100.0, 100.0)
+  econOk = econ(oat, rat, 21.0, 1.0)            // free cooling below 21 C and the return air
+  heat = clamp(-y, 0.0, 100.0)
+  if econOk then
+    damper = max(MIN_OA, clamp(y * 2.0, 0.0, 100.0))   // 0..50: outdoor air first
+    cool = clamp((y - 50.0) * 2.0, 0.0, 100.0)         // 50..100: then the valve
+  else
+    damper = MIN_OA
+    cool = clamp(y, 0.0, 100.0)
+  end
+
+  if not proven then
+    damper = 0.0
+    cool = 0.0
+    heat = 0.0
+    speed = 0.0
+  end
+  if tripped then
+    heat = 100.0          // keep the coil from freezing
+  end
+
+  heatV = int(heat * 10.0)
+  coolV = int(cool * 10.0)
+  damperO = int(damper * 10.0)
+  fanSpeed = int(speed * 10.0)
+end

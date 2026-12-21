@@ -7,6 +7,8 @@ import {
 import {
   T, T_CELLS, X, UO, F, xbin as nxbin, xun as nxun, cvt as ncvt, toCells, typeFeature, xbinFeature, xunFeature,
 } from './num.js';
+import { BLOCKS, FUNCS_SRC, LIBRARY } from './hvac.js';
+
 
 export const NUM_TYPES = ['int', 'uint', 'int64', 'uint64', 'float', 'double'];
 export const TYPE_WORDS = ['bool', ...NUM_TYPES];
@@ -57,6 +59,9 @@ export const BUILTINS = {
   mapf: { doc: 'mapf(x, in_lo, in_hi, out_lo, out_hi): rescale a float linearly' },
   pwm_freq: { doc: 'pwm_freq(out, hz): set the frequency of a pwm output' },
 };
+// Every function a program can call without declaring it: the built-ins and
+// the HVAC library (for the editor's highlighting, autocomplete and help).
+export const ALL_FUNCS = { ...BUILTINS, ...LIBRARY };
 // Built-in constants (untyped: they take the precision of where they are used).
 export const CONSTANTS = { PI: Math.PI, E: Math.E };
 
@@ -74,7 +79,19 @@ func mapf(x: float, in_lo: float, in_hi: float, out_lo: float, out_hi: float): f
   end
   return out_lo + (x - in_lo) * (out_hi - out_lo) / (in_hi - in_lo)
 end
-`;
+${FUNCS_SRC}`;
+
+// One copy of an HVAC block (hvac.js) for one call: its function and state
+// variables get names no program can write ('pid#2', 'pid#2.i'), and every
+// token the place of the call, so a message about it points there.
+function instantiate(name, n, at) {
+  const toks = lex(BLOCKS[name].src).map((t) => ({ ...t, line: at.line, col: at.col }));
+  for (const t of toks) if (t.t === 'id' && t.v.startsWith('_S_')) t.v = `${name}#${n}${t.v.length > 3 ? `.${t.v.slice(3)}` : ''}`;
+  const p = parse(toks, { prelude: true });
+  for (const d of p.decls) d.lib = true;
+  for (const f of p.funcs) { f.block = name; f.shown = name; }
+  return p;
+}
 
 export const DEFAULT_BOARD = { name: 'Generic', DI: 8, DO: 8, AI: 4, AO: 4, PWM: 2 };
 
@@ -611,7 +628,26 @@ function generate(prog, board, warn) {
     if (funcs.has(f.name)) err(`func '${f.name}' is already declared (line ${funcs.get(f.name).line})`, f.tok);
     funcs.set(f.name, f);
   }
+  // the program's own func of the same name wins over a library one; a
+  // variable may also have an HVAC library function's name
+  const own = new Set(prog.funcs.map((f) => f.name));
   for (const f of preludeFns) if (!funcs.has(f.name)) funcs.set(f.name, f);
+  // every call of an HVAC block gets a copy of its own (like rise/fall)
+  const blockN = {};
+  const findBlocks = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { for (const x of node) findBlocks(x); return; }
+    if (node.k === 'call' && BLOCKS[node.name] && !own.has(node.name)) {
+      const n = (blockN[node.name] = (blockN[node.name] ?? 0) + 1);
+      const inst = instantiate(node.name, n, node);
+      prog.decls.push(...inst.decls);
+      for (const f of inst.funcs) funcs.set(f.name, f);
+      node.shown = node.name;
+      node.name = inst.funcs[0].name;
+    }
+    for (const key of Object.keys(node)) if (key !== 'tok' && typeof node[key] === 'object') findBlocks(node[key]);
+  };
+  findBlocks([prog.init, prog.loop, ...prog.funcs.map((f) => f.body)]);
 
   // symbol lookup: the current function's scope first
   let scope = null; // Map of locals while compiling a func
@@ -857,8 +893,9 @@ function generate(prog, board, warn) {
     const bi = BUILTINS[e.name];
     const fn = funcs.get(e.name);
     if (fn && !(bi && !fn.prelude)) {
-      if (e.args.length !== fn.params.length) err(`${e.name} takes ${fn.params.length} argument(s)`, e);
-      e.args = e.args.map((a, i) => { infer(a); return coerce(a, fn.params[i].ty, `argument ${i + 1} of ${e.name}`); });
+      const fname = e.shown ?? e.name;
+      if (e.args.length !== fn.params.length) err(`${fname} takes ${fn.params.length} argument(s)${LIBRARY[fname] ? `: ${LIBRARY[fname].doc}` : ''}`, e);
+      e.args = e.args.map((a, i) => { infer(a); return coerce(a, fn.params[i].ty, `argument ${i + 1} (${fn.params[i].name}) of ${fname}`); });
       e.fn = fn;
       e.ty = fn.ret;
       return e.ty;
@@ -940,7 +977,7 @@ function generate(prog, board, warn) {
 
   // ---- declarations
   const declare = (d, sym, map = globals) => {
-    if (BUILTINS[d.name] || funcs.has(d.name)) err(`'${d.name}' is a ${funcs.has(d.name) && !funcs.get(d.name).prelude ? 'func' : 'built-in function'} name`, d.tok);
+    if (BUILTINS[d.name] || (funcs.has(d.name) && !LIBRARY[d.name])) err(`'${d.name}' is a ${funcs.has(d.name) && !funcs.get(d.name).prelude ? 'func' : 'built-in function'} name`, d.tok);
     if (d.name in CONSTANTS) err(`'${d.name}' is a built-in constant`, d.tok);
     const prev = map.get(d.name); // a func's parameters and locals may shadow globals
     if (prev) err(`'${d.name}' is already declared (line ${prev.line})`, d.tok);
@@ -963,7 +1000,7 @@ function generate(prog, board, warn) {
       continue;
     }
     if (d.k === 'timer') {
-      declare(d, { kind: 'timer', ty: 'timer', slot: nslots, calls: 0 });
+      declare(d, { kind: 'timer', ty: 'timer', slot: nslots, calls: 0, lib: d.lib });
       nslots += 2;
       continue;
     }
@@ -1025,6 +1062,7 @@ function generate(prog, board, warn) {
       sym.chan = d.chan;
       sym.slotName = key;
     }
+    if (d.lib) sym.lib = true;
     declare(d, sym);
     if (init && !isZero(init.cv)) initVals.push([sym, 0, ty, init.cv]);
     if (list) list.forEach((v, i) => { if (!isZero(v)) initVals.push([sym, i * cellsOf(ty), ty, v]); });
@@ -1114,6 +1152,7 @@ function generate(prog, board, warn) {
 
   const genCall = (em, e) => {
     if (e.fn) {
+      if (e.fn.block && loopDepth) warn(`${e.fn.block}() inside a for loop has one memory for all passes: give each its own call, or use an array and one call per element outside the loop`, e);
       for (const a of e.args) genExpr(em, a);
       em.call(e.fn);
       return;
@@ -1506,6 +1545,7 @@ function generate(prog, board, warn) {
 
   // warnings about usage
   for (const s of symList) {
+    if (s.lib) continue;
     if (s.kind === 'output' && s.writes === 0 && !initVals.some(([x]) => x === s)) warn(`output '${s.name}' is never assigned`, { line: s.line, col: 1 });
     if ((s.kind === 'var' || s.kind === 'input' || s.kind === 'local') && s.reads === 0) warn(`'${s.name}' is never read`, { line: s.line, col: 1 });
     if (s.kind === 'timer' && s.calls === 0) warn(`timer '${s.name}' is never used`, { line: s.line, col: 1 });
@@ -1556,7 +1596,7 @@ function generate(prog, board, warn) {
     ...(s.arr ? { arr: s.arr } : {}), ...(s.retain ? { retain: true } : {}),
     value: typeof s.value === 'bigint' ? s.value.toString() : s.value, io: s.io, chan: s.chan, slotName: s.slotName, alias: s.alias,
     // parameters and locals of library functions (map, mapf) have no line in the program
-    ...(s.fn && funcs.get(s.fn)?.prelude ? { lib: true } : { line: s.line }), fn: s.fn,
+    ...(s.lib || (s.fn && funcs.get(s.fn)?.prelude) ? { lib: true } : { line: s.line }), fn: s.fn,
   }));
   return {
     image: img,

@@ -293,6 +293,70 @@ late. A timer's elapsed time stops at its preset, so any preset up to
 2147483647 ms works without overflowing; a preset of 0 or less is reached at
 once.
 
+## HVAC library
+
+Functions for air handlers, chiller and boiler plants and other building
+services. They are written in TinyScan and compiled into a program only when
+it uses them, so they run on any 1.1 firmware with `float` and the math
+library. Times are `int` milliseconds, like timers (`30s`, `5m`); temperatures
+are in °C unless the function says otherwise.
+
+**Control blocks** remember things between scans. Like `rise`/`fall`, each
+call in the program has its own memory, so two `pid(…)` calls are two
+controllers. Call a block on every scan (at the top level of `loop`, not
+inside an `if`, and not in a `for` loop: the compiler warns), and use its
+enable or limits to turn it off. Their timing uses the real time between
+scans.
+
+| Block | Result |
+|---|---|
+| `pid(en, sp, pv, kp, ti, td, lo, hi)` | PID controller, a `float` from `lo` to `hi`. `kp > 0` raises the output while `pv` is below `sp` (heating), `kp < 0` while it is above (cooling). `ti` integral time, `td` derivative time, in ms (0 = none). It starts from 0, or the nearer of `lo`/`hi`; integral anti-windup. `en = false` gives `lo` and starts it afresh. |
+| `hyst(x, on, off)` | Switch with a dead band. `on > off` (cooling): true from `x >= on` until `x <= off`. `on < off` (heating): true from `x <= on` until `x >= off`. |
+| `ramp(x, step, time)` | Follows `x`, changing by at most `step` per `time` ms: `ramp(sp, 1.0, 1m)` moves a setpoint 1 °C a minute. |
+| `lag(x, tau)` | First-order filter with time constant `tau` ms, for a noisy sensor. |
+| `minrun(req, min_on, min_off)` | Follows `req`, but stays on at least `min_on` and off at least `min_off` ms: anti-short-cycle for compressors and chillers. The off time also counts from the first scan, so after power-up a start waits `min_off`. |
+| `stage(demand, n, up, down, delay)` | Sequencer: how many of `n` stages run (`int`, 0 … n). One more after `demand > up` for `delay` ms, one fewer after `demand < down` for `delay`. `n = 0` stops all at once. For chillers, boilers, compressors, cooling tower fans. |
+| `trim_respond(en, requests, sp0, spmin, spmax, trim, respond, maxresp, ignore, period)` | ASHRAE Guideline 36 trim & respond setpoint reset. Every `period` ms: with `requests <= ignore` it adds `trim`, otherwise `(requests - ignore) * respond`, at most `maxresp`; kept within `spmin` … `spmax`. `sp0` while `en` is false. For duct static pressure, supply air or chilled water temperature. |
+| `econ(toa, tra, limit, band)` | Economizer enable: true while outdoor air is below both the return air and the high limit; on again `band` below the lower of them. Takes temperatures (differential dry bulb with a high limit) or enthalpies. |
+
+**Functions** keep no memory and may be called anywhere:
+
+| Function | Result (`float` unless shown) |
+|---|---|
+| `reset_sched(x, x1, x2, y1, y2)` | Reset schedule: `y1` when `x <= x1`, `y2` when `x >= x2`, a straight line between. Supply air, chilled water or hot water reset from outdoor air. |
+| `dewpoint(t, rh)` | Dew point (°C) of air at `t` °C and `rh` %. |
+| `wetbulb(t, rh)` | Wet-bulb temperature (°C), Stull's formula (5 … 99 %, −20 … 50 °C, within about 0.3 °C). |
+| `humratio(t, rh)` | Humidity ratio, g of water per kg of dry air, at sea-level pressure. |
+| `enthalpy(t, rh)` | Enthalpy, kJ per kg of dry air, at sea-level pressure. |
+| `oa_fraction(tma, tra, toa)` | Outdoor air fraction 0 … 1 from mixed, return and outdoor air temperatures; −1 when outdoor and return air differ by less than 0.5 °C (it can't be measured then). |
+| `seq_on(unit, count, lead, n)` | `bool`, lead/lag: is `unit` (0 … n−1) one of the `count` units that run, counting from unit `lead`? Change `lead` to rotate duty. |
+| `chw_kw(flow, t_ret, t_sup)` | Water-side load in kW from flow (L/s) and return and supply temperatures. |
+| `air_kw(flow, t_in, t_out)` | Sensible air-side load in kW from air flow (L/s) and entering and leaving temperatures. |
+| `ftoc(f)`, `ctof(c)` | °F → °C, °C → °F. |
+
+```
+input  satRaw : int @ AI0                 // supply air, tenths of a degree
+input  oatRaw : int @ AI1                 // outdoor air
+output valve  : int @ AO0                 // cooling valve 0..1000
+var    sat, sp : float
+loop
+  sat = lag(float(satRaw) / 10.0, 5s)
+  sp = reset_sched(float(oatRaw) / 10.0, 10.0, 25.0, 18.0, 13.0)
+  valve = int(pid(true, sp, sat, -8.0, 2m, 0, 0.0, 100.0) * 10.0)
+end
+```
+
+The examples `ahu` (an air handler: fan with static pressure reset,
+heating, economizer and cooling in sequence, freeze protection) and `chiller`
+(three chillers staged on load, weekly lead/lag rotation, anti-short-cycle,
+chilled water reset, low-flow cut-out) use most of them.
+
+A program's own `func` with one of these names replaces the library's, and a
+variable may have such a name, so programs written before the library still
+compile. Each block call uses 4 to 25 variable slots (16 to 100 bytes of
+RAM) for its arguments and memory; `pid` about 17. The `ahu` and `chiller`
+examples need about 110 slots and 1.5 KB: more than an Arduino Uno has.
+
 ## What the device must support
 
 Arrays (with an index that isn't a constant), `for` loops and retained

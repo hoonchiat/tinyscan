@@ -1,0 +1,79 @@
+// Chiller plant: three chillers staged on load, lead/lag rotated weekly,
+// anti-short-cycle timers, chilled water reset from outdoor air and a
+// low-flow cut-out. Uses the HVAC library (needs TinyScan 1.1 firmware).
+program chiller
+cycle 500ms
+
+input  enable  : bool @ DI0      // plant enable
+input  supRaw  : int  @ AI0      // chilled water supply, tenths of a degree C
+input  retRaw  : int  @ AI1      // chilled water return
+input  flowRaw : int  @ AI2      // flow, tenths of L/s
+input  oatRaw  : int  @ AI3      // outdoor air, tenths of a degree C
+output ch1     : bool @ DO0      // chiller enables
+output ch2     : bool @ DO1
+output ch3     : bool @ DO2
+output pump1   : bool @ DO3      // their chilled water pumps
+output pump2   : bool @ DO4
+output pump3   : bool @ DO5
+output lowFlow : bool @ DO6      // alarm
+output spOut   : int  @ AO0      // chilled water setpoint to the chillers, tenths of C
+
+const  N   = 3
+const  CAP = 350.0               // kW per chiller
+
+retain var lead  : int           // which chiller leads (0..2), kept through power cuts
+retain var hours : int           // hours since the lead last changed
+
+var    sup, ret, flow, oat, sp, load, demand : float
+var    k : int                   // chillers asked for
+var    want : bool[3]
+timer  hourT, flowT
+
+loop
+  sup = lag(float(supRaw) / 10.0, 10s)
+  ret = lag(float(retRaw) / 10.0, 10s)
+  flow = float(flowRaw) / 10.0
+  oat = float(oatRaw) / 10.0
+
+  // warmer chilled water when it is cool outside: 9 C at 15 C, 6 C at 30 C
+  sp = reset_sched(oat, 15.0, 30.0, 9.0, 6.0)
+  spOut = int(sp * 10.0)
+
+  // load as a share of the running chillers' capacity; too warm also means "more"
+  load = chw_kw(flow, ret, sup)
+  demand = 100.0 * load / (float(max(k, 1)) * CAP)
+  if sup > sp + 1.5 then
+    demand = 100.0
+  end
+  // the lead chiller runs while the plant is enabled; stage() adds the others:
+  // one more after 10 min above 90 %, one fewer after 10 min below 40 %
+  if enable then
+    k = 1 + stage(demand, N - 1, 90.0, 40.0, 10m)
+  else
+    k = stage(demand, 0, 90.0, 40.0, 10m)      // n = 0: all off at once
+  end
+
+  // weekly lead/lag rotation
+  if rise(blink(hourT, 30m)) then
+    hours = hours + 1
+  end
+  if hours >= 168 then
+    hours = 0
+    lead = (lead + 1) % N
+  end
+
+  // pumps run when a chiller is asked for; low flow (under 5 L/s for 20 s) stops the chillers
+  for i = 0 to N - 1
+    want[i] = seq_on(i, k, lead, N)
+  end
+  pump1 = want[0]
+  pump2 = want[1]
+  pump3 = want[2]
+  lowFlow = ton(flowT, k > 0 and flow < 5.0, 20s)
+
+  // a chiller runs at least 10 min and rests at least 5 min (anti-short-cycle);
+  // after power-up it also waits 5 min first
+  ch1 = minrun(want[0] and not lowFlow, 10m, 5m)
+  ch2 = minrun(want[1] and not lowFlow, 10m, 5m)
+  ch3 = minrun(want[2] and not lowFlow, 10m, 5m)
+end

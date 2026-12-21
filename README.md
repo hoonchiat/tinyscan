@@ -50,7 +50,7 @@ end
 | Part | Where | What it is |
 |---|---|---|
 | Runtime (device) | `runtime/src` | C99 bytecode VM + scan scheduler + serial link. No heap, no recursion. 64-bit, float, double and math support can each be left out of a build. Also an Arduino library (`runtime/`). |
-| Compiler | `ide/js/compiler.js` | Source → bytecode image, in the browser (and in Node for the CLI). |
+| Compiler | `ide/js/compiler.js` | Source → bytecode image, in the browser (and in Node for the CLI). Comes with an HVAC library (`ide/js/hvac.js`): PID, staging, lead/lag, anti-short-cycle, reset schedules, trim & respond, economizer, psychrometrics. |
 | Simulator | `ide/js/vm.js` | The same VM in JavaScript, step by step. A test checks it gives exactly the same results as the C VM. |
 | IDE | `ide/` | Editor with syntax highlighting, autocomplete, undo/redo and live errors, simulated IO panel, watch/force (all value types), breakpoints (also in functions), trace plot, bytecode view, Web Serial upload and live debugging, firmware flashing for ESP32-S3/C6 and STM32F103/GD32F303, and an AI assistant (Claude, Gemini or ChatGPT, with your own key). Plain static files, no build step. |
 | AI tools | `tools/mcp-server.mjs` | An MCP server that lets Claude Code, Claude Desktop, Gemini CLI, ChatGPT and other AI apps read the language reference and compile and simulate TinyScan programs. See [AI.md](docs/AI.md). |
@@ -114,7 +114,9 @@ Leave out what you don't need with the `TS_CFG_*` build options: see
 
 A program uses 4 bytes of RAM per variable (timers use 2 slots, each
 `rise`/`fall` call uses 1) plus 4 bytes per stack level. The compiler shows
-these numbers as you type. The example programs compile to 44–335 bytes.
+these numbers as you type. The example programs compile to 44–335 bytes;
+the HVAC ones (`ahu`, `chiller`) to about 1.5 KB with 110 variables, which
+fits the ESP32 and STM32/GD32 boards but not an Arduino Uno.
 
 ## Design choices
 

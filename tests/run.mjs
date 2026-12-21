@@ -691,7 +691,7 @@ function cTraceP(r, stim, n, power, tag) {
   const img = join(tmp, `${tag}.tsb`), st = join(tmp, `${tag}.stim`);
   writeFileSync(img, r.image);
   writeFileSync(st, stim.map((s) => `${s.cyc} ${s.kind} ${s.chan} ${s.val}`).join('\n'));
-  return execFileSync(TSRUN, [img, '-n', String(n), '-s', st, ...power.flatMap((c) => ['-p', String(c)])], { encoding: 'utf8' }).trim();
+  return execFileSync(TSRUN, [img, '-n', String(n), '-s', st, ...power.flatMap((c) => ['-p', String(c)])], { encoding: 'utf8', maxBuffer: 64 << 20 }).trim();
 }
 
 await t('functions, switch, types: compile errors', () => {
@@ -943,6 +943,7 @@ await t('docs/IO_MAP.md is up to date (node tools/gen-io-doc.mjs)', async () => 
 });
 
 await (await import('./ai_tests.mjs')).aiTests({ t, eq, ok, root });
+await (await import('./hvac_tests.mjs')).hvacTests({ t, eq, ok });
 
 if (haveHost) {
   await t('C VM == JS VM on the examples', () => {
@@ -952,6 +953,17 @@ if (haveHost) {
       ok(r.ok, f);
       const stim = randomStim(r, 400, rand);
       eq(cTrace(r, stim, 400, f), jsTrace(r, stim, 400), f);
+    }
+  });
+
+  await t('C VM == JS VM on the HVAC examples (air handler, chiller plant), with power cuts', () => {
+    const rand = rng(77);
+    for (const f of ['ahu', 'chiller']) {
+      const r = compile(readFileSync(join(root, 'ide/examples', `${f}.tsn`), 'utf8'));
+      ok(r.ok, f);
+      // slow random inputs, so the controllers and stages really move
+      const stim = randomStim(r, 3000, rand).filter((s) => s.cyc % 50 === 0);
+      eq(cTraceP(r, stim, 3000, [1200, 2100], f), jsTraceP(r, stim, 3000, [1200, 2100]), f);
     }
   });
 

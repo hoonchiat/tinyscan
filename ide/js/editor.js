@@ -9,7 +9,7 @@
 // Autocomplete: a list opens while a name is typed, after "@" and after ":"
 // (or with Ctrl+Space). Up/Down choose, Enter or Tab accept, Esc closes.
 
-import { KEYWORDS, BUILTINS, TYPE_WORDS, CONSTANTS } from './compiler.js';
+import { KEYWORDS, ALL_FUNCS, TYPE_WORDS, CONSTANTS } from './compiler.js';
 import { expand } from './complete.js';
 
 const TYPES = new Set([...TYPE_WORDS, 'pwm', 'timer']);
@@ -45,7 +45,7 @@ export function highlight(text) {
       else if (DECLS.has(w)) emit('t-decl', w);
       else if (w in CONSTANTS) emit('t-num', w);
       else if (KEYWORDS.has(w)) emit('t-kw', w);
-      else if (BUILTINS[w]) emit('t-fn', w);
+      else if (ALL_FUNCS[w]) emit('t-fn', w);
       else emit('t-id', w);
     }
   }

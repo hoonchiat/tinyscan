@@ -17,6 +17,18 @@ In development; not released yet. The latest release is 1.0.0.
 - New warnings: a `for` loop that never runs, and `rise`/`fall`/timers
   inside a `for` loop.
 
+**HVAC library**
+- Control blocks with their own memory per call: `pid`, `hyst`, `ramp`,
+  `lag`, `minrun` (anti-short-cycle), `stage` (sequencer), `trim_respond`
+  (ASHRAE Guideline 36) and `econ` (economizer enable).
+- Functions: `reset_sched`, `dewpoint`, `wetbulb`, `humratio`, `enthalpy`,
+  `oa_fraction`, `seq_on` (lead/lag), `chw_kw`, `air_kw`, `ftoc`, `ctof`.
+- Written in TinyScan and compiled in only when used: no firmware change,
+  runs on any 1.1 firmware with float and math. A program's own names win,
+  so older programs still compile.
+- New examples `ahu` (air handler) and `chiller` (chiller plant), checked
+  against the C VM through power cuts.
+
 **Runtime**
 - Image version 3 (programs using the new features) and instructions JBACK,
   LDX/STX/LDX2/STX2. Programs that don't use them still compile to version 2

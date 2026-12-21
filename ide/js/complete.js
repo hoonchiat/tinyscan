@@ -6,7 +6,7 @@
 // the program doesn't compile. `insert` may hold "$0", where the cursor goes;
 // lines after the first are indented like the cursor's line.
 
-import { BUILTINS, TYPE_WORDS, CONSTANTS, DEFAULT_BOARD } from './compiler.js';
+import { ALL_FUNCS, TYPE_WORDS, CONSTANTS, DEFAULT_BOARD } from './compiler.js';
 import { KINDS } from './boards.js';
 
 const SNIPPETS = [
@@ -101,7 +101,7 @@ export function complete(text, pos, board = DEFAULT_BOARD) {
     const names = [...declared(text).values()].filter((d) => !d.fn || d.fn === here);
     items = [
       ...names,
-      ...Object.entries(BUILTINS).map(([k, v]) => ({ label: k, kind: 'builtin', detail: v.doc, insert: `${k}($0)` })),
+      ...Object.entries(ALL_FUNCS).map(([k, v]) => ({ label: k, kind: 'builtin', detail: v.doc, insert: `${k}($0)` })),
       ...Object.keys(CONSTANTS).map((k) => ({ label: k, kind: 'const', detail: `built-in constant ${CONSTANTS[k].toFixed(6)}` })),
       ...[...TYPE_WORDS].map((t) => ({ label: t, kind: 'type', detail: `conversion: ${t}(x)`, insert: `${t}($0)` })),
       ...['and', 'or', 'not', 'true', 'false', 'then', 'to', 'step'].map((k) => ({ label: k, kind: 'keyword' })),
