@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="tinyscan-build" content="bbab157 2026-12-21">
+<meta name="tinyscan-build" content="be0cb93 2026-12-21">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Only this folder's own files may run or load: no inline script, no other sites. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9e7xNXF2tQz7nSkj+P/Xp2s02b6cuCVcCXeQ+WMfne8='; style-src 'sha256-PFgmru8FAXFbRmscSMkfJgxi29lK6RVYSW+DqTaroGE='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-y52lPnaZ44OeRUpqpUvQJQD8zhgde22diWZidv2M27g='; style-src 'sha256-PFgmru8FAXFbRmscSMkfJgxi29lK6RVYSW+DqTaroGE='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
 <title>TinyScan IDE</title>
 <style>
 :root {
@@ -4438,7 +4438,7 @@ __defs["js/aipanel.js"] = async (exports) => {
 // Keys are sent only to the chosen provider. They stay in memory unless the
 // person ticks "remember" (then localStorage, per provider).
 
-const { Chat, PROVIDERS, listModels } = await __req("js/ai.js");
+const { Chat, PROVIDERS, listModels, modelRefused, pickModel } = await __req("js/ai.js");
 const { makeTools, INSTRUCTIONS } = await __req("js/aitools.js");
 
 const K = (s) => `tinyscan.ai.${s}`;
@@ -4565,11 +4565,29 @@ function initAI(ctx) {
     busy = new AbortController();
     send.textContent = 'Stop';
     const system = `${INSTRUCTIONS}\n\nThe person is using the TinyScan IDE; the selected board is "${ctx.board().name}". When they speak of "my program" or "this", read it with read_editor. To change their program, call write_editor with the whole new program (they can undo it), after it compiles. Show code in \`\`\`tinyscan blocks.`;
+    const onEvent = (ev) => { if (ev.type === 'text') addBot(ev.text); else if (ev.type === 'tool') addTool(ev); else note(ev.text); };
+    const tried = [];
     try {
-      await chat.send({
-        key: keys[prov.value], model: model.value.trim(), text: q, tools, system, signal: busy.signal,
-        onEvent: (ev) => { if (ev.type === 'text') addBot(ev.text); else if (ev.type === 'tool') addTool(ev); else note(ev.text); },
-      });
+      // a refused model (retired, or not for this key): change to another one and ask again
+      for (;;) {
+        try {
+          await chat.send({ key: keys[prov.value], model: model.value.trim(), text: q, tools, system, signal: busy.signal, onEvent });
+          break;
+        } catch (e) {
+          const refused = modelRefused(e);
+          if (!refused || tried.length >= 3) throw e;
+          tried.push(model.value.trim());
+          let next = refused.suggested && !tried.includes(refused.suggested) ? refused.suggested : null;
+          if (!next) {
+            const list = await listModels(prov.value, keys[prov.value]).catch(() => []);
+            next = pickModel(prov.value, list, tried);
+          }
+          if (!next) throw e;
+          note(`The model ${tried.at(-1)} was refused (${e.message.slice(0, 160)}). Trying ${next} instead; it is kept for next time.`);
+          model.value = next;
+          set(`model.${prov.value}`, next);
+        }
+      }
     } catch (e) {
       add('m err', why(e));
     } finally {
@@ -4599,6 +4617,9 @@ __defs["js/ai.js"] = async (exports) => {
 // onEvent({ type: 'text', text }) | ({ type: 'tool', name, args, result, error })
 // The conversation is kept in the provider's own message format, so a chat
 // stays with one provider; switching provider starts a new one.
+//
+// Providers retire models often. The defaults below are only a start: when a
+// model is refused, the panel picks another (modelRefused, pickModel).
 
 const PROVIDERS = {
   anthropic: {
@@ -4609,7 +4630,7 @@ const PROVIDERS = {
   },
   gemini: {
     label: 'Gemini (Google)',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3.5-flash-lite',
     keyHint: 'AIza…',
     keyUrl: 'aistudio.google.com → Get API key',
   },
@@ -4635,7 +4656,9 @@ async function answer(r) {
   try { j = await r.json(); } catch { /* not JSON */ }
   if (!r.ok) {
     const m = j?.error?.message ?? j?.error?.status ?? j?.message ?? r.statusText;
-    throw new Error(`${r.status}${m ? ': ' + m : ''}`);
+    const e = new Error(`${r.status}${m ? ': ' + m : ''}`);
+    e.status = r.status;
+    throw e;
   }
   if (!j) throw new Error('the reply was not JSON');
   return j;
@@ -4665,6 +4688,38 @@ async function listModels(provider, key, f = fetch) {
       .sort().reverse();
   }
   throw new Error(`unknown provider ${provider}`);
+}
+
+// Was the request refused because of the model (retired, unknown, not for
+// this key)? Returns { suggested } (a model the message names, or null),
+// or null when the error is something else.
+function modelRefused(e) {
+  const m = String(e?.message ?? '');
+  const aboutModel = /\bmodel\b/i.test(m) && (e.status === 404 || /not (found|available|supported)|no longer|does not exist|deprecated|retired|do not have access/i.test(m));
+  if (!aboutModel) return null;
+  const s = /(?:use|try|switch to|migrate to)\s+(?:the\s+)?(?:model\s+)?[`'"]?(?:models\/)?([A-Za-z0-9][\w.-]*[A-Za-z0-9])/i.exec(m);
+  return { suggested: s && /\d/.test(s[1]) ? s[1] : null };
+}
+
+// The model to fall back on, from the ones a key can use: the newest
+// general model of the provider's middle tier, then any.
+function pickModel(provider, list, skip = []) {
+  const ok = list.filter((m) => !skip.includes(m));
+  const ver = (m) => (/(\d+(?:[.-]\d+)?)/.exec(m)?.[1] ?? '0').replace('-', '.');
+  const newest = (xs) => xs.sort((a, b) => parseFloat(ver(b)) - parseFloat(ver(a)) || a.length - b.length)[0];
+  const tiers = {
+    gemini: [/^gemini-[\d.]+-flash$/, /^gemini-[\d.]+-flash-lite$/, /^gemini-[\d.]+-pro$/, /^gemini-/],
+    anthropic: [/^claude-sonnet-[\d-]+$/, /^claude-sonnet/, /^claude-opus/, /^claude-/],
+    openai: [/^gpt-[\d.]+$/, /^gpt-[\d.]+-mini$/, /^gpt-/, /^o\d/],
+  }[provider] ?? [/./];
+  for (const re of tiers) {
+    // skip previews and dated snapshots when a plain name exists
+    const xs = ok.filter((m) => re.test(m));
+    const plain = xs.filter((m) => !/(preview|exp|latest|\d{4}-?\d{2}-?\d{2}|\d{3,})$/.test(m));
+    const pick = newest(plain.length ? plain : xs);
+    if (pick) return pick;
+  }
+  return ok[0] ?? null;
 }
 
 // ------------------------------------------------------------------ one model turn per provider
@@ -4794,7 +4849,7 @@ class Chat {
   }
 }
 
-Object.assign(exports, { PROVIDERS, API_HOSTS, listModels, Chat });
+Object.assign(exports, { PROVIDERS, API_HOSTS, listModels, modelRefused, pickModel, Chat });
 
 };
 __defs["js/aitools.js"] = async (exports) => {
