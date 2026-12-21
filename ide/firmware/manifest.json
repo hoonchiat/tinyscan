@@ -7,7 +7,7 @@
           "offset": 0,
           "path": "esp32s3/bootloader.bin",
           "size": 21648,
-          "sha256": "7f28e8f8c84b566840ef4789b2c3cbeceac933cebfbbc07218c79456cee32398"
+          "sha256": "3661a84315ed6a185d25cf119d6c0341313f7cecbb9c8f4c365041528a473a2c"
         },
         {
           "offset": 32768,
@@ -18,8 +18,8 @@
         {
           "offset": 65536,
           "path": "esp32s3/tinyscan_esp.bin",
-          "size": 300176,
-          "sha256": "2d86f26a62e8f5f985a4cfe796de0efb9e964c226cd23eb8c264139960c7416a"
+          "size": 301216,
+          "sha256": "0a5c95d3c6322553f751fb62a51716583575526e39937a4dbda91b00344567db"
         }
       ],
       "flashMode": "dio",
@@ -33,7 +33,7 @@
           "offset": 0,
           "path": "esp32c6/bootloader.bin",
           "size": 22256,
-          "sha256": "c30e5e7b72ca852eaf5ca5c25d101f6beb7a26254f592fd9b66b2e435ba021fd"
+          "sha256": "23612cc9267c7426b464174117b492af815cff50468fa834153f6686eba9033f"
         },
         {
           "offset": 32768,
@@ -44,8 +44,8 @@
         {
           "offset": 65536,
           "path": "esp32c6/tinyscan_esp.bin",
-          "size": 251408,
-          "sha256": "de3c76676848a099ea623d594f133d68f22f09247dc09aaf6e570766c4d834fd"
+          "size": 252832,
+          "sha256": "7cffc51b9ffc934d0db6f69995074ce9fef16a4b023181c2c2c41ba0230f8d7d"
         }
       ],
       "flashMode": "dio",
@@ -59,14 +59,14 @@
         {
           "offset": 134217728,
           "path": "stm32f103/tinyscan.bin",
-          "size": 45824,
-          "sha256": "5a71a2b4a0c10ca9e732413d6e4fba558c193b8d6332e7c0781791ad640d4efa"
+          "size": 47192,
+          "sha256": "048fb0a7f23f383aa320abb3f2d169337421fc1b64dfc7a5fbe9f664835422b8"
         }
       ],
       "pageSize": 1024,
       "minFlashKB": 64,
       "gcc": "arm-none-eabi-gcc 13.2.1",
-      "baseCommit": "4944cf0",
+      "baseCommit": "7506c9d",
       "built": "2026-12-21"
     },
     "gd32f303": {
@@ -76,19 +76,19 @@
         {
           "offset": 134217728,
           "path": "gd32f303/tinyscan.bin",
-          "size": 44328,
-          "sha256": "86b1e358d9a7317ed85616ebb4c3a45489dad64ed21ab1b5cb3a00ef01a7e1fb"
+          "size": 45712,
+          "sha256": "fe9f335282d640dca2201d9df5b012b3af1ac21a54e001440626c6cc8790d082"
         }
       ],
       "pageSize": 2048,
       "minFlashKB": 256,
       "gcc": "arm-none-eabi-gcc 13.2.1",
-      "baseCommit": "4944cf0",
+      "baseCommit": "7506c9d",
       "built": "2026-12-21"
     }
   },
   "firmware": "TinyScan ESP-IDF and STM32/GD32 ports",
-  "baseCommit": "97d4c75",
+  "baseCommit": "7506c9d",
   "built": "2026-12-21",
   "idf": "ESP-IDF v5.3.2"
 }
