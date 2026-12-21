@@ -51,9 +51,43 @@
       "flashMode": "dio",
       "flashFreq": "80m",
       "flashSize": "2MB"
+    },
+    "stm32f103": {
+      "chip": "STM32F103",
+      "family": "stm32",
+      "files": [
+        {
+          "offset": 134217728,
+          "path": "stm32f103/tinyscan.bin",
+          "size": 45824,
+          "sha256": "5a71a2b4a0c10ca9e732413d6e4fba558c193b8d6332e7c0781791ad640d4efa"
+        }
+      ],
+      "pageSize": 1024,
+      "minFlashKB": 64,
+      "gcc": "arm-none-eabi-gcc 13.2.1",
+      "baseCommit": "4944cf0",
+      "built": "2026-12-21"
+    },
+    "gd32f303": {
+      "chip": "GD32F303",
+      "family": "stm32",
+      "files": [
+        {
+          "offset": 134217728,
+          "path": "gd32f303/tinyscan.bin",
+          "size": 44328,
+          "sha256": "86b1e358d9a7317ed85616ebb4c3a45489dad64ed21ab1b5cb3a00ef01a7e1fb"
+        }
+      ],
+      "pageSize": 2048,
+      "minFlashKB": 256,
+      "gcc": "arm-none-eabi-gcc 13.2.1",
+      "baseCommit": "4944cf0",
+      "built": "2026-12-21"
     }
   },
-  "firmware": "TinyScan ESP-IDF port",
+  "firmware": "TinyScan ESP-IDF and STM32/GD32 ports",
   "baseCommit": "97d4c75",
   "built": "2026-12-21",
   "idf": "ESP-IDF v5.3.2"
