@@ -788,9 +788,33 @@ Two kinds of function:
 - **Functions** (`reset_sched`, `dewpoint`, `enthalpy`, `seq_on`, `chw_kw`, …)
   only calculate, and can go anywhere.
 
-Times are milliseconds, so `30s`, `5m` and `2h` work. Temperatures are °C
-(`ftoc` and `ctof` convert). Inputs arrive as `int` (0..1000, or tenths of a
-degree from a transmitter scaled that way): turn them into `float` first.
+Times are milliseconds, so `30s`, `5m` and `2h` work. Blocks work in any
+units. Inputs arrive as `int` (0..1000, or tenths of a degree from a
+transmitter scaled that way): turn them into `float` first.
+
+### Metric or imperial
+
+The psychrometric functions come in two sets: `dewpoint`, `wetbulb`,
+`humratio`, `enthalpy`, … take °C and give SI units; `dewpoint_ip`,
+`wetbulb_ip`, `humratio_ip`, `enthalpy_ip`, … take °F and give I-P units
+(grains/lb, Btu/lb, ft³/lb). The load functions are `chw_kw`/`air_kw`
+(L/s, °C) and `chw_tons`/`air_btuh` (gpm, cfm, °F). Conversion functions
+named `a_to_b` change a value from one unit to another, in both directions:
+`c_to_f`, `pa_to_inwc`, `lps_to_cfm`, `gpm_to_lps`, `kw_to_tons` and more.
+
+```
+input  oatRaw : int @ AI0          // outdoor air, tenths of a degree F
+input  rhRaw  : int @ AI1          // outdoor humidity, 0..1000 = 0..100 %
+input  dpRaw  : int @ AI2          // duct static, 0..1000 = 0..500 Pa
+var    oat, rh, h, dp, ws : float
+loop
+  oat = float(oatRaw) / 10.0
+  rh  = float(rhRaw) / 10.0
+  h   = enthalpy_ip(oat, rh)                    // Btu/lb
+  dp  = dewpoint_ip(oat, rh)                    // F
+  ws  = pa_to_inwc(float(dpRaw) * 0.5)          // inches of water
+end
+```
 
 Each block call takes a few variable slots (a `pid` about 17), so a full air
 handler or chiller plant needs about 110 variables and 1.5 KB of program:

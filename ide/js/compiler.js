@@ -977,7 +977,7 @@ function generate(prog, board, warn) {
 
   // ---- declarations
   const declare = (d, sym, map = globals) => {
-    if (BUILTINS[d.name] || (funcs.has(d.name) && !LIBRARY[d.name])) err(`'${d.name}' is a ${funcs.has(d.name) && !funcs.get(d.name).prelude ? 'func' : 'built-in function'} name`, d.tok);
+    if (BUILTINS[d.name] || (funcs.has(d.name) && !funcs.get(d.name).prelude)) err(`'${d.name}' is a ${funcs.has(d.name) && !funcs.get(d.name).prelude ? 'func' : 'built-in function'} name`, d.tok);
     if (d.name in CONSTANTS) err(`'${d.name}' is a built-in constant`, d.tok);
     const prev = map.get(d.name); // a func's parameters and locals may shadow globals
     if (prev) err(`'${d.name}' is already declared (line ${prev.line})`, d.tok);

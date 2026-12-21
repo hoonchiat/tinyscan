@@ -1,7 +1,7 @@
 // TinyScan IDE: wires the editor, compiler, simulator and device link together.
 
 import { compile, BUILTINS, ALL_FUNCS } from './compiler.js';
-import { LIBRARY } from './hvac.js';
+import { LIBRARY, GROUPS } from './hvac.js';
 import { BOARDS, ALIAS_LABELS, boardByName, matchBoard } from './boards.js';
 import { VM } from './vm.js';
 import { IO, IO_NAMES, ERR, STATE_NAMES, IMAGE_VERSION, IMAGE_VERSION_MIN } from './opcodes.js';
@@ -992,9 +992,10 @@ Both sides of <code>and</code>/<code>or</code> are always evaluated.
 <h3>Built-in functions</h3>
 <table>${Object.values(BUILTINS).map((b) => `<tr><td><code>${b.doc.split(':')[0]}</code></td><td>${b.doc.split(':').slice(1).join(':') || ''}</td></tr>`).join('')}</table>
 <h3>HVAC library</h3>
-Air side, chiller plant and control blocks (see the <code>ahu</code> and <code>chiller</code> examples). Times in ms (<code>30s</code>, <code>5m</code>), temperatures in °C.
-Blocks marked ◆ remember things between scans: each call has its own memory, so call them every scan (not inside an <code>if</code>).
-<table>${Object.values(LIBRARY).map((b) => `<tr><td><code>${b.doc.split(':')[0]}</code>${b.block ? ' ◆' : ''}</td><td>${b.doc.split(':').slice(1).join(':') || ''}</td></tr>`).join('')}</table>
+Air side, chiller plant and control blocks (see the <code>ahu</code> and <code>chiller</code> examples). Times in ms (<code>30s</code>, <code>5m</code>).
+Psychrometric functions use SI units (°C); the ones ending in <code>_ip</code> use I-P units (°F).
+Control blocks remember things between scans: each call has its own memory, so call them every scan (not inside an <code>if</code>).
+${Object.entries(GROUPS).map(([g, title]) => `<h4>${title}</h4><table>${Object.values(LIBRARY).filter((b) => b.group === g).map((b) => `<tr><td><code>${b.doc.split(':')[0]}</code></td><td>${b.doc.split(':').slice(1).join(':') || ''}</td></tr>`).join('')}</table>`).join('')}
 <h3>Debugging</h3>
 Click a line number to set a breakpoint (simulator), also inside a func. <b>Step line</b> runs to the next statement, <b>Step cycle</b> runs one scan.
 Hover a name to see its value. In the watch list click a value to change it, or tick <b>Force</b> to hold it.

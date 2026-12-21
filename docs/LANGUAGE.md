@@ -319,20 +319,57 @@ scans.
 | `trim_respond(en, requests, sp0, spmin, spmax, trim, respond, maxresp, ignore, period)` | ASHRAE Guideline 36 trim & respond setpoint reset. Every `period` ms: with `requests <= ignore` it adds `trim`, otherwise `(requests - ignore) * respond`, at most `maxresp`; kept within `spmin` … `spmax`. `sp0` while `en` is false. For duct static pressure, supply air or chilled water temperature. |
 | `econ(toa, tra, limit, band)` | Economizer enable: true while outdoor air is below both the return air and the high limit; on again `band` below the lower of them. Takes temperatures (differential dry bulb with a high limit) or enthalpies. |
 
-**Functions** keep no memory and may be called anywhere:
+**Functions** keep no memory and may be called anywhere. They all take and
+give `float`s unless shown.
 
-| Function | Result (`float` unless shown) |
+*Psychrometrics*, from ASHRAE Handbook Fundamentals (2017, chapter 1):
+Hyland-Wexler saturation pressure, over ice below 0.01 °C, at standard
+sea-level pressure. They agree with PsychroLib, the reference implementation
+of those formulas, within 0.002 °C and 0.002 g/kg. Each has an I-P twin ending in `_ip`:
+
+| SI: °C, Pa, g/kg, kJ/kg, m³/kg | I-P: °F, psi, grains/lb, Btu/lb, ft³/lb | Result |
+|---|---|---|
+| `psat(t)` | `psat_ip(t)` | Saturation vapour pressure at `t` |
+| `dewpoint(t, rh)` | `dewpoint_ip(t, rh)` | Dew point from dry bulb `t` and relative humidity `rh` (%); frost point below freezing |
+| `wetbulb(t, rh)` | `wetbulb_ip(t, rh)` | Wet-bulb temperature |
+| `humratio(t, rh)` | `humratio_ip(t, rh)` | Humidity ratio (moisture content) |
+| `enthalpy(t, rh)` | `enthalpy_ip(t, rh)` | Enthalpy per mass of dry air (0 °C, or 0 °F, dry air = 0) |
+| `specvol(t, rh)` | `specvol_ip(t, rh)` | Specific volume per mass of dry air |
+| `rh_dp(t, dp)` | `rh_dp_ip(t, dp)` | Relative humidity (%) from dry bulb and dew point |
+| `rh_wb(t, wb)` | `rh_wb_ip(t, wb)` | Relative humidity (%) from dry bulb and wet bulb |
+| `rh_w(t, w)` | `rh_w_ip(t, w)` | Relative humidity (%) from dry bulb and humidity ratio |
+
+`rh` is limited to 0 … 100 %. For a humidity ratio or enthalpy from a dew
+point, give the dew point as `t` with `rh = 100`. `dewpoint` and `wetbulb`
+search for their answer (24 halvings) and take up to about 5,000 and 8,000
+instructions: a millisecond or two on most boards. Call them once a scan and
+keep the result.
+
+*Air side and plant:*
+
+| Function | Result |
 |---|---|
-| `reset_sched(x, x1, x2, y1, y2)` | Reset schedule: `y1` when `x <= x1`, `y2` when `x >= x2`, a straight line between. Supply air, chilled water or hot water reset from outdoor air. |
-| `dewpoint(t, rh)` | Dew point (°C) of air at `t` °C and `rh` %. |
-| `wetbulb(t, rh)` | Wet-bulb temperature (°C), Stull's formula (5 … 99 %, −20 … 50 °C, within about 0.3 °C). |
-| `humratio(t, rh)` | Humidity ratio, g of water per kg of dry air, at sea-level pressure. |
-| `enthalpy(t, rh)` | Enthalpy, kJ per kg of dry air, at sea-level pressure. |
-| `oa_fraction(tma, tra, toa)` | Outdoor air fraction 0 … 1 from mixed, return and outdoor air temperatures; −1 when outdoor and return air differ by less than 0.5 °C (it can't be measured then). |
+| `reset_sched(x, x1, x2, y1, y2)` | Reset schedule: `y1` when `x <= x1`, `y2` when `x >= x2`, a straight line between. Supply air, chilled water or hot water reset from outdoor air; any units. |
+| `oa_fraction(tma, tra, toa)` | Outdoor air fraction 0 … 1 from mixed, return and outdoor air temperatures (°C or °F); −1 when outdoor and return air differ by less than 0.5 degree (it can't be measured then). |
 | `seq_on(unit, count, lead, n)` | `bool`, lead/lag: is `unit` (0 … n−1) one of the `count` units that run, counting from unit `lead`? Change `lead` to rotate duty. |
-| `chw_kw(flow, t_ret, t_sup)` | Water-side load in kW from flow (L/s) and return and supply temperatures. |
-| `air_kw(flow, t_in, t_out)` | Sensible air-side load in kW from air flow (L/s) and entering and leaving temperatures. |
-| `ftoc(f)`, `ctof(c)` | °F → °C, °C → °F. |
+| `chw_kw(flow, t_ret, t_sup)` | Water-side load in kW from flow (L/s) and return and supply temperatures (°C). |
+| `chw_tons(flow, t_ret, t_sup)` | The same in tons of refrigeration, from gpm and °F (gpm × ΔT / 24). |
+| `air_kw(flow, t_in, t_out)` | Sensible air-side load in kW from air flow (L/s) and entering and leaving temperatures (°C). |
+| `air_btuh(flow, t_in, t_out)` | The same in Btu/h, from cfm and °F (1.08 × cfm × ΔT). |
+
+*Unit conversion*, each in both directions (`a_to_b` and `b_to_a`):
+
+| Quantity | Functions |
+|---|---|
+| Temperature | `c_to_f`, `f_to_c`, `c_to_k`, `k_to_c` |
+| Temperature difference | `dc_to_df`, `df_to_dc` (× 1.8, no offset) |
+| Pressure | `pa_to_inwc`, `inwc_to_pa` (duct static, inches of water); `kpa_to_psi`, `psi_to_kpa`; `bar_to_psi`, `psi_to_bar`; `kpa_to_ftwc`, `ftwc_to_kpa` (pump head, feet of water); `kpa_to_inhg`, `inhg_to_kpa` (barometric) |
+| Air flow | `lps_to_cfm`, `cfm_to_lps`, `m3h_to_cfm`, `cfm_to_m3h` |
+| Water flow | `lps_to_gpm`, `gpm_to_lps`, `m3h_to_gpm`, `gpm_to_m3h` (US gallons) |
+| Air velocity | `ms_to_fpm`, `fpm_to_ms` |
+| Power | `kw_to_tons`, `tons_to_kw` (refrigeration); `kw_to_btuh`, `btuh_to_kw`; `kw_to_hp`, `hp_to_kw` |
+| Energy | `kwh_to_kbtu`, `kbtu_to_kwh` |
+| Psychrometric | `gkg_to_grlb`, `grlb_to_gkg` (humidity ratio); `kjkg_to_btulb`, `btulb_to_kjkg` (enthalpy, with the 0 °C / 0 °F bases); `m3kg_to_ft3lb`, `ft3lb_to_m3kg` |
 
 ```
 input  satRaw : int @ AI0                 // supply air, tenths of a degree

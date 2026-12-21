@@ -102,7 +102,7 @@ export async function hvacTests({ t, eq, ok }) {
 
   await t('HVAC: psychrometrics and plant functions', () => {
     const fns = ['dewpoint(25.0, 60.0)', 'wetbulb(20.0, 50.0)', 'humratio(25.0, 50.0)', 'enthalpy(25.0, 50.0)', 'reset_sched(10.0, 15.0, 30.0, 16.0, 12.0)', 'reset_sched(22.5, 15.0, 30.0, 16.0, 12.0)',
-      'oa_fraction(18.0, 22.0, 10.0)', 'oa_fraction(18.0, 22.0, 22.2)', 'chw_kw(10.0, 12.0, 7.0)', 'air_kw(1000.0, 24.0, 13.0)', 'ftoc(212.0)', 'ctof(20.0)'];
+      'oa_fraction(18.0, 22.0, 10.0)', 'oa_fraction(18.0, 22.0, 22.2)', 'chw_kw(10.0, 12.0, 7.0)', 'air_kw(1000.0, 24.0, 13.0)', 'f_to_c(212.0)', 'c_to_f(20.0)'];
     const p = prog(`var v : float[${fns.length}]`, fns.map((f, i) => `v[${i}] = ${f}`).join('\n'));
     p.step();
     const s = p.r.symbols.find((x) => x.name === 'v');
@@ -117,10 +117,63 @@ export async function hvacTests({ t, eq, ok }) {
     eq(Array.from(q.vm.vars.slice(sb.slot, sb.slot + 6)), [0, 1, 0, 0, 1, 0]);
   });
 
+  await t('HVAC: psychrometrics in SI and I-P agree with ASHRAE (PsychroLib) values', () => {
+    // [ip, t, rh, psat, dew point, wet bulb, humidity ratio (g/kg | gr/lb), enthalpy (kJ/kg | Btu/lb), specific volume]
+    const ref = [
+      [false, 25.0, 50, 3169.2165, 13.864, 17.8894, 9.881, 50.322, 0.858],
+      [false, -10.0, 80, 259.9029, -12.4896, -10.6482, 1.2789, -6.8853, 0.747],
+      [true, 77.0, 50, 0.4597, 56.9552, 64.1961, 69.167, 29.3016, 13.7444],
+      [true, 14.0, 80, 0.0377, 9.5188, 12.8321, 8.9521, 4.7248, 11.9658],
+    ];
+    const tol = [1e-4, 0.002, 0.002, 0.002, 0.002, 1e-4];
+    for (const [ip, tt, rh, ...want] of ref) {
+      const s = ip ? '_ip' : '', a = `${tt.toFixed(1)}, ${rh}.0`;
+      const fns = [`psat${s}(${tt.toFixed(1)})`, `dewpoint${s}(${a})`, `wetbulb${s}(${a})`, `humratio${s}(${a})`, `enthalpy${s}(${a})`, `specvol${s}(${a})`,
+        `rh_dp${s}(${tt.toFixed(1)}, ${want[1]})`, `rh_wb${s}(${tt.toFixed(1)}, ${want[2]})`, `rh_w${s}(${tt.toFixed(1)}, ${want[3]})`];
+      const p = prog(`var v : float[${fns.length}]`, fns.map((f, i) => `v[${i}] = ${f}`).join('\n'));
+      p.step();
+      const sv = p.r.symbols.find((x) => x.name === 'v');
+      const got = fns.map((_, i) => fromCells(T.F32, p.vm.vars[sv.slot + i], 0));
+      want.forEach((w, i) => ok(i === 0 ? Math.abs(got[i] / w - 1) < tol[i] * 5 : near(got[i], w, tol[i] * Math.max(1, Math.abs(w) / 10)), `${fns[i]} = ${got[i]}, want ${w}`));
+      [6, 7, 8].forEach((i) => ok(near(got[i], rh, 0.05), `${fns[i]} = ${got[i]}, want ${rh} %`));
+    }
+    // edges: saturated, bone dry, out of range
+    const q = prog('var v : float[5]', 'v[0] = dewpoint(20.0, 100.0)\n v[1] = wetbulb(20.0, 100.0)\n v[2] = humratio(20.0, 0.0)\n v[3] = rh_dp(20.0, 30.0)\n v[4] = rh_w(20.0, -5.0)');
+    q.step();
+    const sq = q.r.symbols.find((x) => x.name === 'v');
+    const g = [0, 1, 2, 3, 4].map((i) => fromCells(T.F32, q.vm.vars[sq.slot + i], 0));
+    ok(near(g[0], 20, 0.01) && near(g[1], 20, 0.01), `saturated: dp ${g[0]}, wb ${g[1]}`);
+    eq([g[2], g[3], g[4]], [0, 100, 0], 'dry air; rh limited to 0..100');
+  });
+
+  await t('HVAC: unit conversions go both ways and match their definitions', () => {
+    const conv = Object.keys(FUNCS).filter((f) => FUNCS[f].group === 'conv');
+    const pairs = conv.map((f) => [f, f.replace(/^(\w+?)_to_(\w+)$/, '$2_to_$1')]);
+    for (const [a, b] of pairs) ok(FUNCS[b], `${a} has a reverse ${b}`);
+    const x = 123.4;
+    const p = prog(`var v : float[${conv.length}]`, pairs.map(([a, b], i) => `v[${i}] = ${b}(${a}(${x}))`).join('\n'));
+    p.step();
+    const sv = p.r.symbols.find((s) => s.name === 'v');
+    pairs.forEach(([a, b], i) => ok(near(fromCells(T.F32, p.vm.vars[sv.slot + i], 0), x, 1e-3), `${b}(${a}(x))`));
+    const known = { 'c_to_f(100.0)': 212, 'f_to_c(-40.0)': -40, 'c_to_k(0.0)': 273.15, 'pa_to_inwc(498.1778)': 2, 'psi_to_kpa(1.0)': 6.894757, 'bar_to_psi(1.0)': 14.50377,
+      'lps_to_cfm(1000.0)': 2118.88, 'm3h_to_cfm(1699.011)': 1000, 'gpm_to_lps(15.85032)': 1, 'kw_to_tons(3.516853)': 1, 'kw_to_btuh(1.0)': 3412.142, 'hp_to_kw(1.0)': 0.7457,
+      'ms_to_fpm(1.0)': 196.8504, 'gkg_to_grlb(10.0)': 70, 'kjkg_to_btulb(50.322)': 29.32, 'm3kg_to_ft3lb(0.858)': 13.744, 'kpa_to_ftwc(2.989067)': 1, 'kpa_to_inhg(101.325)': 29.921 };
+    const e = Object.keys(known);
+    const q = prog(`var v : float[${e.length}]`, e.map((f, i) => `v[${i}] = ${f}`).join('\n'));
+    q.step();
+    const sq = q.r.symbols.find((s) => s.name === 'v');
+    e.forEach((f, i) => ok(near(fromCells(T.F32, q.vm.vars[sq.slot + i], 0), known[f], Math.abs(known[f]) * 2e-4 + 1e-4), `${f} = ${fromCells(T.F32, q.vm.vars[sq.slot + i], 0)}`));
+    // I-P plant loads
+    const l = prog('var a, b : float', 'a = chw_tons(240.0, 56.0, 44.0)\n b = air_btuh(1000.0, 75.0, 55.0)');
+    l.step();
+    eq([l.get('a'), l.get('b')], [120, 21600]);
+  });
+
   await t('HVAC: each call has its own state; names stay free; clear messages', () => {
     const p = prog('var a, b : bool\nvar x = 0.0', 'a = hyst(x, 1.0, 0.0)\n b = hyst(x + 2.0, 1.0, 0.0)');
     p.step(); eq([p.get('a'), p.get('b')], [0, 1], 'two calls, two states');
     // a program's own names win: old programs keep compiling
+    ok(compile('var __pws = 1.0\nvar y : float\nloop\n y = enthalpy(20.0, 50.0) + __pws\nend').ok, 'a helper\'s name is free for a variable');
     let r = compile('var stage = 1\nvar lag = 2.0\nfunc pid(x: int): int\n  return x + stage\nend\nvar o : int\nloop\n o = pid(3) + int(lag)\nend');
     ok(r.ok, JSON.stringify(r.errors));
     r = compile('var y : float\nloop\n y = pid(true, 1.0, 2.0)\nend');
@@ -134,8 +187,8 @@ export async function hvacTests({ t, eq, ok }) {
       pid: 'pid(true, 1.0, 2.0, 1.0, 1s, 1s, 0.0, 1.0)', hyst: 'float(int(hyst(1.0, 2.0, 0.0)))', ramp: 'ramp(1.0, 1.0, 1s)', lag: 'lag(1.0, 1s)',
       minrun: 'float(int(minrun(true, 1s, 1s)))', stage: 'float(stage(1.0, 2, 1.0, 0.0, 1s))', trim_respond: 'trim_respond(true, 1, 1.0, 0.0, 2.0, 1.0, 1.0, 1.0, 0, 1s)',
       econ: 'float(int(econ(1.0, 2.0, 3.0, 0.5)))' }[b])).join(' + ')} + ${Object.keys(FUNCS).map((f) => ({
-      reset_sched: 'reset_sched(1.0, 0.0, 2.0, 0.0, 1.0)', seq_on: 'float(int(seq_on(0, 1, 0, 2)))', oa_fraction: 'oa_fraction(1.0, 2.0, 0.0)', ftoc: 'ftoc(1.0)', ctof: 'ctof(1.0)',
-    }[f] ?? `${f}(1.0, 2.0${['chw_kw', 'air_kw'].includes(f) ? ', 0.0' : ''})`)).join(' + ')}\nend`);
+      seq_on: 'float(int(seq_on(0, 1, 0, 2)))',
+    }[f] ?? `${f}(${FUNCS[f].doc.split('(')[1].split(')')[0].split(',').map((_, i) => `${i + 1}.0`).join(', ')})`)).join(' + ')}\nend`);
     ok(r.ok, JSON.stringify(r.errors));
     eq(r.warnings.filter((w) => !/'y' is never read/.test(w.msg)), [], 'no warnings from the library');
     eq(r.symbols.filter((s) => !s.lib).map((s) => s.name), ['y']);

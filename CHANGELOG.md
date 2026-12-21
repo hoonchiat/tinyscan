@@ -21,8 +21,16 @@ In development; not released yet. The latest release is 1.0.0.
 - Control blocks with their own memory per call: `pid`, `hyst`, `ramp`,
   `lag`, `minrun` (anti-short-cycle), `stage` (sequencer), `trim_respond`
   (ASHRAE Guideline 36) and `econ` (economizer enable).
-- Functions: `reset_sched`, `dewpoint`, `wetbulb`, `humratio`, `enthalpy`,
-  `oa_fraction`, `seq_on` (lead/lag), `chw_kw`, `air_kw`, `ftoc`, `ctof`.
+- Psychrometrics from ASHRAE Fundamentals (Hyland-Wexler), in SI and, with
+  an `_ip` suffix, I-P units: `psat`, `dewpoint`, `wetbulb`, `humratio`,
+  `enthalpy`, `specvol`, `rh_dp`, `rh_wb`, `rh_w`. Checked against
+  PsychroLib.
+- Functions: `reset_sched`, `oa_fraction`, `seq_on` (lead/lag), `chw_kw`,
+  `chw_tons`, `air_kw`, `air_btuh`.
+- Unit conversions in both directions: temperature and temperature
+  difference, pressure (Pa, inWC, kPa, psi, bar, ftWC, inHg), air and water
+  flow (L/s, m³/h, cfm, gpm), air velocity, power (kW, tons, Btu/h, hp),
+  energy, humidity ratio, enthalpy and specific volume.
 - Written in TinyScan and compiled in only when used: no firmware change,
   runs on any 1.1 firmware with float and math. A program's own names win,
   so older programs still compile.
