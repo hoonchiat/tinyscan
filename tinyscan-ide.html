@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="tinyscan-build" content="ffa6c86 2026-12-21">
+<meta name="tinyscan-build" content="bfb788a 2026-12-21">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Only this folder's own files may run or load: no inline script, no other sites. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-UgGAD0jceS69Sf7LVAv+CurNAaM/7EdfaBFHV/QAoz4='; style-src 'sha256-uZ7tcOl/VrnNJ5uom+t42B3+FbU9lEciFOgLFE8XNOM='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9SnPP+Tdz2L+NsSHE+UNj3ww6gq8PD7hqN1x6pfZcNM='; style-src 'sha256-9BrdphfxHOt8cTHYQXfanJ+TR38wFqNw9KPAxaH7wlw='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
 <title>TinyScan IDE</title>
 <style>
 :root {
@@ -135,6 +135,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .help code, .help pre { font-family: var(--mono); background: #12151a; border-radius: 3px; padding: 1px 4px; }
 .help pre { padding: 6px 8px; }
 .help h3 { margin: 10px 0 4px; font-size: 13px; color: var(--accent); }
+.help h4 { margin: 8px 0 3px; font-size: 12px; color: var(--muted); }
 .help table { border-collapse: collapse; }
 .help td { padding: 2px 10px 2px 0; vertical-align: top; }
 
@@ -363,7 +364,7 @@ __defs["js/app.js"] = async (exports) => {
 // TinyScan IDE: wires the editor, compiler, simulator and device link together.
 
 const { compile, BUILTINS, ALL_FUNCS } = await __req("js/compiler.js");
-const { LIBRARY } = await __req("js/hvac.js");
+const { LIBRARY, GROUPS } = await __req("js/hvac.js");
 const { BOARDS, ALIAS_LABELS, boardByName, matchBoard } = await __req("js/boards.js");
 const { VM } = await __req("js/vm.js");
 const { IO, IO_NAMES, ERR, STATE_NAMES, IMAGE_VERSION, IMAGE_VERSION_MIN } = await __req("js/opcodes.js");
@@ -1354,9 +1355,10 @@ Both sides of <code>and</code>/<code>or</code> are always evaluated.
 <h3>Built-in functions</h3>
 <table>${Object.values(BUILTINS).map((b) => `<tr><td><code>${b.doc.split(':')[0]}</code></td><td>${b.doc.split(':').slice(1).join(':') || ''}</td></tr>`).join('')}</table>
 <h3>HVAC library</h3>
-Air side, chiller plant and control blocks (see the <code>ahu</code> and <code>chiller</code> examples). Times in ms (<code>30s</code>, <code>5m</code>), temperatures in °C.
-Blocks marked ◆ remember things between scans: each call has its own memory, so call them every scan (not inside an <code>if</code>).
-<table>${Object.values(LIBRARY).map((b) => `<tr><td><code>${b.doc.split(':')[0]}</code>${b.block ? ' ◆' : ''}</td><td>${b.doc.split(':').slice(1).join(':') || ''}</td></tr>`).join('')}</table>
+Air side, chiller plant and control blocks (see the <code>ahu</code> and <code>chiller</code> examples). Times in ms (<code>30s</code>, <code>5m</code>).
+Psychrometric functions use SI units (°C); the ones ending in <code>_ip</code> use I-P units (°F).
+Control blocks remember things between scans: each call has its own memory, so call them every scan (not inside an <code>if</code>).
+${Object.entries(GROUPS).map(([g, title]) => `<h4>${title}</h4><table>${Object.values(LIBRARY).filter((b) => b.group === g).map((b) => `<tr><td><code>${b.doc.split(':')[0]}</code></td><td>${b.doc.split(':').slice(1).join(':') || ''}</td></tr>`).join('')}</table>`).join('')}
 <h3>Debugging</h3>
 Click a line number to set a breakpoint (simulator), also inside a func. <b>Step line</b> runs to the next statement, <b>Step cycle</b> runs one scan.
 Hover a name to see its value. In the watch list click a value to change it, or tick <b>Force</b> to hold it.
@@ -2456,7 +2458,7 @@ function generate(prog, board, warn) {
 
   // ---- declarations
   const declare = (d, sym, map = globals) => {
-    if (BUILTINS[d.name] || (funcs.has(d.name) && !LIBRARY[d.name])) err(`'${d.name}' is a ${funcs.has(d.name) && !funcs.get(d.name).prelude ? 'func' : 'built-in function'} name`, d.tok);
+    if (BUILTINS[d.name] || (funcs.has(d.name) && !funcs.get(d.name).prelude)) err(`'${d.name}' is a ${funcs.has(d.name) && !funcs.get(d.name).prelude ? 'func' : 'built-in function'} name`, d.tok);
     if (d.name in CONSTANTS) err(`'${d.name}' is a built-in constant`, d.tok);
     const prev = map.get(d.name); // a func's parameters and locals may shadow globals
     if (prev) err(`'${d.name}' is already declared (line ${prev.line})`, d.tok);
@@ -3674,41 +3676,203 @@ end`,
   },
 };
 
-const FUNCS = {
-  reset_sched: 'reset_sched(x, x1, x2, y1, y2): reset schedule: y1 when x <= x1, y2 when x >= x2, a straight line between (supply air, chilled water, hot water reset)',
-  dewpoint: 'dewpoint(t, rh): dew point (C) of air at t (C) and rh (%)',
-  wetbulb: 'wetbulb(t, rh): wet-bulb temperature (C) of air at t (C) and rh (%), Stull formula, for 5..99 % and -20..50 C',
-  humratio: 'humratio(t, rh): humidity ratio (g water per kg dry air) at t (C), rh (%), sea-level pressure',
-  enthalpy: 'enthalpy(t, rh): enthalpy (kJ/kg dry air) at t (C), rh (%), sea-level pressure',
-  oa_fraction: 'oa_fraction(tma, tra, toa): outdoor air fraction 0..1 from mixed, return and outdoor air temperatures; -1 when outdoor and return differ by under 0.5',
-  seq_on: 'seq_on(unit, count, lead, n): lead/lag: is unit (0..n-1) one of the count units running, counting from the lead unit',
-  chw_kw: 'chw_kw(flow, t_ret, t_sup): water-side load in kW from flow (L/s) and return, supply temperatures (C)',
-  air_kw: 'air_kw(flow, t_in, t_out): sensible air-side load in kW from flow (L/s) and entering, leaving air temperatures (C)',
-  ftoc: 'ftoc(f): degrees Fahrenheit to Celsius',
-  ctof: 'ctof(c): degrees Celsius to Fahrenheit',
+// Functions, by group. Psychrometrics follow ASHRAE Handbook Fundamentals
+// (2017, chapter 1): Hyland-Wexler saturation pressure (over ice below the
+// triple point), at standard sea-level pressure. Each has an I-P twin ending
+// in _ip: degrees F, psi, grains/lb, Btu/lb, ft3/lb.
+const PSY = {
+  psat: ['psat(t): saturation vapour pressure (Pa) at t (C)', 'psat_ip(t): saturation vapour pressure (psi) at t (F)'],
+  dewpoint: ['dewpoint(t, rh): dew point (C) from dry bulb t (C) and relative humidity rh (%)', 'dewpoint_ip(t, rh): dew point (F) from t (F) and rh (%)'],
+  wetbulb: ['wetbulb(t, rh): wet-bulb temperature (C) from t (C) and rh (%)', 'wetbulb_ip(t, rh): wet-bulb temperature (F) from t (F) and rh (%)'],
+  humratio: ['humratio(t, rh): humidity ratio (g water / kg dry air) from t (C) and rh (%)', 'humratio_ip(t, rh): humidity ratio (grains / lb dry air) from t (F) and rh (%)'],
+  enthalpy: ['enthalpy(t, rh): enthalpy (kJ / kg dry air) from t (C) and rh (%)', 'enthalpy_ip(t, rh): enthalpy (Btu / lb dry air) from t (F) and rh (%)'],
+  specvol: ['specvol(t, rh): specific volume (m3 / kg dry air) from t (C) and rh (%)', 'specvol_ip(t, rh): specific volume (ft3 / lb dry air) from t (F) and rh (%)'],
+  rh_dp: ['rh_dp(t, dp): relative humidity (%) from t and dew point dp (C)', 'rh_dp_ip(t, dp): relative humidity (%) from t and dew point dp (F)'],
+  rh_wb: ['rh_wb(t, wb): relative humidity (%) from t and wet bulb wb (C)', 'rh_wb_ip(t, wb): relative humidity (%) from t and wet bulb wb (F)'],
+  rh_w: ['rh_w(t, w): relative humidity (%) from t (C) and humidity ratio w (g/kg)', 'rh_w_ip(t, w): relative humidity (%) from t (F) and humidity ratio w (grains/lb)'],
 };
 
-const FUNCS_SRC = `
+const PLANT = {
+  reset_sched: 'reset_sched(x, x1, x2, y1, y2): reset schedule: y1 when x <= x1, y2 when x >= x2, a straight line between (supply air, chilled water, hot water reset); any units',
+  oa_fraction: 'oa_fraction(tma, tra, toa): outdoor air fraction 0..1 from mixed, return and outdoor air temperatures (C or F); -1 when outdoor and return differ by under 0.5 degree',
+  seq_on: 'seq_on(unit, count, lead, n): lead/lag: is unit (0..n-1) one of the count units running, counting from the lead unit',
+  chw_kw: 'chw_kw(flow, t_ret, t_sup): water-side load in kW from flow (L/s) and return, supply temperatures (C)',
+  chw_tons: 'chw_tons(flow, t_ret, t_sup): water-side load in tons of refrigeration from flow (gpm) and return, supply temperatures (F)',
+  air_kw: 'air_kw(flow, t_in, t_out): sensible air-side load in kW from flow (L/s) and entering, leaving air temperatures (C)',
+  air_btuh: 'air_btuh(flow, t_in, t_out): sensible air-side load in Btu/h from flow (cfm) and entering, leaving air temperatures (F)',
+};
+
+// unit conversions: name -> [doc, factor or source expression of x]
+const CONV = {
+  c_to_f: ['degrees C to F', 'x * 1.8 + 32.0'], f_to_c: ['degrees F to C', '(x - 32.0) / 1.8'],
+  c_to_k: ['degrees C to kelvin', 'x + 273.15'], k_to_c: ['kelvin to degrees C', 'x - 273.15'],
+  dc_to_df: ['a temperature difference in C to F (x 1.8)', 'x * 1.8'], df_to_dc: ['a temperature difference in F to C', 'x / 1.8'],
+  pa_to_inwc: ['Pa to inches of water column (duct static)', 'x / 249.0889'], inwc_to_pa: ['inches of water to Pa', 'x * 249.0889'],
+  kpa_to_psi: ['kPa to psi', 'x / 6.894757'], psi_to_kpa: ['psi to kPa', 'x * 6.894757'],
+  bar_to_psi: ['bar to psi', 'x * 14.50377'], psi_to_bar: ['psi to bar', 'x / 14.50377'],
+  kpa_to_ftwc: ['kPa to feet of water (pump head)', 'x / 2.989067'], ftwc_to_kpa: ['feet of water to kPa', 'x * 2.989067'],
+  kpa_to_inhg: ['kPa to inches of mercury (barometric)', 'x / 3.386389'], inhg_to_kpa: ['inches of mercury to kPa', 'x * 3.386389'],
+  lps_to_cfm: ['air flow L/s to cfm', 'x * 2.118880'], cfm_to_lps: ['air flow cfm to L/s', 'x / 2.118880'],
+  m3h_to_cfm: ['air flow m3/h to cfm', 'x / 1.699011'], cfm_to_m3h: ['air flow cfm to m3/h', 'x * 1.699011'],
+  lps_to_gpm: ['water flow L/s to US gpm', 'x * 15.85032'], gpm_to_lps: ['water flow US gpm to L/s', 'x / 15.85032'],
+  m3h_to_gpm: ['water flow m3/h to US gpm', 'x * 4.402868'], gpm_to_m3h: ['water flow US gpm to m3/h', 'x / 4.402868'],
+  ms_to_fpm: ['air velocity m/s to ft/min', 'x * 196.8504'], fpm_to_ms: ['air velocity ft/min to m/s', 'x / 196.8504'],
+  kw_to_tons: ['kW to tons of refrigeration', 'x / 3.516853'], tons_to_kw: ['tons of refrigeration to kW', 'x * 3.516853'],
+  kw_to_btuh: ['kW to Btu/h', 'x * 3412.142'], btuh_to_kw: ['Btu/h to kW', 'x / 3412.142'],
+  kw_to_hp: ['kW to horsepower', 'x / 0.7456999'], hp_to_kw: ['horsepower to kW', 'x * 0.7456999'],
+  kwh_to_kbtu: ['energy kWh to kBtu', 'x * 3.412142'], kbtu_to_kwh: ['energy kBtu to kWh', 'x / 3.412142'],
+  gkg_to_grlb: ['humidity ratio g/kg to grains/lb', 'x * 7.0'], grlb_to_gkg: ['humidity ratio grains/lb to g/kg', 'x / 7.0'],
+  kjkg_to_btulb: ['psychrometric enthalpy kJ/kg (0 C base) to Btu/lb (0 F base)', '(x + 17.884) / 2.326'], btulb_to_kjkg: ['psychrometric enthalpy Btu/lb to kJ/kg', 'x * 2.326 - 17.884'],
+  m3kg_to_ft3lb: ['specific volume m3/kg to ft3/lb', 'x * 16.01846'], ft3lb_to_m3kg: ['specific volume ft3/lb to m3/kg', 'x / 16.01846'],
+};
+
+const FUNCS = {
+  ...Object.fromEntries(Object.entries(PSY).flatMap(([k, [si, ip]]) => [[k, { doc: si, group: 'psy' }], [`${k}_ip`, { doc: ip, group: 'psy' }]])),
+  ...Object.fromEntries(Object.entries(PLANT).map(([k, doc]) => [k, { doc, group: 'plant' }])),
+  ...Object.fromEntries(Object.entries(CONV).map(([k, [doc]]) => [k, { doc: `${k}(x): ${doc}`, group: 'conv' }])),
+};
+
+// Helpers start with __: not listed, and a program may use such a name for a
+// variable. 'ip' picks the unit system.
+const PSY_SRC = `
+func __lnpws(t: float, ip: bool): float
+  var k = t + 273.15
+  if ip then
+    k = t + 459.67
+    if t >= 32.018 then
+      return -1.0440397e4 / k - 1.1294650e1 - 2.7022355e-2 * k + 1.2890360e-5 * k * k - 2.4780681e-9 * k * k * k + 6.5459673 * ln(k)
+    end
+    return -1.0214165e4 / k - 4.8932428 - 5.3765794e-3 * k + 1.9202377e-7 * k * k + 3.5575832e-10 * k * k * k - 9.0344688e-14 * k * k * k * k + 4.1635019 * ln(k)
+  end
+  if t >= 0.01 then
+    return -5.8002206e3 / k + 1.3914993 - 4.8640239e-2 * k + 4.1764768e-5 * k * k - 1.4452093e-8 * k * k * k + 6.5459673 * ln(k)
+  end
+  return -5.6745359e3 / k + 6.3925247 - 9.677843e-3 * k + 6.2215701e-7 * k * k + 2.0747825e-9 * k * k * k - 9.484024e-13 * k * k * k * k + 4.1635019 * ln(k)
+end
+func __pws(t: float, ip: bool): float
+  return exp(__lnpws(t, ip))
+end
+func __patm(ip: bool): float
+  if ip then
+    return 14.696
+  end
+  return 101325.0
+end
+func __w(pw: float, ip: bool): float
+  return 0.621945 * pw / (__patm(ip) - pw)
+end
+func __pw(w: float, ip: bool): float
+  return __patm(ip) * w / (0.621945 + w)
+end
+func __wrh(t: float, rh: float, ip: bool): float
+  return __w(clamp(rh, 0.0, 100.0) / 100.0 * __pws(t, ip), ip)
+end
+func __rhw(t: float, w: float, ip: bool): float
+  return clamp(100.0 * __pw(max(w, 0.0), ip) / __pws(t, ip), 0.0, 100.0)
+end
+func __dew(pw: float, ip: bool): float
+  var lo = -100.0
+  var hi = 200.0
+  if ip then
+    lo = -148.0
+    hi = 392.0
+  end
+  if pw <= 0.0 then
+    return lo
+  end
+  var lp = ln(pw)
+  var mid = 0.0
+  for i = 1 to 24
+    mid = (lo + hi) / 2.0
+    if __lnpws(mid, ip) < lp then
+      lo = mid
+    else
+      hi = mid
+    end
+  end
+  return (lo + hi) / 2.0
+end
+func __wwb(t: float, wb: float, ip: bool): float
+  var ws = __w(__pws(wb, ip), ip)
+  if ip then
+    if wb >= 32.018 then
+      return ((1093.0 - 0.556 * wb) * ws - 0.24 * (t - wb)) / (1093.0 + 0.444 * t - wb)
+    end
+    return ((1220.0 - 0.04 * wb) * ws - 0.24 * (t - wb)) / (1220.0 + 0.444 * t - 0.48 * wb)
+  end
+  if wb >= 0.01 then
+    return ((2501.0 - 2.326 * wb) * ws - 1.006 * (t - wb)) / (2501.0 + 1.86 * t - 4.186 * wb)
+  end
+  return ((2830.0 - 0.24 * wb) * ws - 1.006 * (t - wb)) / (2830.0 + 1.86 * t - 2.1 * wb)
+end
+func __wb(t: float, w: float, ip: bool): float
+  var lo = -100.0
+  if ip then
+    lo = -148.0
+  end
+  var hi = max(t, lo)
+  var mid = 0.0
+  for i = 1 to 24
+    mid = (lo + hi) / 2.0
+    if __wwb(t, mid, ip) < w then
+      lo = mid
+    else
+      hi = mid
+    end
+  end
+  return (lo + hi) / 2.0
+end
+func __h(t: float, w: float, ip: bool): float
+  if ip then
+    return 0.24 * t + w * (1061.0 + 0.444 * t)
+  end
+  return 1.006 * t + w * (2501.0 + 1.86 * t)
+end
+func __v(t: float, w: float, ip: bool): float
+  if ip then
+    return 0.370486 * (t + 459.67) * (1.0 + 1.607858 * w) / 14.696
+  end
+  return 0.287042 * (t + 273.15) * (1.0 + 1.607858 * w) / 101.325
+end
+${['', '_ip'].map((s) => {
+  const ip = s ? 'true' : 'false';
+  return `
+func psat${s}(t: float): float
+  return __pws(t, ${ip})
+end
+func dewpoint${s}(t: float, rh: float): float
+  return __dew(clamp(rh, 0.0, 100.0) / 100.0 * __pws(t, ${ip}), ${ip})
+end
+func wetbulb${s}(t: float, rh: float): float
+  return __wb(t, __wrh(t, rh, ${ip}), ${ip})
+end
+func humratio${s}(t: float, rh: float): float
+  return ${s ? '7000.0' : '1000.0'} * __wrh(t, rh, ${ip})
+end
+func enthalpy${s}(t: float, rh: float): float
+  return __h(t, __wrh(t, rh, ${ip}), ${ip})
+end
+func specvol${s}(t: float, rh: float): float
+  return __v(t, __wrh(t, rh, ${ip}), ${ip})
+end
+func rh_dp${s}(t: float, dp: float): float
+  return clamp(100.0 * __pws(dp, ${ip}) / __pws(t, ${ip}), 0.0, 100.0)
+end
+func rh_wb${s}(t: float, wb: float): float
+  return __rhw(t, __wwb(t, wb, ${ip}), ${ip})
+end
+func rh_w${s}(t: float, w: float): float
+  return __rhw(t, w / ${s ? '7000.0' : '1000.0'}, ${ip})
+end`;
+}).join('')}
+`;
+
+const FUNCS_SRC = `${PSY_SRC}
 func reset_sched(x: float, x1: float, x2: float, y1: float, y2: float): float
   if x2 == x1 then
     return y1
   end
   return y1 + clamp((x - x1) / (x2 - x1), 0.0, 1.0) * (y2 - y1)
-end
-func dewpoint(t: float, rh: float): float
-  var g = ln(clamp(rh, 0.1, 100.0) / 100.0) + 17.625 * t / (243.04 + t)
-  return 243.04 * g / (17.625 - g)
-end
-func wetbulb(t: float, rh: float): float
-  var r = clamp(rh, 0.0, 100.0)
-  return t * atan(0.151977 * sqrt(r + 8.313659)) + atan(t + r) - atan(r - 1.676331) + 0.00391838 * pow(r, 1.5) * atan(0.023101 * r) - 4.686035
-end
-func humratio(t: float, rh: float): float
-  var pw = clamp(rh, 0.0, 100.0) / 100.0 * 610.94 * exp(17.625 * t / (t + 243.04))
-  return 621.98 * pw / (101325.0 - pw)
-end
-func enthalpy(t: float, rh: float): float
-  return 1.006 * t + humratio(t, rh) / 1000.0 * (2501.0 + 1.86 * t)
 end
 func oa_fraction(tma: float, tra: float, toa: float): float
   if abs(tra - toa) < 0.5 then
@@ -3725,21 +3889,27 @@ end
 func chw_kw(flow: float, t_ret: float, t_sup: float): float
   return flow * 4.18 * (t_ret - t_sup)
 end
+func chw_tons(flow: float, t_ret: float, t_sup: float): float
+  return flow * (t_ret - t_sup) / 24.0
+end
 func air_kw(flow: float, t_in: float, t_out: float): float
   return flow * 0.0012072 * (t_in - t_out)
 end
-func ftoc(f: float): float
-  return (f - 32.0) * 5.0 / 9.0
+func air_btuh(flow: float, t_in: float, t_out: float): float
+  return 1.08 * flow * (t_in - t_out)
 end
-func ctof(c: float): float
-  return c * 9.0 / 5.0 + 32.0
-end
+${Object.entries(CONV).map(([k, [, e]]) => `func ${k}(x: float): float\n  return ${e}\nend`).join('\n')}
 `;
 
-// docs for the editor, help and autocomplete
-const LIBRARY = { ...Object.fromEntries(Object.entries(BLOCKS).map(([k, v]) => [k, { doc: v.doc, block: true }])), ...Object.fromEntries(Object.entries(FUNCS).map(([k, v]) => [k, { doc: v }])) };
+const GROUPS = { block: 'Control blocks', psy: 'Psychrometrics', plant: 'Air side and plant', conv: 'Unit conversion' };
 
-Object.assign(exports, { BLOCKS, FUNCS, FUNCS_SRC, LIBRARY });
+// docs for the editor, help and autocomplete
+const LIBRARY = {
+  ...Object.fromEntries(Object.entries(BLOCKS).map(([k, v]) => [k, { doc: v.doc, block: true, group: 'block' }])),
+  ...FUNCS,
+};
+
+Object.assign(exports, { BLOCKS, FUNCS, FUNCS_SRC, GROUPS, LIBRARY });
 
 };
 __defs["js/boards.js"] = async (exports) => {
@@ -5703,7 +5873,7 @@ Object.assign(exports, { disassemble });
 };
 __defs["js/langref.js"] = async (exports) => {
 // Generated from docs/LANGUAGE.md by tools/gen-langref.mjs: do not edit.
-const LANGUAGE_REFERENCE = "# TinyScan language reference\n\nFor TinyScan 1.1.0-dev. The [user guide](USER_GUIDE.md) teaches the same step by\nstep.\n\n## Program layout\n\n```\nprogram <name>          // optional, used for file names\ncycle <time>            // scan interval, 1ms … 65535ms (default 100ms)\n\n<declarations>\n<functions>             // optional: func … end\n\ninit                    // optional, runs once at start and on Reset\n  <statements>\nend\n\nloop                    // runs once per cycle\n  <statements>\nend\n```\n\nComments: `// to end of line` and `/* block */`. Line breaks and indentation\ncarry no meaning.\n\n## Declarations\n\n| Form | Meaning |\n|---|---|\n| `input name : bool @ DI3` | Digital input, read from the pin at the start of every cycle. Read-only. |\n| `input name : int @ AI0` | Analog input, 0..1000 = 0 .. full scale on every board. |\n| `output name : bool @ DO1` | Digital output, written to the pin at the end of every cycle. |\n| `output name : int @ AO0 = 0` | Analog output, 0..1000 = 0..100 %. Optional initial value. |\n| `output name : pwm @ PWM0` | PWM output: duty 0..1000, frequency set with `pwm_freq(name, hz)`. |\n| `var name : int`, `var a, b : bool` | Variable, keeps its value from cycle to cycle. Starts at 0/false. |\n| `var name = 10`, `var t = 21.5` | Type taken from the initial value (`int`, `float`). |\n| `var big : int64 = 0` | Any type: `bool int uint int64 uint64 float double`. |\n| `const NAME = 4 * 25` | Compile-time constant; uses no RAM. `const K : float = 0.5` gives a type. |\n| `timer t1, t2` | Timer instances for `ton`, `tof`, `blink`, `elapsed`. |\n| `var t : int[8]` | Array of 8 ints, `t[0]` … `t[7]`. Any type but timers and IO. The size is a constant (1 … 65535). |\n| `var k : float[3] = [0.5, 1.0, 2.0]` | Array with initial values: a list of constants, one per element. |\n| `retain var hours : int64` | Retained: keeps its value through a power cut and a reset (see below). Also for arrays. |\n\n### Arrays\n\n`t[i]` reads or writes one element. The index is an `int` or `uint`\nexpression. A constant index outside the array is a compile error; at run\ntime an index outside the array reads 0 and a write to it does nothing (no\nfault, like `x / 0 = 0`). Arrays are declared at the top of the program, not\ninside a `func`, and are used one element at a time: there is no whole-array\nassignment and no array parameters.\n\n### Retained variables\n\n`retain var` declares a variable whose value survives a power cut, like a\nPLC's retentive memory: hour meters, counters, setpoints. On start-up and on\n**Reset**, a retained variable gets the value the device saved; its initial\nvalue (`= …`) is used only when nothing was saved yet, after a **Cold**\nreset, or when the program's retained variables changed (names, types or\nsizes: saved values are only restored into the same layout, so you can edit\nthe rest of the program and upload it without losing them).\n\nThe device saves retained variables to flash or EEPROM when they have\nchanged: every minute on the ESP32, every ten minutes on the STM32/GD32 and\nArduino boards (a port can change this), and also when the program is stopped, reset or replaced. A power\ncut loses the changes since the last save. Each save wears the flash or\nEEPROM a little: how long it lasts depends on the board and on how many cells\nare retained (the [user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain)\nhas a table). Values that change all the time are best kept small, or in a\nnormal `var` copied to a retained one now and then.\n\nA program may retain at most 64 cells (`int64`, `uint64` and `double` take\ntwo; 16 on an Arduino Uno). Retained variables need TinyScan 1.1 firmware.\n\n## Standard IO slots\n\nA program never names a pin: it names a standard slot, the same on every\nboard, and the board's firmware maps it to a pin. So a program runs on any\nboard that has the slots it uses.\n\n| Slot | Type | Value |\n|---|---|---|\n| `DI0`, `DI1`, … | `bool` | `true` = active (input pulled to GND, e.g. a button pressed) |\n| `DO0`, … | `bool` | `true` = on |\n| `AI0`, … | `int` | 0..1000 = 0 .. the ADC's full scale, whatever its resolution |\n| `AO0`, … | `int` | 0..1000 = 0..100 % (PWM at a fixed frequency) |\n| `PWM0`, … | `pwm` | duty 0..1000; frequency in Hz with `pwm_freq` (0 = the board's default, 1 kHz) |\n\nEach slot can be used once. The IDE checks slot numbers against the selected\nboard. Some boards also have **named slots** for their on-board parts, e.g.\n`input b : bool @ BOOT` or `output r : int @ LED_R`. A named slot is another\nname for a numbered one, so the program works on every board with that part.\nA named slot and its number can't both be used in one program.\n\n**[IO_MAP.md](IO_MAP.md)** lists every board's slots, named slots and the\npin behind each one.\n\nA `pwm` output is used like an `int` (its duty); it takes two variable\nslots, duty and frequency:\n\n```\noutput fan : pwm @ PWM0\ninit\n  pwm_freq(fan, 25000)    // 25 kHz\nend\nloop\n  fan = 600               // 60 % duty\nend\n```\n\n## Types and literals\n\n| Type | Size | Range / behaviour |\n|---|---|---|\n| `bool` | 1 slot | `true` / `false` |\n| `int` | 1 slot | 32-bit signed, −2147483648 … 2147483647 |\n| `uint` | 1 slot | 32-bit unsigned, 0 … 4294967295 |\n| `int64` | 2 slots | 64-bit signed |\n| `uint64` | 2 slots | 64-bit unsigned |\n| `float` | 1 slot | 32-bit IEEE 754 (about 7 digits) |\n| `double` | 2 slots | 64-bit IEEE 754 (about 16 digits) |\n\n- Integer arithmetic wraps around on overflow. `x / 0` and `x % 0` are 0.\n  `>>` is arithmetic for signed types and logical for unsigned ones; the\n  shift count is taken modulo 32 (64 for 64-bit types).\n- Float arithmetic follows IEEE 754: `1.0 / 0.0` is infinity, `sqrt(-1.0)`\n  is NaN. `%` on floats is the remainder with the sign of the left side.\n- Numbers: `42`, `-7`, `0x2A`, `0b1010`, `1_000`, `1.5`, `2.5e-3`, `1e6`.\n  `PI` and `E` are built-in constants.\n- A number without a type takes the type its use needs: in `f * 2`, with\n  `f` a float, `2` is a float. On its own, a whole number is an `int` (an\n  `int64` if it doesn't fit) and a decimal one a `float`. A number that\n  doesn't fit where it's used is an error; a constant expression that\n  overflows (e.g. `100000 * 100000` assigned to an `int`) wraps, with a warning.\n- Times are ints in milliseconds: `250ms`, `2s`, `1.5s`, `5m`, `1h`.\n\n### Conversions\n\nValues convert automatically only where nothing can be lost:\n`int` → `int64` or `double`, `uint` → `int64`, `uint64` or `double`,\n`float` → `double`. Everything else needs a conversion function, named\nafter the type:\n\n```\nint(x)  uint(x)  int64(x)  uint64(x)  float(x)  double(x)  bool(x)\n```\n\n- Between integer types the value wraps (keeps the low bits): `uint(-1)` is\n  4294967295.\n- Float to integer drops the fraction (rounds toward zero) and saturates at\n  the type's limits: `int(-2.7)` is −2, `int(1e20)` is 2147483647, NaN\n  gives 0. Use `round(x)` first to round to the nearest.\n- `bool(x)` is `x != 0`; `int(b)` is 1 or 0.\n- `int` and `uint` don't mix in one operation (`u > i` is an error): it is\n  unclear which way to convert, so the program says so.\n\n## Statements\n\n```\nname = expression\n\nif condition then\n  …\nelsif condition then\n  …\nelse\n  …\nend\n\nswitch value              // an integer of any type\ncase 1:                   // the ':' is optional\n  …\ncase 2, 3:                // several values\n  …\ncase 10 .. 19:            // a range, both ends included\n  …\nelse                      // none of the cases\n  …\nend\n\nreturn                    // leaves init / loop (the cycle still ends normally)\nf(a, b)                   // call a func for its effect; a result is dropped\n\nfor i = 0 to 9            // i = 0, 1 … 9\n  …\nend\nfor i = 10 to 0 step -2   // i = 10, 8 … 0\n  …\nend\n```\n\n`switch` runs the first matching case only (no fall-through). Case values\nare constants and may not overlap.\n\n`for` declares its own `int` variable, visible only inside the loop and\nread-only there. The first value, the last value and the `step` (default 1,\nmay be negative, not 0) are constants, so the number of passes is fixed and\nevery scan still finishes: there is no `while`. A loop whose first value is\nalready past the last runs no pass (a warning). The compiler counts each\npass in its worst-case instruction count (limit 1,000,000 per scan). Inside a\nloop, one `rise`/`fall` call or timer is one memory shared by all passes: the\ncompiler warns.\n\n`to` and `step` are words only in a `for` line: they can still be names.\n\n## Functions\n\n```\nfunc average(a: float, b: float): float\n  var s = a + b            // a local variable\n  return s / 2.0\nend\n\nfunc report(level: int)    // no result\n  if level > 900 then\n    alarm = true\n  end\nend\n```\n\n- Functions go after the declarations, before `init`/`loop`. Parameters and\n  the result have a type; `func f(x: int)` without `: type` returns nothing.\n- `var` inside a function makes a local variable. It starts afresh at every\n  call (`var n : int` is 0 each time); keep a value from call to call in a\n  global. A `timer` inside a function is local too, but keeps running\n  between calls like any timer. Locals and parameters may reuse a global\n  name; inside the function the local one is meant.\n- Functions read and write global variables and IO.\n- A function may call any other function, but not itself, directly or\n  through others: recursion is an error, so every scan is sure to finish.\n  Calls may nest 8 deep.\n- A function with a result that can reach its `end` without `return` gets\n  a warning, and then returns 0.\n- Functions the program doesn't call are checked but not put on the device.\n\n## Operators, lowest to highest precedence\n\n| Operators | Types |\n|---|---|\n| `or` | bool |\n| `and` | bool |\n| `not` | bool |\n| `==  !=  <  <=  >  >=` | numbers (`==`/`!=` also bool); no chaining |\n| `\\|  ^` | integers, bitwise |\n| `&` | integers, bitwise |\n| `<<  >>` | integers |\n| `+  -` | numbers |\n| `*  /  %` | numbers (integer division truncates toward zero) |\n| unary `-  ~` | numbers / integers |\n\nBoth sides of a binary operator have the same type, after the automatic\nconversions above. `and`/`or` always evaluate both sides. Stateful\nfunctions like `rise()` therefore update their state every cycle, whatever\nthe other side is.\n\n## Built-in functions\n\n| Function | Result |\n|---|---|\n| `rise(x)` | `true` for one cycle when bool `x` goes false → true |\n| `fall(x)` | `true` for one cycle when `x` goes true → false |\n| `ton(t, in, time)` | On-delay: true once `in` has been true for `time` ms |\n| `tof(t, in, time)` | Off-delay: true while `in` is true and for `time` ms after it goes false |\n| `blink(t, time)` | Square wave: true for `time`, false for `time`, … (starts true) |\n| `elapsed(t)` | Elapsed ms of timer `t` |\n| `min(a, b)`, `max(a, b)`, `abs(x)`, `clamp(x, lo, hi)` | any number type |\n| `map(x, in_lo, in_hi, out_lo, out_hi)` | rescale an `int` linearly, e.g. `map(pot, 0, 1000, 0, 255)` |\n| `mapf(x, in_lo, in_hi, out_lo, out_hi)` | the same for `float` |\n| `pwm_freq(out, hz)` | set the frequency of a `pwm` output (0 = the board's default) |\n\nMath library, for `float` and `double` (the result has the argument's type):\n\n| Function | Result |\n|---|---|\n| `sqrt(x)`, `pow(x, y)`, `exp(x)`, `ln(x)`, `log10(x)` | roots, powers, logarithms |\n| `sin(x)`, `cos(x)`, `tan(x)` | trigonometry, `x` in radians |\n| `asin(x)`, `acos(x)`, `atan(x)`, `atan2(y, x)` | inverse trigonometry, in radians |\n| `floor(x)`, `ceil(x)`, `trunc(x)` | round down, up, toward zero |\n| `round(x)` | round to nearest, halves away from zero (`round(-2.5)` is −3.0) |\n\n`sqrt`, `floor`, `ceil`, `trunc` and `round` give exactly the same result on\nevery device and in the simulator. The others come from the device's C\nlibrary and may differ from the simulator in the last digit.\n\nEach `rise`/`fall` call keeps its own hidden state, which it updates only\nwhen the call is evaluated. Calls inside an `if` body or an `elsif`\ncondition are skipped on some cycles, and can then fire late. Evaluate them\n(and timers) at the top of `loop` and store the result in a variable. A timer should be used by\nonly one call: the compiler warns if two calls share one. Timers advance by\nthe real time measured between cycles, so they stay accurate if a cycle runs\nlate. A timer's elapsed time stops at its preset, so any preset up to\n2147483647 ms works without overflowing; a preset of 0 or less is reached at\nonce.\n\n## HVAC library\n\nFunctions for air handlers, chiller and boiler plants and other building\nservices. They are written in TinyScan and compiled into a program only when\nit uses them, so they run on any 1.1 firmware with `float` and the math\nlibrary. Times are `int` milliseconds, like timers (`30s`, `5m`); temperatures\nare in °C unless the function says otherwise.\n\n**Control blocks** remember things between scans. Like `rise`/`fall`, each\ncall in the program has its own memory, so two `pid(…)` calls are two\ncontrollers. Call a block on every scan (at the top level of `loop`, not\ninside an `if`, and not in a `for` loop: the compiler warns), and use its\nenable or limits to turn it off. Their timing uses the real time between\nscans.\n\n| Block | Result |\n|---|---|\n| `pid(en, sp, pv, kp, ti, td, lo, hi)` | PID controller, a `float` from `lo` to `hi`. `kp > 0` raises the output while `pv` is below `sp` (heating), `kp < 0` while it is above (cooling). `ti` integral time, `td` derivative time, in ms (0 = none). It starts from 0, or the nearer of `lo`/`hi`; integral anti-windup. `en = false` gives `lo` and starts it afresh. |\n| `hyst(x, on, off)` | Switch with a dead band. `on > off` (cooling): true from `x >= on` until `x <= off`. `on < off` (heating): true from `x <= on` until `x >= off`. |\n| `ramp(x, step, time)` | Follows `x`, changing by at most `step` per `time` ms: `ramp(sp, 1.0, 1m)` moves a setpoint 1 °C a minute. |\n| `lag(x, tau)` | First-order filter with time constant `tau` ms, for a noisy sensor. |\n| `minrun(req, min_on, min_off)` | Follows `req`, but stays on at least `min_on` and off at least `min_off` ms: anti-short-cycle for compressors and chillers. The off time also counts from the first scan, so after power-up a start waits `min_off`. |\n| `stage(demand, n, up, down, delay)` | Sequencer: how many of `n` stages run (`int`, 0 … n). One more after `demand > up` for `delay` ms, one fewer after `demand < down` for `delay`. `n = 0` stops all at once. For chillers, boilers, compressors, cooling tower fans. |\n| `trim_respond(en, requests, sp0, spmin, spmax, trim, respond, maxresp, ignore, period)` | ASHRAE Guideline 36 trim & respond setpoint reset. Every `period` ms: with `requests <= ignore` it adds `trim`, otherwise `(requests - ignore) * respond`, at most `maxresp`; kept within `spmin` … `spmax`. `sp0` while `en` is false. For duct static pressure, supply air or chilled water temperature. |\n| `econ(toa, tra, limit, band)` | Economizer enable: true while outdoor air is below both the return air and the high limit; on again `band` below the lower of them. Takes temperatures (differential dry bulb with a high limit) or enthalpies. |\n\n**Functions** keep no memory and may be called anywhere:\n\n| Function | Result (`float` unless shown) |\n|---|---|\n| `reset_sched(x, x1, x2, y1, y2)` | Reset schedule: `y1` when `x <= x1`, `y2` when `x >= x2`, a straight line between. Supply air, chilled water or hot water reset from outdoor air. |\n| `dewpoint(t, rh)` | Dew point (°C) of air at `t` °C and `rh` %. |\n| `wetbulb(t, rh)` | Wet-bulb temperature (°C), Stull's formula (5 … 99 %, −20 … 50 °C, within about 0.3 °C). |\n| `humratio(t, rh)` | Humidity ratio, g of water per kg of dry air, at sea-level pressure. |\n| `enthalpy(t, rh)` | Enthalpy, kJ per kg of dry air, at sea-level pressure. |\n| `oa_fraction(tma, tra, toa)` | Outdoor air fraction 0 … 1 from mixed, return and outdoor air temperatures; −1 when outdoor and return air differ by less than 0.5 °C (it can't be measured then). |\n| `seq_on(unit, count, lead, n)` | `bool`, lead/lag: is `unit` (0 … n−1) one of the `count` units that run, counting from unit `lead`? Change `lead` to rotate duty. |\n| `chw_kw(flow, t_ret, t_sup)` | Water-side load in kW from flow (L/s) and return and supply temperatures. |\n| `air_kw(flow, t_in, t_out)` | Sensible air-side load in kW from air flow (L/s) and entering and leaving temperatures. |\n| `ftoc(f)`, `ctof(c)` | °F → °C, °C → °F. |\n\n```\ninput  satRaw : int @ AI0                 // supply air, tenths of a degree\ninput  oatRaw : int @ AI1                 // outdoor air\noutput valve  : int @ AO0                 // cooling valve 0..1000\nvar    sat, sp : float\nloop\n  sat = lag(float(satRaw) / 10.0, 5s)\n  sp = reset_sched(float(oatRaw) / 10.0, 10.0, 25.0, 18.0, 13.0)\n  valve = int(pid(true, sp, sat, -8.0, 2m, 0, 0.0, 100.0) * 10.0)\nend\n```\n\nThe examples `ahu` (an air handler: fan with static pressure reset,\nheating, economizer and cooling in sequence, freeze protection) and `chiller`\n(three chillers staged on load, weekly lead/lag rotation, anti-short-cycle,\nchilled water reset, low-flow cut-out) use most of them.\n\nA program's own `func` with one of these names replaces the library's, and a\nvariable may have such a name, so programs written before the library still\ncompile. Each block call uses 4 to 25 variable slots (16 to 100 bytes of\nRAM) for its arguments and memory; `pid` about 17. The `ahu` and `chiller`\nexamples need about 110 slots and 1.5 KB: more than an Arduino Uno has.\n\n## What the device must support\n\nArrays (with an index that isn't a constant), `for` loops and retained\nvariables need TinyScan 1.1 firmware; programs without them also run on 1.0\nfirmware. 64-bit integers, `float`, `double` and the math library can each be left\nout of a firmware build to save flash (see [PORTING.md](PORTING.md)). The\ncompiler records what a program uses; a device without it refuses the\nprogram (\"the program needs a feature this firmware was built without\"), and the\nIDE says so before uploading. The firmware in this repository supports\neverything, except `double` on AVR boards (Arduino Uno).\n\n## Errors and warnings\n\nThe compiler stops at the first error and points at its line and column.\nWarnings cover variables that are never read, outputs that are never\nassigned, unused or shared timers, constant expressions that overflow,\nconditions that are always true or always false, `for` loops that never run,\nand edge detectors or timers inside a `for` loop.\n\nTo keep the compiler (and the IDE, which compiles as you type) safe from\npathological sources, brackets, unary operators and `if` blocks may nest at\nmost 100 deep, and one expression may chain at most 1000 binary operators.\nSplit longer expressions with a variable. The compiler also refuses a\nprogram whose worst-case scan would run more than 1,000,000 instructions.\n";
+const LANGUAGE_REFERENCE = "# TinyScan language reference\n\nFor TinyScan 1.1.0-dev. The [user guide](USER_GUIDE.md) teaches the same step by\nstep.\n\n## Program layout\n\n```\nprogram <name>          // optional, used for file names\ncycle <time>            // scan interval, 1ms … 65535ms (default 100ms)\n\n<declarations>\n<functions>             // optional: func … end\n\ninit                    // optional, runs once at start and on Reset\n  <statements>\nend\n\nloop                    // runs once per cycle\n  <statements>\nend\n```\n\nComments: `// to end of line` and `/* block */`. Line breaks and indentation\ncarry no meaning.\n\n## Declarations\n\n| Form | Meaning |\n|---|---|\n| `input name : bool @ DI3` | Digital input, read from the pin at the start of every cycle. Read-only. |\n| `input name : int @ AI0` | Analog input, 0..1000 = 0 .. full scale on every board. |\n| `output name : bool @ DO1` | Digital output, written to the pin at the end of every cycle. |\n| `output name : int @ AO0 = 0` | Analog output, 0..1000 = 0..100 %. Optional initial value. |\n| `output name : pwm @ PWM0` | PWM output: duty 0..1000, frequency set with `pwm_freq(name, hz)`. |\n| `var name : int`, `var a, b : bool` | Variable, keeps its value from cycle to cycle. Starts at 0/false. |\n| `var name = 10`, `var t = 21.5` | Type taken from the initial value (`int`, `float`). |\n| `var big : int64 = 0` | Any type: `bool int uint int64 uint64 float double`. |\n| `const NAME = 4 * 25` | Compile-time constant; uses no RAM. `const K : float = 0.5` gives a type. |\n| `timer t1, t2` | Timer instances for `ton`, `tof`, `blink`, `elapsed`. |\n| `var t : int[8]` | Array of 8 ints, `t[0]` … `t[7]`. Any type but timers and IO. The size is a constant (1 … 65535). |\n| `var k : float[3] = [0.5, 1.0, 2.0]` | Array with initial values: a list of constants, one per element. |\n| `retain var hours : int64` | Retained: keeps its value through a power cut and a reset (see below). Also for arrays. |\n\n### Arrays\n\n`t[i]` reads or writes one element. The index is an `int` or `uint`\nexpression. A constant index outside the array is a compile error; at run\ntime an index outside the array reads 0 and a write to it does nothing (no\nfault, like `x / 0 = 0`). Arrays are declared at the top of the program, not\ninside a `func`, and are used one element at a time: there is no whole-array\nassignment and no array parameters.\n\n### Retained variables\n\n`retain var` declares a variable whose value survives a power cut, like a\nPLC's retentive memory: hour meters, counters, setpoints. On start-up and on\n**Reset**, a retained variable gets the value the device saved; its initial\nvalue (`= …`) is used only when nothing was saved yet, after a **Cold**\nreset, or when the program's retained variables changed (names, types or\nsizes: saved values are only restored into the same layout, so you can edit\nthe rest of the program and upload it without losing them).\n\nThe device saves retained variables to flash or EEPROM when they have\nchanged: every minute on the ESP32, every ten minutes on the STM32/GD32 and\nArduino boards (a port can change this), and also when the program is stopped, reset or replaced. A power\ncut loses the changes since the last save. Each save wears the flash or\nEEPROM a little: how long it lasts depends on the board and on how many cells\nare retained (the [user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain)\nhas a table). Values that change all the time are best kept small, or in a\nnormal `var` copied to a retained one now and then.\n\nA program may retain at most 64 cells (`int64`, `uint64` and `double` take\ntwo; 16 on an Arduino Uno). Retained variables need TinyScan 1.1 firmware.\n\n## Standard IO slots\n\nA program never names a pin: it names a standard slot, the same on every\nboard, and the board's firmware maps it to a pin. So a program runs on any\nboard that has the slots it uses.\n\n| Slot | Type | Value |\n|---|---|---|\n| `DI0`, `DI1`, … | `bool` | `true` = active (input pulled to GND, e.g. a button pressed) |\n| `DO0`, … | `bool` | `true` = on |\n| `AI0`, … | `int` | 0..1000 = 0 .. the ADC's full scale, whatever its resolution |\n| `AO0`, … | `int` | 0..1000 = 0..100 % (PWM at a fixed frequency) |\n| `PWM0`, … | `pwm` | duty 0..1000; frequency in Hz with `pwm_freq` (0 = the board's default, 1 kHz) |\n\nEach slot can be used once. The IDE checks slot numbers against the selected\nboard. Some boards also have **named slots** for their on-board parts, e.g.\n`input b : bool @ BOOT` or `output r : int @ LED_R`. A named slot is another\nname for a numbered one, so the program works on every board with that part.\nA named slot and its number can't both be used in one program.\n\n**[IO_MAP.md](IO_MAP.md)** lists every board's slots, named slots and the\npin behind each one.\n\nA `pwm` output is used like an `int` (its duty); it takes two variable\nslots, duty and frequency:\n\n```\noutput fan : pwm @ PWM0\ninit\n  pwm_freq(fan, 25000)    // 25 kHz\nend\nloop\n  fan = 600               // 60 % duty\nend\n```\n\n## Types and literals\n\n| Type | Size | Range / behaviour |\n|---|---|---|\n| `bool` | 1 slot | `true` / `false` |\n| `int` | 1 slot | 32-bit signed, −2147483648 … 2147483647 |\n| `uint` | 1 slot | 32-bit unsigned, 0 … 4294967295 |\n| `int64` | 2 slots | 64-bit signed |\n| `uint64` | 2 slots | 64-bit unsigned |\n| `float` | 1 slot | 32-bit IEEE 754 (about 7 digits) |\n| `double` | 2 slots | 64-bit IEEE 754 (about 16 digits) |\n\n- Integer arithmetic wraps around on overflow. `x / 0` and `x % 0` are 0.\n  `>>` is arithmetic for signed types and logical for unsigned ones; the\n  shift count is taken modulo 32 (64 for 64-bit types).\n- Float arithmetic follows IEEE 754: `1.0 / 0.0` is infinity, `sqrt(-1.0)`\n  is NaN. `%` on floats is the remainder with the sign of the left side.\n- Numbers: `42`, `-7`, `0x2A`, `0b1010`, `1_000`, `1.5`, `2.5e-3`, `1e6`.\n  `PI` and `E` are built-in constants.\n- A number without a type takes the type its use needs: in `f * 2`, with\n  `f` a float, `2` is a float. On its own, a whole number is an `int` (an\n  `int64` if it doesn't fit) and a decimal one a `float`. A number that\n  doesn't fit where it's used is an error; a constant expression that\n  overflows (e.g. `100000 * 100000` assigned to an `int`) wraps, with a warning.\n- Times are ints in milliseconds: `250ms`, `2s`, `1.5s`, `5m`, `1h`.\n\n### Conversions\n\nValues convert automatically only where nothing can be lost:\n`int` → `int64` or `double`, `uint` → `int64`, `uint64` or `double`,\n`float` → `double`. Everything else needs a conversion function, named\nafter the type:\n\n```\nint(x)  uint(x)  int64(x)  uint64(x)  float(x)  double(x)  bool(x)\n```\n\n- Between integer types the value wraps (keeps the low bits): `uint(-1)` is\n  4294967295.\n- Float to integer drops the fraction (rounds toward zero) and saturates at\n  the type's limits: `int(-2.7)` is −2, `int(1e20)` is 2147483647, NaN\n  gives 0. Use `round(x)` first to round to the nearest.\n- `bool(x)` is `x != 0`; `int(b)` is 1 or 0.\n- `int` and `uint` don't mix in one operation (`u > i` is an error): it is\n  unclear which way to convert, so the program says so.\n\n## Statements\n\n```\nname = expression\n\nif condition then\n  …\nelsif condition then\n  …\nelse\n  …\nend\n\nswitch value              // an integer of any type\ncase 1:                   // the ':' is optional\n  …\ncase 2, 3:                // several values\n  …\ncase 10 .. 19:            // a range, both ends included\n  …\nelse                      // none of the cases\n  …\nend\n\nreturn                    // leaves init / loop (the cycle still ends normally)\nf(a, b)                   // call a func for its effect; a result is dropped\n\nfor i = 0 to 9            // i = 0, 1 … 9\n  …\nend\nfor i = 10 to 0 step -2   // i = 10, 8 … 0\n  …\nend\n```\n\n`switch` runs the first matching case only (no fall-through). Case values\nare constants and may not overlap.\n\n`for` declares its own `int` variable, visible only inside the loop and\nread-only there. The first value, the last value and the `step` (default 1,\nmay be negative, not 0) are constants, so the number of passes is fixed and\nevery scan still finishes: there is no `while`. A loop whose first value is\nalready past the last runs no pass (a warning). The compiler counts each\npass in its worst-case instruction count (limit 1,000,000 per scan). Inside a\nloop, one `rise`/`fall` call or timer is one memory shared by all passes: the\ncompiler warns.\n\n`to` and `step` are words only in a `for` line: they can still be names.\n\n## Functions\n\n```\nfunc average(a: float, b: float): float\n  var s = a + b            // a local variable\n  return s / 2.0\nend\n\nfunc report(level: int)    // no result\n  if level > 900 then\n    alarm = true\n  end\nend\n```\n\n- Functions go after the declarations, before `init`/`loop`. Parameters and\n  the result have a type; `func f(x: int)` without `: type` returns nothing.\n- `var` inside a function makes a local variable. It starts afresh at every\n  call (`var n : int` is 0 each time); keep a value from call to call in a\n  global. A `timer` inside a function is local too, but keeps running\n  between calls like any timer. Locals and parameters may reuse a global\n  name; inside the function the local one is meant.\n- Functions read and write global variables and IO.\n- A function may call any other function, but not itself, directly or\n  through others: recursion is an error, so every scan is sure to finish.\n  Calls may nest 8 deep.\n- A function with a result that can reach its `end` without `return` gets\n  a warning, and then returns 0.\n- Functions the program doesn't call are checked but not put on the device.\n\n## Operators, lowest to highest precedence\n\n| Operators | Types |\n|---|---|\n| `or` | bool |\n| `and` | bool |\n| `not` | bool |\n| `==  !=  <  <=  >  >=` | numbers (`==`/`!=` also bool); no chaining |\n| `\\|  ^` | integers, bitwise |\n| `&` | integers, bitwise |\n| `<<  >>` | integers |\n| `+  -` | numbers |\n| `*  /  %` | numbers (integer division truncates toward zero) |\n| unary `-  ~` | numbers / integers |\n\nBoth sides of a binary operator have the same type, after the automatic\nconversions above. `and`/`or` always evaluate both sides. Stateful\nfunctions like `rise()` therefore update their state every cycle, whatever\nthe other side is.\n\n## Built-in functions\n\n| Function | Result |\n|---|---|\n| `rise(x)` | `true` for one cycle when bool `x` goes false → true |\n| `fall(x)` | `true` for one cycle when `x` goes true → false |\n| `ton(t, in, time)` | On-delay: true once `in` has been true for `time` ms |\n| `tof(t, in, time)` | Off-delay: true while `in` is true and for `time` ms after it goes false |\n| `blink(t, time)` | Square wave: true for `time`, false for `time`, … (starts true) |\n| `elapsed(t)` | Elapsed ms of timer `t` |\n| `min(a, b)`, `max(a, b)`, `abs(x)`, `clamp(x, lo, hi)` | any number type |\n| `map(x, in_lo, in_hi, out_lo, out_hi)` | rescale an `int` linearly, e.g. `map(pot, 0, 1000, 0, 255)` |\n| `mapf(x, in_lo, in_hi, out_lo, out_hi)` | the same for `float` |\n| `pwm_freq(out, hz)` | set the frequency of a `pwm` output (0 = the board's default) |\n\nMath library, for `float` and `double` (the result has the argument's type):\n\n| Function | Result |\n|---|---|\n| `sqrt(x)`, `pow(x, y)`, `exp(x)`, `ln(x)`, `log10(x)` | roots, powers, logarithms |\n| `sin(x)`, `cos(x)`, `tan(x)` | trigonometry, `x` in radians |\n| `asin(x)`, `acos(x)`, `atan(x)`, `atan2(y, x)` | inverse trigonometry, in radians |\n| `floor(x)`, `ceil(x)`, `trunc(x)` | round down, up, toward zero |\n| `round(x)` | round to nearest, halves away from zero (`round(-2.5)` is −3.0) |\n\n`sqrt`, `floor`, `ceil`, `trunc` and `round` give exactly the same result on\nevery device and in the simulator. The others come from the device's C\nlibrary and may differ from the simulator in the last digit.\n\nEach `rise`/`fall` call keeps its own hidden state, which it updates only\nwhen the call is evaluated. Calls inside an `if` body or an `elsif`\ncondition are skipped on some cycles, and can then fire late. Evaluate them\n(and timers) at the top of `loop` and store the result in a variable. A timer should be used by\nonly one call: the compiler warns if two calls share one. Timers advance by\nthe real time measured between cycles, so they stay accurate if a cycle runs\nlate. A timer's elapsed time stops at its preset, so any preset up to\n2147483647 ms works without overflowing; a preset of 0 or less is reached at\nonce.\n\n## HVAC library\n\nFunctions for air handlers, chiller and boiler plants and other building\nservices. They are written in TinyScan and compiled into a program only when\nit uses them, so they run on any 1.1 firmware with `float` and the math\nlibrary. Times are `int` milliseconds, like timers (`30s`, `5m`); temperatures\nare in °C unless the function says otherwise.\n\n**Control blocks** remember things between scans. Like `rise`/`fall`, each\ncall in the program has its own memory, so two `pid(…)` calls are two\ncontrollers. Call a block on every scan (at the top level of `loop`, not\ninside an `if`, and not in a `for` loop: the compiler warns), and use its\nenable or limits to turn it off. Their timing uses the real time between\nscans.\n\n| Block | Result |\n|---|---|\n| `pid(en, sp, pv, kp, ti, td, lo, hi)` | PID controller, a `float` from `lo` to `hi`. `kp > 0` raises the output while `pv` is below `sp` (heating), `kp < 0` while it is above (cooling). `ti` integral time, `td` derivative time, in ms (0 = none). It starts from 0, or the nearer of `lo`/`hi`; integral anti-windup. `en = false` gives `lo` and starts it afresh. |\n| `hyst(x, on, off)` | Switch with a dead band. `on > off` (cooling): true from `x >= on` until `x <= off`. `on < off` (heating): true from `x <= on` until `x >= off`. |\n| `ramp(x, step, time)` | Follows `x`, changing by at most `step` per `time` ms: `ramp(sp, 1.0, 1m)` moves a setpoint 1 °C a minute. |\n| `lag(x, tau)` | First-order filter with time constant `tau` ms, for a noisy sensor. |\n| `minrun(req, min_on, min_off)` | Follows `req`, but stays on at least `min_on` and off at least `min_off` ms: anti-short-cycle for compressors and chillers. The off time also counts from the first scan, so after power-up a start waits `min_off`. |\n| `stage(demand, n, up, down, delay)` | Sequencer: how many of `n` stages run (`int`, 0 … n). One more after `demand > up` for `delay` ms, one fewer after `demand < down` for `delay`. `n = 0` stops all at once. For chillers, boilers, compressors, cooling tower fans. |\n| `trim_respond(en, requests, sp0, spmin, spmax, trim, respond, maxresp, ignore, period)` | ASHRAE Guideline 36 trim & respond setpoint reset. Every `period` ms: with `requests <= ignore` it adds `trim`, otherwise `(requests - ignore) * respond`, at most `maxresp`; kept within `spmin` … `spmax`. `sp0` while `en` is false. For duct static pressure, supply air or chilled water temperature. |\n| `econ(toa, tra, limit, band)` | Economizer enable: true while outdoor air is below both the return air and the high limit; on again `band` below the lower of them. Takes temperatures (differential dry bulb with a high limit) or enthalpies. |\n\n**Functions** keep no memory and may be called anywhere. They all take and\ngive `float`s unless shown.\n\n*Psychrometrics*, from ASHRAE Handbook Fundamentals (2017, chapter 1):\nHyland-Wexler saturation pressure, over ice below 0.01 °C, at standard\nsea-level pressure. They agree with PsychroLib, the reference implementation\nof those formulas, within 0.002 °C and 0.002 g/kg. Each has an I-P twin ending in `_ip`:\n\n| SI: °C, Pa, g/kg, kJ/kg, m³/kg | I-P: °F, psi, grains/lb, Btu/lb, ft³/lb | Result |\n|---|---|---|\n| `psat(t)` | `psat_ip(t)` | Saturation vapour pressure at `t` |\n| `dewpoint(t, rh)` | `dewpoint_ip(t, rh)` | Dew point from dry bulb `t` and relative humidity `rh` (%); frost point below freezing |\n| `wetbulb(t, rh)` | `wetbulb_ip(t, rh)` | Wet-bulb temperature |\n| `humratio(t, rh)` | `humratio_ip(t, rh)` | Humidity ratio (moisture content) |\n| `enthalpy(t, rh)` | `enthalpy_ip(t, rh)` | Enthalpy per mass of dry air (0 °C, or 0 °F, dry air = 0) |\n| `specvol(t, rh)` | `specvol_ip(t, rh)` | Specific volume per mass of dry air |\n| `rh_dp(t, dp)` | `rh_dp_ip(t, dp)` | Relative humidity (%) from dry bulb and dew point |\n| `rh_wb(t, wb)` | `rh_wb_ip(t, wb)` | Relative humidity (%) from dry bulb and wet bulb |\n| `rh_w(t, w)` | `rh_w_ip(t, w)` | Relative humidity (%) from dry bulb and humidity ratio |\n\n`rh` is limited to 0 … 100 %. For a humidity ratio or enthalpy from a dew\npoint, give the dew point as `t` with `rh = 100`. `dewpoint` and `wetbulb`\nsearch for their answer (24 halvings) and take up to about 5,000 and 8,000\ninstructions: a millisecond or two on most boards. Call them once a scan and\nkeep the result.\n\n*Air side and plant:*\n\n| Function | Result |\n|---|---|\n| `reset_sched(x, x1, x2, y1, y2)` | Reset schedule: `y1` when `x <= x1`, `y2` when `x >= x2`, a straight line between. Supply air, chilled water or hot water reset from outdoor air; any units. |\n| `oa_fraction(tma, tra, toa)` | Outdoor air fraction 0 … 1 from mixed, return and outdoor air temperatures (°C or °F); −1 when outdoor and return air differ by less than 0.5 degree (it can't be measured then). |\n| `seq_on(unit, count, lead, n)` | `bool`, lead/lag: is `unit` (0 … n−1) one of the `count` units that run, counting from unit `lead`? Change `lead` to rotate duty. |\n| `chw_kw(flow, t_ret, t_sup)` | Water-side load in kW from flow (L/s) and return and supply temperatures (°C). |\n| `chw_tons(flow, t_ret, t_sup)` | The same in tons of refrigeration, from gpm and °F (gpm × ΔT / 24). |\n| `air_kw(flow, t_in, t_out)` | Sensible air-side load in kW from air flow (L/s) and entering and leaving temperatures (°C). |\n| `air_btuh(flow, t_in, t_out)` | The same in Btu/h, from cfm and °F (1.08 × cfm × ΔT). |\n\n*Unit conversion*, each in both directions (`a_to_b` and `b_to_a`):\n\n| Quantity | Functions |\n|---|---|\n| Temperature | `c_to_f`, `f_to_c`, `c_to_k`, `k_to_c` |\n| Temperature difference | `dc_to_df`, `df_to_dc` (× 1.8, no offset) |\n| Pressure | `pa_to_inwc`, `inwc_to_pa` (duct static, inches of water); `kpa_to_psi`, `psi_to_kpa`; `bar_to_psi`, `psi_to_bar`; `kpa_to_ftwc`, `ftwc_to_kpa` (pump head, feet of water); `kpa_to_inhg`, `inhg_to_kpa` (barometric) |\n| Air flow | `lps_to_cfm`, `cfm_to_lps`, `m3h_to_cfm`, `cfm_to_m3h` |\n| Water flow | `lps_to_gpm`, `gpm_to_lps`, `m3h_to_gpm`, `gpm_to_m3h` (US gallons) |\n| Air velocity | `ms_to_fpm`, `fpm_to_ms` |\n| Power | `kw_to_tons`, `tons_to_kw` (refrigeration); `kw_to_btuh`, `btuh_to_kw`; `kw_to_hp`, `hp_to_kw` |\n| Energy | `kwh_to_kbtu`, `kbtu_to_kwh` |\n| Psychrometric | `gkg_to_grlb`, `grlb_to_gkg` (humidity ratio); `kjkg_to_btulb`, `btulb_to_kjkg` (enthalpy, with the 0 °C / 0 °F bases); `m3kg_to_ft3lb`, `ft3lb_to_m3kg` |\n\n```\ninput  satRaw : int @ AI0                 // supply air, tenths of a degree\ninput  oatRaw : int @ AI1                 // outdoor air\noutput valve  : int @ AO0                 // cooling valve 0..1000\nvar    sat, sp : float\nloop\n  sat = lag(float(satRaw) / 10.0, 5s)\n  sp = reset_sched(float(oatRaw) / 10.0, 10.0, 25.0, 18.0, 13.0)\n  valve = int(pid(true, sp, sat, -8.0, 2m, 0, 0.0, 100.0) * 10.0)\nend\n```\n\nThe examples `ahu` (an air handler: fan with static pressure reset,\nheating, economizer and cooling in sequence, freeze protection) and `chiller`\n(three chillers staged on load, weekly lead/lag rotation, anti-short-cycle,\nchilled water reset, low-flow cut-out) use most of them.\n\nA program's own `func` with one of these names replaces the library's, and a\nvariable may have such a name, so programs written before the library still\ncompile. Each block call uses 4 to 25 variable slots (16 to 100 bytes of\nRAM) for its arguments and memory; `pid` about 17. The `ahu` and `chiller`\nexamples need about 110 slots and 1.5 KB: more than an Arduino Uno has.\n\n## What the device must support\n\nArrays (with an index that isn't a constant), `for` loops and retained\nvariables need TinyScan 1.1 firmware; programs without them also run on 1.0\nfirmware. 64-bit integers, `float`, `double` and the math library can each be left\nout of a firmware build to save flash (see [PORTING.md](PORTING.md)). The\ncompiler records what a program uses; a device without it refuses the\nprogram (\"the program needs a feature this firmware was built without\"), and the\nIDE says so before uploading. The firmware in this repository supports\neverything, except `double` on AVR boards (Arduino Uno).\n\n## Errors and warnings\n\nThe compiler stops at the first error and points at its line and column.\nWarnings cover variables that are never read, outputs that are never\nassigned, unused or shared timers, constant expressions that overflow,\nconditions that are always true or always false, `for` loops that never run,\nand edge detectors or timers inside a `for` loop.\n\nTo keep the compiler (and the IDE, which compiles as you type) safe from\npathological sources, brackets, unary operators and `if` blocks may nest at\nmost 100 deep, and one expression may chain at most 1000 binary operators.\nSplit longer expressions with a variable. The compiler also refuses a\nprogram whose worst-case scan would run more than 1,000,000 instructions.\n";
 
 Object.assign(exports, { LANGUAGE_REFERENCE });
 
