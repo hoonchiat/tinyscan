@@ -18,7 +18,7 @@
 #define PROG_MAX 600
 #define VARS 48
 #define STACK 8
-static const uint8_t N_CH[TS_IO_KINDS] = { 3, 3, 2, 2 };
+static const uint8_t N_CH[TS_IO_KINDS] = { 3, 3, 2, 2, 2 };
 
 static uint8_t *prog, *store_buf;
 static uint16_t store_len;
@@ -29,6 +29,7 @@ static int unlocked(void) { return unlock_state; }
 
 int32_t ts_hal_read(uint8_t kind, uint8_t ch) { CHECK((kind == TS_IO_DI || kind == TS_IO_AI) && ch < N_CH[kind]); return ch; }
 void ts_hal_write(uint8_t kind, uint8_t ch, int32_t v) { CHECK((kind == TS_IO_DO || kind == TS_IO_AO) && ch < N_CH[kind]); (void)v; }
+void ts_hal_pwm(uint8_t ch, int32_t duty, int32_t freq) { CHECK(ch < N_CH[TS_IO_PWM]); (void)duty; (void)freq; }
 uint32_t ts_hal_millis(void) { return now_ms; }
 uint32_t ts_hal_micros(void) { return now_ms * 1000u; }
 void ts_hal_tx(const uint8_t *buf, uint16_t len)
@@ -56,7 +57,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     now_ms = 1000;
     ts_rt_config_t cfg;
     memset(&cfg, 0, sizeof cfg);
-    cfg.mem = (ts_mem_t){ vars, VARS, stack, STACK, { N_CH[0], N_CH[1], N_CH[2], N_CH[3] } };
+    cfg.mem = (ts_mem_t){ vars, VARS, stack, STACK, { N_CH[0], N_CH[1], N_CH[2], N_CH[3], N_CH[4] } };
     cfg.prog = prog;
     cfg.prog_max = PROG_MAX;
     if (size && (data[0] & 1)) cfg.unlocked = unlocked;

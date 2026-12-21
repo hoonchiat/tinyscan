@@ -13,7 +13,7 @@ fixed, and how to harden a board you deploy.
 
 | Who | Can | TinyScan's answer |
 |---|---|---|
-| A script author (by mistake or on purpose) | Upload any bytecode | The on-device **verifier** checks every image before it runs: CRC32, header, IO map against the board, every opcode, operand, slot and jump target. Jumps only go forward, so every scan ends; the stack depth is proven at load time. A bad image is refused and the old one keeps running. |
+| A script author (by mistake or on purpose) | Upload any bytecode | The on-device **verifier** checks every image before it runs: CRC32, header, IO map against the board, every opcode, operand, type code, slot, jump and call target, and the features the program needs. Jumps only go forward and a function can only call earlier ones (no recursion, at most 8 deep), and a scan is cut off as a fault after 1,000,000 instructions, so every scan ends; the stack depth is proven at load time. A bad image is refused and the old one keeps running. |
 | Anyone with the board's USB/serial port | Stop the program, upload another, force outputs, change variables | **Nothing by default**: the link has no password. Turn on the **write-protect input** (below) so changes need a physical switch. Reading values (INFO, STATUS, READ) is always allowed. |
 | The same person, with the ROM bootloader | Flash any firmware, read the flash | Only eFuse hardening stops this (see *Deploying*). |
 | A malicious or faulty device on the IDE's serial port | Send the IDE any bytes | The IDE checks frame CRC, length and reply size, and only ever shows device data as text. |

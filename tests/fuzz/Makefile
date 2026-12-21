@@ -6,9 +6,9 @@ SECONDS ?= 30
 
 all: fuzz_image fuzz_link
 fuzz_image: fuzz_image.c $(SRC)
-	$(CC) $(CFLAGS) $^ -o $@
+	$(CC) $(CFLAGS) $^ -o $@ -lm
 fuzz_link: fuzz_link.c $(SRC) ../../runtime/src/ts_runtime.c
-	$(CC) $(CFLAGS) $^ -o $@
+	$(CC) $(CFLAGS) $^ -o $@ -lm
 run: all
 	mkdir -p corpus/image corpus/link
 	node make_seeds.mjs

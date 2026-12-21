@@ -1,0 +1,47 @@
+// Fan control from a thermistor: float math, a function, switch and PWM.
+// The sensor is a 10k NTC thermistor (beta 3950) with a 10k resistor
+// to GND, read on AI0 (0..1000 on every board).
+program fan
+cycle 100ms
+
+input  sensor : int  @ AI0
+input  boost  : bool @ DI0     // full speed while pressed
+output fan    : pwm  @ PWM0    // 4-pin PC fan: PWM at 25 kHz
+output alarm  : bool @ DO0
+
+const BETA = 3950.0
+var tempC : float = 25.0
+var stage = 0
+
+// AI reading -> degrees C (beta equation)
+func ntc(raw: int): float
+  var r = float(clamp(raw, 1, 999))
+  var ohms = 10000.0 * r / (1000.0 - r)
+  return 1.0 / (ln(ohms / 10000.0) / BETA + 1.0 / 298.15) - 273.15
+end
+
+init
+  pwm_freq(fan, 25000)
+  tempC = ntc(sensor)
+end
+
+loop
+  tempC = tempC + (ntc(sensor) - tempC) * 0.2    // smooth the reading
+  stage = int(floor(tempC / 5.0))                // 5-degree steps
+
+  switch stage
+  case -60 .. 4:                                 // below 25 C: off
+    fan = 0
+  case 5:                                        // 25..30 C: slow
+    fan = 300
+  case 6, 7:                                     // 30..40 C: ramp up
+    fan = int(mapf(tempC, 30.0, 40.0, 300.0, 1000.0))
+  else                                           // hotter: full
+    fan = 1000
+  end
+
+  if boost then
+    fan = 1000
+  end
+  alarm = tempC > 60.0
+end

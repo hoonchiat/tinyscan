@@ -10,6 +10,12 @@ Programs work like a PLC **scan cycle**. You choose a fixed interval
 2. runs your `loop ... end` block once, top to bottom,
 3. writes every **output** variable to its pin.
 
+The language has `bool`, 32- and 64-bit signed and unsigned integers,
+`float` and `double`, functions, `if`/`switch`, PLC timers and edge
+detection, and a math library. IO uses standard slot names (`DI0`, `AI0`,
+`PWM0` …) that every board maps to its own pins, so a program runs
+unchanged on any board: see the [IO map](docs/IO_MAP.md).
+
 ```
 program heater
 cycle 100ms
@@ -40,11 +46,11 @@ end
 
 | Part | Where | What it is |
 |---|---|---|
-| Runtime (device) | `runtime/src` | C99 bytecode VM + scan scheduler + serial link. No heap, no recursion, no floating point. Also an Arduino library (`runtime/`). |
+| Runtime (device) | `runtime/src` | C99 bytecode VM + scan scheduler + serial link. No heap, no recursion. 64-bit, float, double and math support can each be left out of a build. Also an Arduino library (`runtime/`). |
 | Compiler | `ide/js/compiler.js` | Source → bytecode image, in the browser (and in Node for the CLI). |
 | Simulator | `ide/js/vm.js` | The same VM in JavaScript, step by step. A test checks it gives exactly the same results as the C VM. |
-| IDE | `ide/` | Editor with syntax highlighting and live errors, simulated IO panel, watch/force, breakpoints, trace plot, bytecode view, Web Serial upload and live debugging, firmware flashing for ESP32-S3/C6. Plain static files, no build step. |
-| ESP32 port | `ports/esp-idf` | Native ESP-IDF 5.x app for ESP32 / S3 / C3 / C6: GPIO, ADC, PWM, program kept in NVS, link over UART or built-in USB. |
+| IDE | `ide/` | Editor with syntax highlighting, undo/redo and live errors, simulated IO panel, watch/force (all value types), breakpoints (also in functions), trace plot, bytecode view, Web Serial upload and live debugging, firmware flashing for ESP32-S3/C6. Plain static files, no build step. |
+| ESP32 port | `ports/esp-idf` | Native ESP-IDF 5.x app for ESP32 / S3 / C3 / C6: GPIO, ADC, analog out and PWM with per-channel frequency, program kept in NVS, link over UART or built-in USB. |
 | Host tools | `host/`, `tools/` | `tsrun` (run an image on the PC), `tsdev` (a fake device on stdin/stdout), `tsc` (CLI compiler). |
 
 ## Quick start
@@ -84,12 +90,17 @@ npm test                                          # build host tools + all tests
 
 ## Size
 
-Measured with avr-gcc `-Os` for an ATmega328P (Arduino Uno):
+VM + runtime + serial link, `-Os`, with what it pulls from libgcc/libm:
 
-| | Flash | RAM |
+| | Cortex-M4F (e.g. GD32F303) | ATmega328P (Arduino Uno) |
 |---|---|---|
-| VM only (`tinyscan_vm.c`) | ~4.7 KB | none of its own; uses the buffers you give it |
-| VM + runtime + serial link | ~7 KB | ~0.9 KB with a 384 B program buffer, 48 variables, stack of 16 |
+| all types and math | 42 KB flash | 18.6 KB flash (no `double`) |
+| without `double` | 21.8 KB | – |
+| 32-bit ints only | 6.3 KB | 9.8 KB |
+| RAM | the buffers you give it + under 1 KB, e.g. 13 KB for 8 KB of program and 1024 variables | ~0.9 KB with a 384 B program buffer, 48 variables, stack of 16 |
+
+Leave out what you don't need with the `TS_CFG_*` build options: see
+[porting](docs/PORTING.md#build-options-and-size).
 
 A program uses 4 bytes of RAM per variable (timers use 2 slots, each
 `rise`/`fall` call uses 1) plus 4 bytes per stack level. The compiler shows
@@ -97,17 +108,19 @@ these numbers as you type. The example programs compile to 44–146 bytes.
 
 ## Design choices
 
-- **Every scan finishes.** The language has no `while`/`for`. The device's
-  verifier accepts forward jumps only, so a cycle runs at most as many
-  instructions as the program has. A runaway loop can't happen.
+- **Every scan finishes.** The language has no `while`/`for` and no
+  recursion. The device's verifier accepts forward jumps only and calls to
+  earlier functions only, and caps each scan at 1,000,000 instructions. A
+  runaway loop can't happen.
 - **Untrusted bytecode is checked before it runs**: CRC, sizes, opcodes,
   operands, variable indexes and jump targets. At run time only the stack
   depth is checked. A fault drives every output to 0/false.
 - **Same VM everywhere.** The simulator is a line-for-line port of the C VM,
-  and the test suite compares them on 300 random programs.
-- **Plain integers.** `int` is 32-bit and wraps on overflow, `x / 0` is 0.
-  There are no floats, so small chips don't need a soft-float library. Use
-  scaled integers, e.g. tenths of a degree.
+  and the test suite compares them bit for bit on 600 random programs
+  (including floats, 64-bit values, functions and `switch`).
+- **No surprises in arithmetic.** Integers wrap on overflow and `x / 0` is 0.
+  Types only mix where nothing is lost; elsewhere you write `int(x)`,
+  `float(x)` … Float to int saturates instead of being undefined.
 - **Security.** The link has no password; an optional write-protect input
   makes changes need a physical switch. See [SECURITY.md](SECURITY.md) for
   the threat model, the last review and how to harden a deployed board.
@@ -116,4 +129,4 @@ these numbers as you type. The example programs compile to 44–146 bytes.
 [user guide](docs/USER_GUIDE.md).
 
 Further reading: [language reference](docs/LANGUAGE.md) ·
-[bytecode and link protocol](docs/INTERNALS.md) · [porting to a new board](docs/PORTING.md) · [security](SECURITY.md).
+[IO map](docs/IO_MAP.md) · [bytecode and link protocol](docs/INTERNALS.md) · [porting to a new board](docs/PORTING.md) · [security](SECURITY.md).

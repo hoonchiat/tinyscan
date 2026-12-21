@@ -5,20 +5,44 @@
 | Offset | Size | Field |
 |---|---|---|
 | 0 | 2 | magic `"TS"` |
-| 2 | 1 | image version (1) |
+| 2 | 1 | image version (2) |
 | 3 | 1 | number of IO map entries *n* |
 | 4 | 2 | cycle time, ms |
 | 6 | 2 | variable slots used |
 | 8 | 2 | init section length |
 | 10 | 2 | loop section length |
-| 12 | 1 | maximum stack depth (computed by the compiler) |
-| 13 | 3 | reserved (0) |
-| 16 | 4·*n* | IO map: `kind u8` (0 DI, 1 DO, 2 AI, 3 AO), `channel u8`, `slot u16` |
-| … | | init code, then loop code |
+| 12 | 1 | maximum stack depth in cells (computed by the compiler) |
+| 13 | 1 | features the program needs: 1 int64/uint64, 2 float, 4 double, 8 math library |
+| 14 | 1 | number of functions *f* |
+| 15 | 1 | deepest call chain (0 = no calls; at most 8) |
+| 16 | 4·*n* | IO map: `kind u8` (0 DI, 1 DO, 2 AI, 3 AO, 4 PWM), `channel u8`, `slot u16` |
+| … | 2·*f* | function code lengths, u16 each |
+| … | | init code, loop code, then each function's code in order |
 | end−4 | 4 | CRC-32 (IEEE) of everything before it |
 
 The compiler puts variable initial values at the start of the init section,
-before the user's `init` block.
+before the user's `init` block. A PWM entry uses two slots: duty at `slot`,
+frequency (Hz, 0 = the port's default) at `slot + 1`.
+
+### Values
+
+Every value lives in 32-bit cells (stack) and slots (variables). `int`,
+`uint`, `bool` and `float` take one (a float as its IEEE bit pattern);
+`int64`, `uint64` and `double` take two, low word first (the high word is
+on top of the stack). NaN results are stored as one canonical pattern
+(float `7FC00000`, double `7FF80000 00000000`) so that every device and the
+simulator agree bit for bit.
+
+### Functions
+
+`CALL f` runs function *f* with its arguments on the stack; the function's
+code starts by storing them into its parameter slots, in reverse order.
+Parameters and locals are fixed slots, like globals. A function returns at
+the end of its code, leaving its result (if any) on the stack. The loader
+checks that function *f* calls only functions below *f*, so there is no
+recursion, and that the call depth fits `TS_CALL_MAX` (8). Each section
+(init, or one scan of loop) may run at most `TS_STEP_MAX` (1,000,000)
+instructions; more is a runtime fault, so a scan always ends.
 
 ## Instructions
 
@@ -46,11 +70,36 @@ Stack machine with 32-bit cells. Operands follow the opcode.
 | RISE FALL | 38 39 | u16 slot | x → edge |
 | TON TOF | 3A 3B | u16 slot (2 slots) | in pt → q |
 | BLINK | 3C | u16 slot (2 slots) | period → q |
+| PUSH64 | 0A | 8 bytes | → lo hi |
+| LOAD2 / STORE2 | 0B / 0C | u16 slot | → lo hi / lo hi → |
+| DROP | 0D | u8 n | discard n cells |
+| XBIN | 40 | u8 `type<<5 \| op` | a b → r (typed binary operation) |
+| XUN | 41 | u8 `type<<5 \| op` | a → r (typed unary operation) |
+| CVT | 42 | u8 `from<<4 \| to` | a → r (type conversion) |
+| CALL | 43 | u8 function | args → result |
+
+The plain ops (10–33) work on `int`. XBIN, XUN and CVT carry a value type:
+0 int, 1 uint, 2 int64, 3 uint64, 4 float, 5 double.
+
+- XBIN ops: 0 add, 1 sub, 2 mul, 3 div, 4 mod, 5 and, 6 or, 7 xor, 8 shl,
+  9 shr, 10 eq, 11 ne, 12 lt, 13 le, 14 gt, 15 ge (these give a one-cell
+  bool), 16 min, 17 max, 18 pow, 19 atan2. Bit ops are for integer types,
+  pow and atan2 for float types.
+- XUN ops: 0 neg, 1 abs, 2 not (integers), 3 sqrt, 4 sin, 5 cos, 6 tan,
+  7 asin, 8 acos, 9 atan, 10 exp, 11 ln, 12 log10, 13 floor, 14 ceil,
+  15 round (halves away from zero), 16 trunc (float types).
+- CVT between integer types keeps the low bits (sign- or zero-extending);
+  float to integer truncates toward zero and saturates, NaN gives 0.
+
+The loader refuses an image whose typed operations need a type or the math
+library the firmware was built without (error 13), so a program never
+reaches an operation the device can't do.
 
 Before running an image, the loader verifies: magic, version, lengths, CRC,
-slot and stack needs against the buffers it was given, the IO map against the
-board's channel counts, and that every instruction, slot index and (forward)
-jump target is valid.
+slot and stack needs against the buffers it was given, the features and call
+depth, the IO map against the board's channel counts, and that every
+instruction, slot index, type code, call target and (forward) jump target is
+valid.
 
 ## Serial link
 
@@ -61,7 +110,7 @@ other values as in `tinyscan.h`).
 
 | Cmd | Name | Request | Reply data (after status) |
 |---|---|---|---|
-| 01 | INFO | – | proto, image ver, prog_max u16, vars_max u16, stack u8, DI DO AI AO counts, state |
+| 01 | INFO | – | proto (2), image ver (2), prog_max u16, vars_max u16, stack u8, DI DO AI AO counts, state, flags, PWM count, features, call depth limit |
 | 02 | STOP | – | – |
 | 03 | RUN | – | – (restarts from init after a fault) |
 | 04 | STEP | – | – (one cycle, only while stopped) |

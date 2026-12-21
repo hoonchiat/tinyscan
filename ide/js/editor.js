@@ -1,8 +1,15 @@
 // Lightweight code editor: a <textarea> with a syntax-highlighted layer
 // behind it, a gutter with line numbers, breakpoints and diagnostics.
 // No dependencies, so the IDE works offline as plain static files.
+//
+// Undo/redo is the editor's own (Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z): the browser's
+// undo doesn't see edits made from script (auto-indent, Tab, loading a file).
+// Typing is grouped into words; every other edit is one step.
 
-import { KEYWORDS, BUILTINS } from './compiler.js';
+import { KEYWORDS, BUILTINS, TYPE_WORDS, CONSTANTS } from './compiler.js';
+
+const TYPES = new Set([...TYPE_WORDS, 'pwm', 'timer']);
+const DECLS = new Set(['input', 'output', 'var', 'const', 'program', 'cycle', 'func']);
 
 const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
@@ -10,7 +17,7 @@ const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, 
 export function highlight(text) {
   const out = [];
   let cur = '';
-  const re = /(\/\/[^\n]*)|(\/\*[\s\S]*?(?:\*\/|$))|\b(0x[0-9a-fA-F_]+|0b[01_]+|[0-9][0-9_]*)(ms|s|m|h)?\b|\b((?:DI|DO|AI|AO)[0-9]+|(?<=@\s*)[A-Za-z_][A-Za-z0-9_]*)\b|\b([a-zA-Z_][a-zA-Z0-9_]*)\b|(\n)/g;
+  const re = /(\/\/[^\n]*)|(\/\*[\s\S]*?(?:\*\/|$))|\b(0x[0-9a-fA-F_]+|0b[01_]+|[0-9][0-9_]*(?:\.[0-9][0-9_]*)?(?:[eE][+-]?[0-9]+)?)(ms|s|m|h)?\b|\b((?:DI|DO|AI|AO|PWM)[0-9]+|(?<=@\s*)[A-Za-z_][A-Za-z0-9_]*)\b|\b([a-zA-Z_][a-zA-Z0-9_]*)\b|(\n)/g;
   let last = 0;
   const emit = (cls, s) => {
     const parts = s.split('\n');
@@ -30,8 +37,9 @@ export function highlight(text) {
     else if (m[6]) {
       const w = m[6];
       if (w === 'true' || w === 'false') emit('t-num', w);
-      else if (w === 'int' || w === 'bool' || w === 'timer') emit('t-type', w);
-      else if (['input', 'output', 'var', 'const', 'program', 'cycle'].includes(w)) emit('t-decl', w);
+      else if (TYPES.has(w)) emit('t-type', w);
+      else if (DECLS.has(w)) emit('t-decl', w);
+      else if (w in CONSTANTS) emit('t-num', w);
       else if (KEYWORDS.has(w)) emit('t-kw', w);
       else if (BUILTINS[w]) emit('t-fn', w);
       else emit('t-id', w);
@@ -43,9 +51,14 @@ export function highlight(text) {
 }
 
 export class Editor {
-  constructor(root, { onChange, onToggleBreakpoint, onHover } = {}) {
+  constructor(root, { onChange, onToggleBreakpoint, onHover, onHistory } = {}) {
     this.root = root;
     this.onChange = onChange;
+    this.onHistory = onHistory;
+    this.hist = [];      // [{ v, s, e }]: text and selection after each step
+    this.histAt = -1;    // the step shown
+    this.lastKind = null;
+    this.lastTime = 0;
     this.onToggleBreakpoint = onToggleBreakpoint;
     this.onHover = onHover;
     this.diags = new Map();
@@ -56,7 +69,12 @@ export class Editor {
     this.gutter = root.querySelector('.gutter');
     this.pre = root.querySelector('pre');
     this.ta = root.querySelector('textarea');
-    this.ta.addEventListener('input', () => { this.render(); this.onChange?.(this.value); });
+    this.ta.addEventListener('input', (e) => { this.record(e.inputType, e.data); this.render(); this.onChange?.(this.value); });
+    // the browser's own undo (Edit menu, context menu): use ours instead
+    this.ta.addEventListener('beforeinput', (e) => {
+      if (e.inputType === 'historyUndo') { e.preventDefault(); this.undo(); }
+      else if (e.inputType === 'historyRedo') { e.preventDefault(); this.redo(); }
+    });
     this.ta.addEventListener('scroll', () => this.syncScroll());
     this.ta.addEventListener('keydown', (e) => this.key(e));
     this.ta.addEventListener('mousemove', (e) => this.hover(e));
@@ -68,7 +86,51 @@ export class Editor {
   }
 
   get value() { return this.ta.value; }
-  set value(v) { this.ta.value = v; this.render(); }
+  // Replacing the text (open, example, new) is one undoable step.
+  set value(v) {
+    if (v === this.ta.value && this.hist.length) return;
+    this.ta.value = v;
+    this.ta.setSelectionRange(0, 0);
+    this.record('set');
+    this.render();
+  }
+
+  // ---- undo history
+  get canUndo() { return this.histAt > 0; }
+  get canRedo() { return this.histAt < this.hist.length - 1; }
+
+  record(kind = 'edit', data = null) {
+    const now = Date.now();
+    const st = { v: this.ta.value, s: this.ta.selectionStart, e: this.ta.selectionEnd };
+    if (this.hist[this.histAt]?.v === st.v) return;
+    // typing and deleting runs are grouped: same kind, within a second, and a
+    // word at a time (a space or newline starts a new step)
+    const typing = kind === 'insertText' || kind === 'deleteContentBackward' || kind === 'deleteContentForward';
+    const merge = typing && kind === this.lastKind && now - this.lastTime < 1000 && !(data && /\s/.test(data)) && this.histAt > 0;
+    this.hist.length = this.histAt + 1; // drop the redo steps
+    if (merge) this.hist[this.histAt] = st;
+    else {
+      this.hist.push(st);
+      if (this.hist.length > 500) this.hist.shift();
+      this.histAt = this.hist.length - 1;
+    }
+    this.lastKind = typing ? kind : null;
+    this.lastTime = now;
+    this.onHistory?.();
+  }
+  restore(i) {
+    if (i < 0 || i >= this.hist.length) return;
+    this.histAt = i;
+    const st = this.hist[i];
+    this.ta.value = st.v;
+    this.ta.setSelectionRange(st.s, st.e);
+    this.lastKind = null;
+    this.render();
+    this.onChange?.(this.value);
+    this.onHistory?.();
+  }
+  undo() { this.restore(this.histAt - 1); this.ta.focus(); }
+  redo() { this.restore(this.histAt + 1); this.ta.focus(); }
 
   setDiagnostics(list) {
     this.diags = new Map();
@@ -171,7 +233,14 @@ export class Editor {
   key(e) {
     const ta = this.ta;
     const { selectionStart: s, selectionEnd: en, value: v } = ta;
-    if (e.key === 'Tab') {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+      e.preventDefault();
+      if (e.shiftKey) this.redo(); else this.undo();
+    } else if (mod && !e.altKey && (e.key === 'y' || e.key === 'Y')) {
+      e.preventDefault();
+      this.redo();
+    } else if (e.key === 'Tab') {
       e.preventDefault();
       const ls = v.lastIndexOf('\n', s - 1) + 1;
       if (s !== en || e.shiftKey) {
@@ -181,6 +250,7 @@ export class Editor {
         const nb = block.map((l) => (e.shiftKey ? l.replace(/^ {1,2}/, '') : '  ' + l)).join('\n');
         ta.setRangeText(nb, ls, le, 'select');
       } else ta.setRangeText('  ', s, en, 'end');
+      this.record(s !== en || e.shiftKey ? 'indent' : 'insertText', ' ');
       this.render();
       this.onChange?.(this.value);
     } else if (e.key === 'Enter') {
@@ -190,6 +260,7 @@ export class Editor {
       let ind = /^\s*/.exec(line)[0];
       if (/^\s*(loop|init|else)\s*(\/\/.*)?$/.test(line) || /\bthen\s*(\/\/.*)?$/.test(line)) ind += '  ';
       ta.setRangeText('\n' + ind, s, en, 'end');
+      this.record('insertText', '\n');
       this.render();
       this.onChange?.(this.value);
     }

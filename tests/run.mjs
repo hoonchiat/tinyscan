@@ -10,6 +10,7 @@ import { crc32, IO } from '../ide/js/opcodes.js';
 import { Link } from '../ide/js/protocol.js';
 import { disassemble } from '../ide/js/disasm.js';
 import { BOARDS, boardByName, matchBoard } from '../ide/js/boards.js';
+import { T, fromCells } from '../ide/js/num.js';
 
 // Example name -> board profile it is written for (from ide/examples/index.json).
 const EXAMPLE_BOARD = Object.fromEntries(JSON.parse(readFileSync(new URL('../ide/examples/index.json', import.meta.url), 'utf8'))
@@ -169,7 +170,7 @@ await t('every program in the user guide compiles cleanly', () => {
   ok(blocks.length >= 10, `only ${blocks.length} guide examples found`);
   for (const b of blocks) {
     // programs using named slots (BOOT, LED_R …) are for an ESP32 board with an RGB LED
-    const r = compile(b, /@ +(?!(?:DI|DO|AI|AO)\d)[A-Z_]/.test(b) ? boardByName('ESP32-C6 (IDF port)') : undefined);
+    const r = compile(b, /@ +(?!(?:DI|DO|AI|AO|PWM)\d)[A-Z_]/.test(b) ? boardByName('ESP32-C6 (IDF port)') : undefined);
     const name = /program (\w+)/.exec(b)?.[1];
     ok(r.ok, `${name}: ${JSON.stringify(r.errors)}`);
     const w = r.warnings.filter((x) => !/never read/.test(x.msg));
@@ -402,6 +403,151 @@ ${stmts(3, 8)}end
 `;
 }
 
+// typed random programs: every value type, functions, switch. Floats use only
+// the exactly rounded operations (+ - * / sqrt floor …), so C and JS must agree
+// bit for bit; the transcendental functions have their own test.
+function randomTypedProgram(rand) {
+  const pick = (a) => a[Math.floor(rand() * a.length)];
+  const ri = (lo, hi) => lo + Math.floor(rand() * (hi - lo + 1));
+  const VARS = { int: ['i', 'x0'], uint: ['u'], int64: ['l'], uint64: ['w'], float: ['f'], double: ['d'] };
+  const TYPES = Object.keys(VARS);
+  const INT = ['int', 'uint', 'int64', 'uint64'];
+  const lit = (t) => {
+    switch (t) {
+      case 'int': return String(ri(-100000, 100000));
+      case 'uint': return String(ri(0, 4000000000));
+      case 'int64': return String(BigInt(ri(-1e9, 1e9)) * BigInt(ri(1, 3000000)));
+      case 'uint64': return String(BigInt(ri(0, 4e9)) * BigInt(ri(1, 4e9)));
+      default: return pick(['0.0', '1.5', '-2.25', '3.0', '1e3', '-0.1', '1e-3', '7.75', '65536.0', '1e30']);
+    }
+  };
+  let fns = []; // [{name, params:[types], ret}]
+  const E = (t, d) => {
+    if (d <= 0 || rand() < 0.25) {
+      const r = rand();
+      if (r < 0.45) return pick(VARS[t]);
+      if (r < 0.8) return lit(t);
+      return `${t}(${pick(VARS[pick(TYPES)])})`; // conversion
+    }
+    const r = rand();
+    const isInt = INT.includes(t);
+    if (r < 0.45) {
+      const ops = isInt ? ['+', '-', '*', '/', '%', '&', '|', '^', '<<', '>>'] : ['+', '-', '*', '/'];
+      const op = pick(ops);
+      if (op === '<<' || op === '>>') return `(${E(t, d - 1)} ${op} ${ri(0, 70)})`;
+      return `(${E(t, d - 1)} ${op} ${E(t, d - 1)})`;
+    }
+    if (r < 0.52) return t.startsWith('u') ? `(${E(t, d - 1)} - ${E(t, d - 1)})` : `-${E(t, d - 1)}`;
+    if (r < 0.57 && isInt) return `~${E(t, d - 1)}`;
+    if (r < 0.65) return `${pick(['min', 'max'])}(${E(t, d - 1)}, ${E(t, d - 1)})`;
+    if (r < 0.7) return `clamp(${E(t, d - 1)}, ${E(t, d - 1)}, ${E(t, d - 1)})`;
+    if (r < 0.75) return `abs(${E(t, d - 1)})`;
+    if (r < 0.85 && !isInt) return `${pick(['sqrt', 'floor', 'ceil', 'round', 'trunc'])}(${E(t, d - 1)})`;
+    if (r < 0.92) { const f = fns.filter((f) => f.ret === t); if (f.length) { const g = pick(f); return `${g.name}(${g.params.map((p) => E(p, d - 1)).join(', ')})`; } }
+    return `${t}(${E(pick(TYPES), d - 1)})`;
+  };
+  const C = (d) => { const t = pick(TYPES); return `(${E(t, d)} ${pick(['<', '<=', '>', '>=', '==', '!='])} ${E(t, d)})`; };
+  const stmts = (d, n, ret) => {
+    let s = '';
+    for (let k = 0; k < n; k++) {
+      const r = rand();
+      if (d > 0 && r < 0.2) {
+        s += `if ${C(2)} then\n${stmts(d - 1, 2, ret)}`;
+        if (rand() < 0.5) s += `else\n${stmts(d - 1, 2, ret)}`;
+        s += 'end\n';
+      } else if (d > 0 && r < 0.3) {
+        const t = pick(INT);
+        // non-overlapping cases: increasing values
+        let v = ri(-5, 5), cs = '';
+        for (let c = ri(1, 4); c > 0; c--) {
+          const lo = t.startsWith('u') ? Math.abs(v) : v;
+          if (rand() < 0.4) { const hi = lo + ri(1, 1000); cs += `case ${lo} .. ${hi}:\n${stmts(d - 1, 1, ret)}`; v = hi + ri(1, 9); }
+          else { cs += `case ${lo}:\n${stmts(d - 1, 1, ret)}`; v = lo + ri(1, 9); }
+        }
+        s += `switch ${t === 'int' ? `(${E(t, 1)} % 20)` : `${t}(${E('int', 1)} % 20)`}\n${cs}${rand() < 0.5 ? `else\n${stmts(d - 1, 1, ret)}` : ''}end\n`;
+      } else if (ret && r < 0.35) {
+        s += `return ${E(ret, 2)}\n`;
+      } else {
+        const t = pick(TYPES.filter((x) => x !== 'int' || rand() < 0.5));
+        const v = pick(VARS[t].filter((n) => n !== 'x0'));
+        s += `${v} = ${E(t, 3)}\n`;
+      }
+    }
+    return s;
+  };
+  let src = `cycle 10ms
+input x0 : int @ AI0
+output o : int @ AO0
+var i = 7
+var u : uint = 3
+var l : int64 = -5
+var w : uint64 = 9
+var f : float = 0.5
+var d : double = 0.25
+`;
+  fns = [];
+  for (let k = 0; k < 3; k++) {
+    const ret = pick(TYPES), params = Array.from({ length: ri(1, 2) }, () => pick(TYPES));
+    const name = `g${k}`;
+    // parameters shadow nothing: p0, p1; use them through a local copy of the globals' names
+    const body = stmts(1, 3, ret) + `return ${E(ret, 2)}\n`;
+    const ps = params.map((p, j) => `p${j}: ${p}`).join(', ');
+    // let bodies read the parameters
+    const use = params.map((p, j) => `${VARS[p].find((n) => n !== 'x0')} = p${j}\n`).join('');
+    src += `func ${name}(${ps}): ${ret}\n${use}${body}end\n`;
+    fns.push({ name, params, ret });
+  }
+  src += `loop\n${stmts(3, 8, null)}o = int(i) + int(f)\nend\n`;
+  return src;
+}
+
+await t('functions, switch, types: compile errors', () => {
+  const P = (body, decl = '') => `cycle 10ms\nvar i = 0\nvar f = 1.5\n${decl}loop\n${body}\nend\n`;
+  const fn = (n, call) => `func ${n}(x: int): int\n  return ${call}\nend\n`;
+  ok(/recursion is not allowed \(a → b → a\)/.test(errOf(P('i = a(1)', fn('a', 'b(x)') + fn('b', 'a(x)'))).msg), 'recursion');
+  ok(/recursion is not allowed/.test(errOf(P('i = a(1)', fn('a', 'a(x - 1)'))).msg), 'self recursion');
+  // a chain of 9 calls is one more than the device allows
+  let chain = fn('f0', 'x');
+  for (let k = 1; k <= 8; k++) chain += fn(`f${k}`, `f${k - 1}(x)`);
+  ok(/too deeply \(9 levels, the device allows 8\)/.test(errOf(P('i = f8(1)', chain)).msg), 'call depth');
+  ok(build(P('i = f7(1)', chain)).stats.calls === 8, '8 levels are fine');
+  ok(/case 3 overlaps the case on line 6/.test(errOf(P('switch i\ncase 1 .. 5: i = 1\ncase 3: i = 2\nend')).msg), 'switch overlap');
+  ok(/empty range 5..1/.test(errOf(P('switch i\ncase 5 .. 1: i = 1\nend')).msg), 'empty range');
+  ok(/switch needs an integer/.test(errOf(P('switch f\ncase 1: i = 1\nend')).msg), 'switch on float');
+  ok(/needs int, got float; convert with int\(x\)/.test(errOf(P('i = f')).msg), 'no silent float -> int');
+  const nr = compile(P('i = g(1)', 'func g(x: int): int\n  if x > 0 then\n    return 1\n  end\nend\n'));
+  ok(nr.ok && nr.warnings.some((w) => /'g' can reach its end without 'return'; it then returns 0/.test(w.msg)), 'missing return: a warning, returns 0');
+  ok(/declare it as ': pwm'/.test(errOf('cycle 10ms\noutput m : int @ PWM0\nloop\nend\n').msg), 'PWM slot needs a pwm output');
+  ok(/5000000000 does not fit in int/.test(errOf(P('i = 5000000000')).msg), 'literal range');
+  // constant shifts take their width from where they are used
+  const r = build(P('big = 1 << 40\ni = 1 << 33', 'var big : int64 = 0\n'));
+  const vm = new VM(r.image, mkIO());
+  vm.reset(); vm.cycle();
+  const sym = (n) => r.symbols.find((x) => x.name === n).slot;
+  eq([vm.vars[sym('big')], vm.vars[sym('big') + 1], vm.vars[sym('i')]], [0, 256, 2], '1 << 40 as int64, 1 << 33 as int (count & 31)');
+});
+
+await t('image header: features, functions, call depth', () => {
+  const feat = (decl, body) => build(`cycle 10ms\n${decl}loop\n${body}\nend\n`).image[13];
+  eq(feat('var i = 0\n', 'i = i + 1'), 0, 'plain int program needs nothing');
+  eq(feat('var l : int64 = 0\n', 'l = l + 1'), 1, 'int64');
+  eq(feat('var f = 0.5\n', 'f = f * 2.0'), 2, 'float');
+  eq(feat('var d : double = 0.5\n', 'd = d * 2.0'), 4, 'double');
+  eq(feat('var f = 0.5\n', 'f = sin(f)'), 2 | 8, 'float + math');
+  eq(feat('var f = 0.5\n', 'f = sqrt(2.0)'), 2, 'math on constants is folded: no math library needed');
+  const r = build('cycle 10ms\nvar i = 0\nfunc a(x: int): int\n  return x + 1\nend\nfunc b(x: int): int\n  return a(x) * 2\nend\nfunc unused(x: int): int\n  return x\nend\nloop\n  i = b(i)\nend\n');
+  eq([r.image[14], r.image[15], r.functions.map((f) => f.name)], [2, 2, ['a', 'b']], 'unused functions are not linked');
+});
+
+await t('PWM output: duty and frequency reach the IO layer', () => {
+  const r = build('cycle 10ms\ninput x : int @ AI0\noutput m : pwm @ PWM1\ninit\n  pwm_freq(m, 25000)\nend\nloop\n  m = x\nend\n');
+  const writes = [];
+  const vm = new VM(r.image, { read: () => 640, write: (k, c, v, hz) => writes.push([k, c, v, hz]) }, { ch: [8, 8, 4, 4, 2] });
+  vm.reset(); vm.cycle();
+  eq(writes.filter((w) => w[0] === IO.PWM).pop(), [IO.PWM, 1, 640, 25000]);
+  ok(/PWM1 does not exist on board 'b' \(it has 1 PWM\)/.test(compile('cycle 10ms\noutput m : pwm @ PWM1\nloop\nend\n', { name: 'b', DI: 1, DO: 1, AI: 1, AO: 1, PWM: 1 }).errors[0]?.msg), 'slot count');
+});
+
 await t('named slots (BOOT, LED_R …) come from the board profile', () => {
   const c6 = boardByName('ESP32-C6 (IDF port)'), c3 = boardByName('ESP32-C3 (IDF port)');
   const src = 'program t\ncycle 10ms\ninput b : bool @ BOOT\noutput r : int @ LED_R\nloop\n  r = 0\nend\n';
@@ -411,31 +557,54 @@ await t('named slots (BOOT, LED_R …) come from the board profile', () => {
   ok(/'BOOT' is not an IO slot on board 'Generic'/.test(compile(src).errors[0].msg), 'unknown on Generic');
   ok(/AO2 is already used by 'r'/.test(compile(src.replace('loop', 'output x : int @ AO2\nloop'), c6).errors[0]?.msg), 'same pin twice');
   ok(/must use a DO slot, not BOOT \(DI4\)/.test(compile('program t\ncycle 10ms\noutput b : bool @ BOOT\nloop\nend\n', c6).errors[0]?.msg), 'wrong kind');
-  eq(matchBoard([5, 4, 4, 5], BOARDS[0]).name, 'ESP32-C6 (IDF port)', 'device counts pick the profile');
-  eq(matchBoard([9, 9, 9, 9], BOARDS[0]), null);
+  eq(matchBoard([5, 4, 4, 5, 2], BOARDS[0]).name, 'ESP32-C6 (IDF port)', 'device counts pick the profile');
+  eq(matchBoard([5, 4, 4, 5], BOARDS[0]), null, 'old firmware without PWM slots');
+  eq(matchBoard([9, 9, 9, 9, 0], BOARDS[0]), null);
 });
 
-await t('IDE board profiles match the ESP-IDF pin tables (board.h)', () => {
+await t('IDE board profiles match the ESP-IDF pin tables (board.h), pin for pin', () => {
   const h = readFileSync(join(root, 'ports/esp-idf/main/board.h'), 'utf8');
   const targets = { ESP32: 'ESP32 (IDF port)', ESP32S3: 'ESP32-S3 (IDF port)', ESP32C3: 'ESP32-C3 (IDF port)', ESP32C6: 'ESP32-C6 (IDF port)' };
   for (const [t, name] of Object.entries(targets)) {
     const part = h.split(/#(?:el)?if CONFIG_IDF_TARGET_/).find((x) => x.startsWith(t + '\n'));
     ok(part, `no ${t} section`);
-    const pins = (k) => { const m = new RegExp(`${k}_PINS\\[\\] = \\{([^}]*)\\}`).exec(part); return m ? m[1].split(',').filter((x) => x.trim()).length : 0; };
+    const list = (re) => { const m = re.exec(part); return m ? m[1].split(',').map((x) => x.trim()).filter(Boolean) : []; };
+    const pins = (k) => (k === 'PWM' ? list(/#define PWM_PIN_LIST ([\d, ]+)/) : list(new RegExp(`${k}_PINS\\[\\] = \\{([^}]*)\\}`)));
     const b = boardByName(name);
-    const rgb = pins('RGB') ? 3 : 0;
-    eq([b.DI, b.DO, b.AI, b.AO], [pins('DI'), pins('DO'), pins('AI'), pins('AO') + rgb], name);
+    const rgb = pins('RGB').length ? 3 : 0;
+    for (const k of ['DI', 'DO', 'AI', 'AO', 'PWM']) {
+      const want = pins(k).map((n) => `GPIO${n}`);
+      eq(b.pins[k].slice(0, want.length), want, `${name} ${k}`);
+      eq(b[k], want.length + (k === 'AO' ? rgb : 0), `${name} ${k} count`);
+    }
     // BOOT is the last DI; the LED is the three AO slots after the PWM ones
-    eq(b.aliases.BOOT, `DI${pins('DI') - 1}`, `${name} BOOT`);
-    if (rgb) eq([b.aliases.LED_R, b.aliases.LED_B], [`AO${pins('AO')}`, `AO${pins('AO') + 2}`], `${name} LED`);
+    eq(b.aliases.BOOT, `DI${b.DI - 1}`, `${name} BOOT`);
+    if (rgb) eq([b.aliases.LED_R, b.aliases.LED_B], [`AO${pins('AO').length}`, `AO${pins('AO').length + 2}`], `${name} LED`);
     else ok(!b.aliases.LED_R, `${name} has no RGB LED`);
   }
+});
+
+await t('IDE board profiles match the Arduino sketch, pin for pin', () => {
+  const ino = readFileSync(join(root, 'runtime/examples/tinyscan_basic/tinyscan_basic.ino'), 'utf8');
+  // the Pico tables come first (#if ARDUINO_ARCH_RP2040), the Uno ones after #else
+  const parts = ino.split('#else'), pico = parts[0].slice(parts[0].indexOf('ARDUINO_ARCH_RP2040')), uno = parts[1];
+  const list = (part, k) => /\{([^}]*)\}/.exec(part.slice(part.indexOf(`${k}_PINS`)))[1].split(',').map((x) => x.trim());
+  for (const [part, name, fmt] of [[uno, 'Arduino Uno', (p) => (p.startsWith('A') ? p : `D${p}`)], [pico, 'RP2040 Pico', (p) => `GP${p}`]]) {
+    const b = boardByName(name);
+    for (const k of ['DI', 'DO', 'AI', 'AO']) eq(b.pins[k], list(part, k).map(fmt), `${name} ${k}`);
+    eq(b.PWM, 0, `${name} has no PWM slots`);
+  }
+});
+
+await t('docs/IO_MAP.md is up to date (node tools/gen-io-doc.mjs)', async () => {
+  const { ioMapDoc } = await import('../tools/gen-io-doc.mjs');
+  eq(readFileSync(join(root, 'docs/IO_MAP.md'), 'utf8'), ioMapDoc());
 });
 
 if (haveHost) {
   await t('C VM == JS VM on the examples', () => {
     const rand = rng(42);
-    for (const f of ['blink', 'heater', 'conveyor', 'rgb']) {
+    for (const f of ['blink', 'heater', 'conveyor', 'fan', 'rgb']) {
       const r = compile(readFileSync(join(root, 'ide/examples', `${f}.tsn`), 'utf8'), EXAMPLE_BOARD[f]);
       ok(r.ok, f);
       const stim = randomStim(r, 400, rand);
@@ -464,6 +633,44 @@ end
       for (let i = 0; i < 40; i += 7) stim.push({ cyc: k * 40 + i, kind: 'DI', chan: 0, val: (i / 7) & 1 });
     });
     eq(cTrace(r, stim, 400, 'timers'), jsTrace(r, stim, 400));
+  });
+
+  await t('math library: C (libm) and JS agree within 2 ulp', () => {
+    const FN = ['sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'exp', 'ln', 'log10'];
+    let src = 'cycle 10ms\ninput x0 : int @ AI0\nvar a : double = 0.0\nvar b : float = 0.0\n';
+    for (const f of FN) src += `var ${f}_d : double = 0.0\nvar ${f}_f : float = 0.0\n`;
+    src += 'var pw_d : double = 0.0\nvar pw_f : float = 0.0\nvar at_d : double = 0.0\nvar at_f : float = 0.0\nloop\n  a = double(x0) / 1000.0\n  b = float(x0) / 1000.0\n';
+    for (const f of FN) src += `  ${f}_d = ${f}(a)\n  ${f}_f = ${f}(b)\n`;
+    src += '  pw_d = pow(abs(a), 1.7)\n  pw_f = pow(abs(b), 1.7)\n  at_d = atan2(a, 0.3)\n  at_f = atan2(b, 0.3)\nend\n';
+    const r = build(src);
+    const stim = [];
+    for (let i = 0; i <= 120; i++) stim.push({ cyc: i, kind: 'AI', chan: 0, val: Math.round(Math.sin(i * 7.3) * 4000) });
+    const rows = (txt) => txt.split('\n').map((l) => l.split(' ').slice(2).map(Number));
+    const c = rows(cTrace(r, stim, 120, 'math')), j = rows(jsTrace(r, stim, 120));
+    let worst = 0;
+    for (const s of r.symbols.filter((s) => s.kind === 'var')) {
+      const t = s.type === 'double' ? T.F64 : T.F32, eps = s.type === 'double' ? 2 ** -52 : 2 ** -23;
+      for (let i = 0; i < c.length; i++) {
+        const cv = fromCells(t, c[i][s.slot], c[i][s.slot + 1]), jv = fromCells(t, j[i][s.slot], j[i][s.slot + 1]);
+        if (Object.is(cv, jv) || (Number.isNaN(cv) && Number.isNaN(jv))) continue;
+        const ulps = Math.abs(cv - jv) / (eps * Math.max(Math.abs(jv), 2 ** -1000));
+        worst = Math.max(worst, ulps);
+        ok(ulps <= 2, `${s.name} cycle ${i}: C ${cv}, JS ${jv} (${ulps.toFixed(1)} ulp)`);
+      }
+    }
+  });
+
+  await t('C VM == JS VM on 300 random typed programs (int64, uint, float, double, func, switch)', () => {
+    const rand = rng(777);
+    for (let k = 0; k < 300; k++) {
+      const src = randomTypedProgram(rand);
+      const r = compile(src);
+      if (!r.ok) throw new Error(`generator made a bad program: ${r.errors[0].msg} (line ${r.errors[0].line})\n${src}`);
+      const stim = randomStim(r, 40, rand);
+      const c = cTrace(r, stim, 40, 'trand');
+      const j = jsTrace(r, stim, 40);
+      if (c !== j) { writeFileSync(join(tmp, 'tfail.tsn'), src); throw new Error(`mismatch on program ${k} (saved ${join(tmp, 'tfail.tsn')})`); }
+    }
   });
 
   await t('C VM == JS VM on 300 random programs', () => {
@@ -505,7 +712,7 @@ end
     dev.stdout.on('data', (d) => link.receive(d));
     try {
       const info = await link.info();
-      eq([info.proto, info.progMax, info.varsMax, info.stackMax, info.ch, info.state], [1, 4096, 256, 32, [8, 8, 4, 4], 0]);
+      eq([info.proto, info.progMax, info.varsMax, info.stackMax, info.ch, info.state, info.features, info.callMax], [2, 4096, 256, 32, [8, 8, 4, 4, 2], 0, 15, 8]);
       const r = build(readFileSync(join(root, 'ide/examples/conveyor.tsn'), 'utf8'));
       await link.upload(r.image, { run: false });
       eq((await link.status()).state, 1, 'stopped after upload');

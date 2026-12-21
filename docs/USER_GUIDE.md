@@ -16,11 +16,15 @@ Contents
 7. [Buttons and edges: rise and fall](#7-buttons-and-edges-rise-and-fall)
 8. [Timers](#8-timers)
 9. [The init block](#9-the-init-block)
-10. [Common patterns](#10-common-patterns)
-11. [Using the IDE](#11-using-the-ide)
-12. [Running on a board](#12-running-on-a-board)
-13. [Common mistakes and error messages](#13-common-mistakes-and-error-messages)
-14. [Limits and sizes](#14-limits-and-sizes)
+10. [Fractions and big numbers: float, double, int64](#10-fractions-and-big-numbers-float-double-int64)
+11. [Choosing by value: switch](#11-choosing-by-value-switch)
+12. [Functions](#12-functions)
+13. [PWM outputs](#13-pwm-outputs)
+14. [Common patterns](#14-common-patterns)
+15. [Using the IDE](#15-using-the-ide)
+16. [Running on a board](#16-running-on-a-board)
+17. [Common mistakes and error messages](#17-common-mistakes-and-error-messages)
+18. [Limits and sizes](#18-limits-and-sizes)
 
 ---
 
@@ -51,7 +55,7 @@ Three things follow from this:
 There are no `while` or `for` loops. Every cycle always finishes, so a
 program can't hang the controller. To do something over time, spread it
 across cycles: count, use timers, or keep a state variable (see
-[section 10](#10-common-patterns)).
+[section 14](#14-common-patterns)).
 
 ## 2. Your first program
 
@@ -92,12 +96,16 @@ Each IO variable is mapped to a **slot**. A slot has a kind and a number:
 |---|---|---|---|
 | `DI0`, `DI1`, … | digital input | `bool` | `true` / `false` |
 | `DO0`, `DO1`, … | digital output | `bool` | `true` / `false` |
-| `AI0`, `AI1`, … | analog input | `int` | raw ADC reading, e.g. 0..1023 (Uno) or 0..4095 (ESP32) |
-| `AO0`, `AO1`, … | analog/PWM output | `int` | 0..1000 = 0..100 % duty on the supplied ports |
+| `AI0`, `AI1`, … | analog input | `int` | 0..1000 = 0 V .. the ADC's full scale, on every board |
+| `AO0`, `AO1`, … | analog output | `int` | 0..1000 = 0..100 % (PWM at a fixed frequency) |
+| `PWM0`, `PWM1`, … | PWM output | `pwm` | duty 0..1000, with a frequency you set ([chapter 13](#13-pwm-outputs)) |
 
-The firmware on the board maps slots to pins. For example, the Arduino sketch
-maps `DI0` to pin 2 by default. Your program only names slots, so it runs
-unchanged on any board that has those slots.
+These slot names are a standard: every board's firmware maps them to its own
+pins, and scales values the same way (an analog input is 0..1000 whether the
+board's ADC has 10 or 12 bits). For example, the Arduino sketch maps `DI0` to
+pin 2 and an ESP32-S3 maps it to GPIO4. Your program only names slots, so it
+runs unchanged on any board that has those slots. The [IO map](IO_MAP.md)
+lists the pin behind every slot on every supported board.
 
 Rules:
 
@@ -151,20 +159,22 @@ output dimmer : int  @ AO0     // LED brightness
 output bright : bool @ DO0     // on when more than half way
 
 loop
-  dimmer = pot * 1000 / 4095    // scale 0..4095 to 0..1000
-  bright = pot > 2047
+  dimmer = pot                  // both are 0..1000
+  bright = pot > 500
 end
 ```
 
 ## 4. Variables, constants and types
 
-TinyScan has two types:
+The two everyday types are:
 
 - `int`: whole numbers, 32-bit signed (−2 147 483 648 … 2 147 483 647).
 - `bool`: `true` or `false`.
 
-There are no floating-point numbers. To work with fractions, use **scaled
-integers**: store 21.5 °C as `215` (tenths of a degree) or 3.25 V as `3250`
+For fractions and very large numbers there are also `float`, `double`,
+`uint`, `int64` and `uint64`: see [chapter 10](#10-fractions-and-big-numbers-float-double-int64).
+On the smallest chips, **scaled integers** are often still the better
+choice: store 21.5 °C as `215` (tenths of a degree) or 3.25 V as `3250`
 (millivolts).
 
 ```tinyscan
@@ -206,13 +216,13 @@ end
 **Time literals** are ints in milliseconds: `250ms`, `2s` (= 2000), `5m`
 (= 300000), `1h` (= 3600000). Use them anywhere an int is allowed.
 
-**No automatic conversion.** `int` and `bool` never mix silently:
+**No silent conversion.** `int` and `bool` never mix by themselves:
 
 ```
 var n = 5
 var on = false
-on = n != 0          // int -> bool: compare it
-if on then n = 1 else n = 0 end   // bool -> int: choose a value
+on = n != 0          // int -> bool: compare it (or bool(n))
+n = int(on)          // bool -> int: 1 or 0
 ```
 
 ## 5. Expressions
@@ -240,7 +250,8 @@ Things to know:
   Dividing by zero gives `0` and doesn't stop the program.
 - **Overflow wraps around** like C: `2147483647 + 1` is `-2147483648`.
   Multiply before dividing for precision, but watch for overflow:
-  `pot * 1000 / 4095` is fine; `pot * 1000000` could overflow.
+  `pot * 1000 / 1023` is fine; `pot * 10000000` overflows (use `int64` or
+  `float` for big intermediate values).
 - **No chained comparisons**: write `(a < x) and (x < b)`, not `a < x < b`.
 - **Both sides of `and` / `or` are always evaluated.** This matters for
   `rise`, `fall` and the timers: they update their memory every cycle, even
@@ -445,7 +456,195 @@ end
 The inputs are read before `init` runs, so `init` can look at them. Initial
 values from `var x = ...` are set before `init` runs.
 
-## 10. Common patterns
+## 10. Fractions and big numbers: float, double, int64
+
+| Type | Holds | Use it for |
+|---|---|---|
+| `int` | whole numbers, ±2.1 billion | most things |
+| `uint` | whole numbers, 0 … 4.29 billion | counters that must not go negative, bit patterns |
+| `int64`, `uint64` | whole numbers up to ±9.2·10¹⁸ / 1.8·10¹⁹ | totals that outgrow `int`, e.g. energy in mWh, milliseconds over weeks |
+| `float` | fractions, about 7 digits | measurements, filters, physics |
+| `double` | fractions, about 16 digits | long sums, high precision (not on Arduino Uno) |
+
+```tinyscan
+program filter
+cycle 100ms
+
+input  raw    : int @ AI0
+output level  : int @ AO0
+
+const  K = 0.1                  // a decimal number: float
+var    smooth : float           // starts at 0.0
+var    total  : int64           // 64-bit: won't overflow for years
+var    volts  : double
+
+loop
+  smooth = smooth + (float(raw) - smooth) * K   // low-pass filter
+  total = total + raw                            // int -> int64: automatic
+  volts = double(smooth) * 3.3 / 1000.0
+  level = int(round(smooth))                     // float -> int: say how
+end
+```
+
+Types mix only where nothing can be lost: an `int` becomes an `int64` or a
+`double` by itself, a `float` becomes a `double`. The other way, you convert
+with a function named after the type: `int(x)`, `uint(x)`, `int64(x)`,
+`float(x)`, `double(x)`. `int(x)` of a float drops the fraction and stops at
+the int limits (it never wraps); use `round(x)` first to round to the
+nearest.
+
+The math library works on `float` and `double`: `sqrt`, `pow`, `exp`, `ln`,
+`log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `floor`,
+`ceil`, `round`, `trunc`, plus `min`, `max`, `abs`, `clamp` and the constants
+`PI` and `E`. Angles are in radians.
+
+```tinyscan
+program pendulum
+cycle 20ms
+
+output x : int @ AO0
+output y : int @ AO1
+var    t     : float
+const  SWING = 0.5              // radians
+
+loop
+  t = t + 0.02
+  // a point swinging on a circle: 0..1000 on both outputs
+  x = int(500.0 + 450.0 * sin(SWING * sin(2.0 * PI * t)))
+  y = int(500.0 + 450.0 * cos(SWING * sin(2.0 * PI * t)))
+end
+```
+
+`map(x, in_lo, in_hi, out_lo, out_hi)` rescales an `int` and `mapf(…)` a
+`float`: `map(pot, 0, 1000, 0, 255)`.
+
+On small chips each type costs flash: a firmware can be built without
+`double`, 64-bit integers or the math library (see
+[PORTING.md](PORTING.md#build-options-and-size)). The IDE shows what a
+program uses in the status bar, and refuses to upload a program the
+connected board can't run.
+
+## 11. Choosing by value: switch
+
+When one value picks between several actions, `switch` is clearer than a
+chain of `elsif`s:
+
+```tinyscan
+program modes
+cycle 100ms
+
+input  sel   : int  @ AI0       // a selector knob, 0..1000
+output heat  : bool @ DO0
+output fan   : bool @ DO1
+var    mode = 0
+
+loop
+  mode = sel / 250              // 0, 1, 2, 3 (4 at the very end)
+  switch mode
+  case 0:                       // off
+    heat = false
+    fan = false
+  case 1, 2:                    // two values
+    heat = true
+    fan = mode == 2
+  case 3 .. 4:                  // a range, both ends included
+    heat = false
+    fan = true
+  else                          // anything else
+    heat = false
+    fan = false
+  end
+end
+```
+
+Only the first matching case runs; there is no fall-through and no `break`.
+Case values are constants, and two cases may not cover the same value (the
+compiler says which ones overlap). `switch` works on any integer type.
+
+## 12. Functions
+
+A function gives a name to a calculation you use more than once:
+
+```tinyscan
+program thermo
+cycle 500ms
+
+input  ntc1 : int  @ AI0
+input  ntc2 : int  @ AI1
+output hot  : bool @ DO0
+
+// reading of a 10k NTC on a 10k divider -> degrees C
+func celsius(raw: int): float
+  var r = float(clamp(raw, 1, 999))
+  var ohms = 10000.0 * r / (1000.0 - r)
+  return 1.0 / (ln(ohms / 10000.0) / 3950.0 + 1.0 / 298.15) - 273.15
+end
+
+func too_hot(t: float): bool
+  return t > 60.0
+end
+
+loop
+  hot = too_hot(celsius(ntc1)) or too_hot(celsius(ntc2))
+end
+```
+
+- Functions come after the declarations, before `init` and `loop`.
+- Every parameter has a type, and so does the result (`: float`). A
+  function without a result leaves out `: type` and is called as a
+  statement: `log_alarm(3)`.
+- `var` inside a function is local, and starts afresh at every call. To keep
+  something between calls, use a global variable. A `timer` inside a function
+  keeps running between calls.
+- A function can read and write global variables and outputs.
+- A function can call other functions, but not itself, directly or through
+  another one. Every scan must finish, so the compiler refuses recursion.
+  Calls can nest 8 deep.
+- In the simulator you can set breakpoints inside functions; the status bar
+  shows *paused in celsius()*. The watch list shows parameters and locals as
+  `celsius.raw`, `celsius.r` …
+
+## 13. PWM outputs
+
+An `AO` output is enough to dim an LED or set a motor's speed: the board
+makes PWM at a fixed frequency. When the frequency matters (a 4-pin PC fan
+wants 25 kHz, a buzzer a tone, a servo 50 Hz), use a `pwm` output on a
+`PWM` slot:
+
+```tinyscan
+program buzzer
+cycle 50ms
+
+input  button : bool @ DI0
+output beep   : pwm  @ PWM0
+var    tone = 440
+
+loop
+  if rise(button) then
+    tone = tone * 2             // an octave up per press
+    if tone > 3520 then
+      tone = 440
+    end
+  end
+  pwm_freq(beep, tone)          // frequency in Hz
+  if button then
+    beep = 500                  // 50 % duty while pressed
+  else
+    beep = 0
+  end
+end
+```
+
+The output's value is the duty, 0..1000 = 0..100 %. `pwm_freq(out, hz)` sets
+the frequency; it stays until you change it, so set it once in `init` if it
+never changes. 0 means the board's default (1 kHz). The IO panel shows the
+duty and the frequency.
+
+Which boards have `PWM` slots, and on which pins, is in the
+[IO map](IO_MAP.md). On the Arduino sketch there are none, because Arduino
+cores have no portable way to set one pin's frequency; use `AO` there.
+
+## 14. Common patterns
 
 ### Start/stop latch (motor control)
 
@@ -576,14 +775,14 @@ end
 program scaling
 cycle 100ms
 
-input  raw  : int @ AI0        // 0..4095 from a 0..3.3 V sensor
+input  raw  : int @ AI0        // 0..1000 from a 0..3.3 V sensor
 output temp : int @ AO0        // here just shown on an output for the demo
-const  RAW_LO = 410            // raw value at 0.0 C
-const  RAW_HI = 3686           // raw value at 100.0 C
+const  RAW_LO = 100            // reading at 0.0 C
+const  RAW_HI = 900            // reading at 100.0 C
 
 loop
   // linear map to tenths of a degree: 0..1000
-  temp = clamp((raw - RAW_LO) * 1000 / (RAW_HI - RAW_LO), 0, 1000)
+  temp = clamp(map(raw, RAW_LO, RAW_HI, 0, 1000), 0, 1000)
 end
 ```
 
@@ -606,7 +805,7 @@ loop
 end
 ```
 
-## 11. Using the IDE
+## 15. Using the IDE
 
 Start the IDE as described in the [installation guide](INSTALL.md#2-start-the-ide).
 
@@ -631,6 +830,10 @@ The screen has five areas:
   small boards.
 - **Tab** indents, **Shift+Tab** outdents. **Enter** keeps the indentation
   and indents after `then`, `loop`, `init` and `else`.
+- **Undo** (Ctrl+Z or ↶) and **Redo** (Ctrl+Y, Ctrl+Shift+Z or ↷) step back
+  and forward through your edits, a word at a time while typing. Opening a
+  file, an example or **New** is one step too, so Undo brings back what you
+  had before.
 - Your work is saved in the browser automatically. **Save** (Ctrl+S)
   downloads a `.tsn` file; **Open** loads one.
 - The **Language** tab has a quick reference.
@@ -642,7 +845,7 @@ With **Simulator** selected:
 1. Set inputs in the **IO** panel:
    - digital inputs have a switch (click to toggle) and a **push** button that
      is on only while you hold it;
-   - analog inputs have a slider and a number box.
+   - analog inputs have a slider and a number box (0..1000).
 2. Press **▶ Run** (F5). Outputs light up in the IO panel, and the
    **Watch** list shows every variable.
 3. Change the speed with **×0.1 … ×100** to test long timers quickly.
@@ -656,11 +859,11 @@ to reload*. Press Reset to load the new version.
 
 | Tool | How |
 |---|---|
-| Breakpoint | Click a line number (a red dot appears). The simulator stops *before* that line runs. Click again to remove it. |
+| Breakpoint | Click a line number (a red dot appears). The simulator stops *before* that line runs, also inside functions. Click again to remove it. |
 | Step line (F11) | Run to the next statement. The current line is highlighted. |
 | Step cycle (F10) | Run exactly one scan cycle. |
 | See a value | Hover over a variable name in the editor, or look at the Watch list. Values that changed in the last update are shown in yellow. |
-| Change a value | Click a value in the Watch list and type a new one (for example a setpoint). It's written once; the program can change it again. |
+| Change a value | Click a value in the Watch list and type a new one (for example a setpoint, or `21.5` for a float). It's written once; the program can change it again. |
 | Force a value | Tick **Force** and enter a value. The variable is held at that value every cycle, even if it's an input or the program writes it. Untick to release it. |
 | Plot | Tick 📈 next to variables and open the **Trace** tab to see them over time. |
 | Bytecode | The **Bytecode** tab shows the compiled instructions, with source line numbers. |
@@ -675,7 +878,7 @@ can pause, step cycles, watch, write and force values.
 number, for building a fixed program into your own firmware (see
 [PORTING.md](PORTING.md)).
 
-## 12. Running on a board
+## 16. Running on a board
 
 A board needs the TinyScan firmware once. For an **ESP32-S3** or
 **ESP32-C6**, click **Flash…** in the toolbar, then **Flash**, and pick the
@@ -701,7 +904,7 @@ the board switches every output to off / 0. Forced values are cleared when
 you upload. Still, be careful about uploading to a board connected to
 machinery that is running.
 
-## 13. Common mistakes and error messages
+## 17. Common mistakes and error messages
 
 | Message | Cause and fix |
 |---|---|
@@ -731,15 +934,17 @@ Problems that don't produce an error:
 - **A value jumps to a huge negative number.** That's integer overflow:
   divide earlier, or use smaller units.
 
-## 14. Limits and sizes
+## 18. Limits and sizes
 
 | Item | Limit |
 |---|---|
 | Cycle time | 1 ms – 65 535 ms |
-| Integer range | −2 147 483 648 … 2 147 483 647 |
+| Integer range | `int` −2 147 483 648 … 2 147 483 647; `int64` ±9.2·10¹⁸ |
+| Function calls | 8 deep; no recursion |
+| Instructions per scan | 1 000 000 (the compiler checks the worst case) |
 | IO variables | 255 per program; slot numbers depend on the board |
 | Program size | set by the firmware: 384 bytes on an Arduino Uno, 4 KB on other Arduino boards, 8 KB with the ESP32 IDF port (all configurable) |
-| Variable slots | 48 on Uno, 512 on other Arduino boards, 1024 on ESP32 (configurable). Each `var`/IO uses 1 slot, each `timer` 2, each `rise`/`fall` call 1. |
+| Variable slots | 48 on Uno, 512 on other Arduino boards, 1024 on ESP32 (configurable). Each `var`/IO uses 1 slot (`int64`, `uint64`, `double` and `pwm` outputs 2), each `timer` 2, each `rise`/`fall` call 1. Function parameters and locals use slots too. |
 | Expression depth | set by the firmware's stack: 16 (Arduino) or 32 (ESP32) |
 | Forced variables | 8 at a time |
 

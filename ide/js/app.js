@@ -3,7 +3,8 @@
 import { compile, BUILTINS } from './compiler.js';
 import { BOARDS, ALIAS_LABELS, boardByName, matchBoard } from './boards.js';
 import { VM } from './vm.js';
-import { IO, IO_NAMES, ERR, STATE_NAMES } from './opcodes.js';
+import { IO, IO_NAMES, ERR, STATE_NAMES, IMAGE_VERSION } from './opcodes.js';
+import { T, F, fromCells, toCells, formatValue } from './num.js';
 import { Editor } from './editor.js';
 import { disassemble } from './disasm.js';
 import { SerialDevice, serialSupported, findPort } from './serial.js';
@@ -36,7 +37,7 @@ const S = {
   speed: 1,
   breakpoints: loadBreakpoints(),
   inputs: { di: new Int32Array(256), ai: new Int32Array(256) },
-  outputs: { do: new Int32Array(256), ao: new Int32Array(256) },
+  outputs: { do: new Int32Array(256), ao: new Int32Array(256), pwm: new Int32Array(256), pwmHz: new Int32Array(256) },
   plot: new Set(),
   history: [],            // [{t, vals: Int32Array}]
   prevVals: null,
@@ -52,6 +53,7 @@ const editor = new Editor($('#editor'), {
     editor.setBreakpoints(S.breakpoints);
   },
   onHover: (h) => showHover(h),
+  onHistory: () => { $('#btnUndo').disabled = !editor.canUndo; $('#btnRedo').disabled = !editor.canRedo; },
 });
 editor.setBreakpoints(S.breakpoints);
 
@@ -70,9 +72,10 @@ function doCompile() {
     const changed = !S.build || !sameBytes(S.build.image, r.image) || symbolsKey(S.build) !== symbolsKey(r);
     S.build = r;
     S.bpPcs = null;
-    $('#bytecode').textContent = disassemble(r.image, r.symbols, r.lineMap);
+    $('#bytecode').textContent = disassemble(r.image, r.symbols, r.lineMap, r.functions);
     const st = r.stats;
-    $('#stBuild').textContent = `${st.imageBytes} B image · ${st.ramBytes} B RAM · ${st.vars} slots · cycle ${r.cycleMs} ms`;
+    const feat = featureNames(r.features);
+    $('#stBuild').textContent = `${st.imageBytes} B image · ${st.ramBytes} B RAM · ${st.vars} slots · cycle ${r.cycleMs} ms${feat.length ? ' · uses ' + feat.join(', ') : ''}`;
     if (changed) {
       if (S.target === 'sim') {
         if (S.running || S.paused) S.pending = true;
@@ -86,6 +89,9 @@ function doCompile() {
   updateButtons();
   renderAll();
 }
+
+// value types and math a program needs from the firmware (image header byte 13)
+const featureNames = (f) => [[F.INT64, '64-bit ints'], [F.FLOAT, 'float'], [F.DOUBLE, 'double'], [F.MATH, 'math']].filter(([b]) => f & b).map(([, n]) => n);
 
 const sameBytes = (a, b) => a && b && a.length === b.length && a.every((x, i) => x === b[i]);
 const symbolsKey = (r) => r.symbols.map((s) => `${s.name}:${s.slot}`).join(',');
@@ -113,7 +119,11 @@ function renderProblems(r) {
 // ------------------------------------------------------------------ simulator
 const simIO = {
   read: (k, c) => (k === IO.DI ? S.inputs.di[c] : S.inputs.ai[c]),
-  write: (k, c, v) => { if (k === IO.DO) S.outputs.do[c] = v; else S.outputs.ao[c] = v; },
+  write: (k, c, v, hz) => {
+    if (k === IO.DO) S.outputs.do[c] = v;
+    else if (k === IO.PWM) { S.outputs.pwm[c] = v; S.outputs.pwmHz[c] = hz; }
+    else S.outputs.ao[c] = v;
+  },
 };
 
 function loadSim() {
@@ -129,18 +139,25 @@ function loadSim() {
   S.history = [];
   S.outputs.do.fill(0);
   S.outputs.ao.fill(0);
+  S.outputs.pwm.fill(0);
+  S.outputs.pwmHz.fill(0);
   S.vm.reset();
   if (S.vm.fault) log(`simulator fault in init: ${ERR[S.vm.fault]}`);
   S.prevVals = Int32Array.from(S.vm.vars);
 }
 
-// pc -> line for the loop section (statement starts)
+// 'section:pc' -> line for statement starts in the loop and in functions
 function stmtPcs() {
   if (!S.bpPcs) {
     S.bpPcs = new Map();
-    for (const m of S.build.lineMap) if (m.sec === 'loop') S.bpPcs.set(m.pc, m.line);
+    for (const m of S.build.lineMap) if (m.sec !== 'init') S.bpPcs.set(`${m.sec}:${m.pc}`, m.line);
   }
   return S.bpPcs;
+}
+// the function the paused VM is in, or null
+function pausedIn() {
+  const sec = S.paused ? S.vm?.active?.sec : null;
+  return sec?.startsWith('f') ? S.build.functions[Number(sec.slice(1))]?.name ?? null : null;
 }
 
 // Run the VM until the end of the cycle, a breakpoint (mode 'bp') or the next statement (mode 'line').
@@ -154,8 +171,7 @@ function advance(mode) {
     S.simMs += vm.cycleMs;
   }
   for (;;) {
-    const pc = vm.active.pc;
-    const line = pcs.get(pc);
+    const line = pcs.get(`${vm.active.sec}:${vm.active.pc}`);
     if (line !== undefined && !(first && S.paused)) {
       if (mode === 'line' || (mode === 'bp' && S.breakpoints.has(line))) {
         S.paused = true;
@@ -205,7 +221,7 @@ function simFrame(now) {
     simAcc -= cyc;
     n++;
     const r = advance('bp');
-    if (r === 'break') { log(`breakpoint at line ${editor.execLine} (cycle ${S.vm.cycles + 1})`); simStop(); return; }
+    if (r === 'break') { const fn = pausedIn(); log(`breakpoint at line ${editor.execLine}${fn ? ` in ${fn}()` : ''} (cycle ${S.vm.cycles + 1})`); simStop(); return; }
     if (r === 'fault') { log(`runtime fault at pc ${S.vm.faultPc}: ${ERR[S.vm.fault]}`); simStop(); return; }
   }
   renderAll();
@@ -228,12 +244,14 @@ async function devConnect(port = null) {
       }
     }
     const i = S.devInfo;
-    log(`connected: protocol ${i.proto}, max program ${i.progMax} B, ${i.varsMax} vars, stack ${i.stackMax}, IO DI${i.ch[0]} DO${i.ch[1]} AI${i.ch[2]} AO${i.ch[3]}, state ${STATE_NAMES[i.state]}${i.protected ? `, write-protected (${i.locked ? 'locked: changes refused' : 'unlocked now'})` : ''}`);
+    log(`connected: protocol ${i.proto}, max program ${i.progMax} B, ${i.varsMax} vars, stack ${i.stackMax}, IO DI${i.ch[0]} DO${i.ch[1]} AI${i.ch[2]} AO${i.ch[3]} PWM${i.ch[4]}, state ${STATE_NAMES[i.state]}${i.protected ? `, write-protected (${i.locked ? 'locked: changes refused' : 'unlocked now'})` : ''}`);
+    if (i.imageVersion !== IMAGE_VERSION) log(`this firmware runs programs of version ${i.imageVersion}; this IDE makes version ${IMAGE_VERSION}. Install the new firmware (Flash…) to upload.`);
+    else log(`firmware supports: ${['32-bit ints', ...featureNames(i.features)].join(', ')}; calls ${i.callMax} deep`);
     // A known board with the same slot counts keeps its named slots (BOOT, LED_R …).
     let devBoard = matchBoard(i.ch, S.board);
     if (devBoard) log(`board profile: ${devBoard.name}`);
     else {
-      devBoard = { name: 'Connected device', DI: i.ch[0], DO: i.ch[1], AI: i.ch[2], AO: i.ch[3] };
+      devBoard = { name: 'Connected device', DI: i.ch[0], DO: i.ch[1], AI: i.ch[2], AO: i.ch[3], PWM: i.ch[4] };
       const k = BOARDS.findIndex((b) => b.name === devBoard.name);
       if (k >= 0) BOARDS[k] = devBoard; else BOARDS.push(devBoard);
     }
@@ -335,6 +353,10 @@ async function devUpload() {
   if (st.imageBytes > i.progMax) return log(`program is ${st.imageBytes} B, device accepts ${i.progMax} B`);
   if (st.vars > i.varsMax) return log(`program needs ${st.vars} variable slots, device has ${i.varsMax}`);
   if (st.stack > i.stackMax) return log(`program needs stack ${st.stack}, device has ${i.stackMax}`);
+  if (i.imageVersion !== IMAGE_VERSION) return log(`the device's firmware is too old for this IDE (program version ${i.imageVersion}, not ${IMAGE_VERSION}): install the new firmware with Flash…`);
+  const missing = featureNames(S.build.features & ~i.features);
+  if (missing.length) return log(`the program uses ${missing.join(', ')}, which this firmware was built without (TS_CFG_* options)`);
+  if (st.calls > i.callMax) return log(`program calls functions ${st.calls} deep, device allows ${i.callMax}`);
   try {
     log(`uploading ${st.imageBytes} bytes…`);
     await S.link.upload(S.build.image, { run: true });
@@ -438,35 +460,62 @@ function currentVals() {
 function isForced(slot) {
   return S.target === 'dev' ? S.devForces.has(slot) : !!S.vm?.forces.has(slot);
 }
+// Values live in 32-bit slots: int64, uint64 and double take two (low word
+// first), float is its bit pattern. These convert between slots and values.
+const TCODE = { int: T.I32, uint: T.U32, int64: T.I64, uint64: T.U64, float: T.F32, double: T.F64 };
+const nCells = (sym) => (sym.type in TCODE ? (sym.type === 'int64' || sym.type === 'uint64' || sym.type === 'double' ? 2 : 1) : 1);
+function symVal(sym, vals) {
+  if (!vals) return undefined;
+  const t = TCODE[sym.type];
+  return t === undefined ? vals[sym.slot] : fromCells(t, vals[sym.slot], vals[sym.slot + 1] ?? 0);
+}
 function fmt(sym, v) {
   if (v === undefined || v === null) return '–';
-  return sym.type === 'bool' ? (v ? 'true' : 'false') : String(v);
+  if (sym.type === 'bool') return v ? 'true' : 'false';
+  return sym.type in TCODE ? formatValue(TCODE[sym.type], v) : String(v);
 }
+const constVal = (s) => (typeof s.value === 'string' ? BigInt(s.value) : s.value);
+const cellsOf = (sym, v) => (sym.type === 'bool' ? [v ? 1 : 0] : sym.type in TCODE ? toCells(TCODE[sym.type], v) : [v | 0]);
 
 async function setForce(sym, on, value) {
-  const v = sym.type === 'bool' ? (value ? 1 : 0) : value | 0;
-  if (S.target === 'dev') {
-    if (on) { await devCmd(() => S.link.force(sym.slot, v), 'force'); S.devForces.set(sym.slot, v); }
-    else { await devCmd(() => S.link.unforce(sym.slot), 'unforce'); S.devForces.delete(sym.slot); }
-  } else if (S.vm) {
-    if (on) S.vm.force(sym.slot, v); else S.vm.unforce(sym.slot);
-    if (on) S.vm.vars[sym.slot] = v;
+  const cells = cellsOf(sym, value);
+  for (let k = 0; k < cells.length; k++) {
+    const slot = sym.slot + k, v = cells[k];
+    if (S.target === 'dev') {
+      if (on) { await devCmd(() => S.link.force(slot, v), 'force'); S.devForces.set(slot, v); }
+      else { await devCmd(() => S.link.unforce(slot), 'unforce'); S.devForces.delete(slot); }
+    } else if (S.vm) {
+      if (on) { S.vm.force(slot, v); S.vm.vars[slot] = v; } else S.vm.unforce(slot);
+    }
   }
   renderAll();
 }
 
-async function writeVar(sym, v) {
-  v = sym.type === 'bool' ? (v ? 1 : 0) : v | 0;
-  if (S.target === 'dev') await devCmd(() => S.link.setVar(sym.slot, v), 'write');
-  else if (S.vm) S.vm.vars[sym.slot] = v;
+async function writeVar(sym, value) {
+  const cells = cellsOf(sym, value);
+  for (let k = 0; k < cells.length; k++) {
+    if (S.target === 'dev') await devCmd(() => S.link.setVar(sym.slot + k, cells[k]), 'write');
+    else if (S.vm) S.vm.vars[sym.slot + k] = cells[k];
+  }
   renderAll();
 }
 
+// text -> value of the symbol's type, or null; ints wrap like the device's
 function parseVal(sym, text) {
-  const t = text.trim().toLowerCase();
+  const t = text.trim().toLowerCase().replace(/_/g, '');
   if (sym.type === 'bool') return t === 'true' || t === '1' || t === 'on' ? 1 : 0;
-  const n = Number(t);
-  return Number.isFinite(n) ? n | 0 : null;
+  if (sym.type === 'float' || sym.type === 'double') {
+    if (t === 'nan') return NaN;
+    if (t === 'inf' || t === '-inf') return t[0] === '-' ? -Infinity : Infinity;
+    const n = Number(t);
+    return t && Number.isFinite(n) ? (sym.type === 'float' ? Math.fround(n) : n) : null;
+  }
+  const m = /^(-?)(0x[0-9a-f]+|0b[01]+|\d+)$/.exec(t);
+  if (!m) return null;
+  const b = m[1] ? -BigInt(m[2]) : BigInt(m[2]);
+  if (sym.type === 'int64') return BigInt.asIntN(64, b);
+  if (sym.type === 'uint64') return BigInt.asUintN(64, b);
+  return sym.type === 'uint' ? Number(BigInt.asUintN(32, b)) : Number(BigInt.asIntN(32, b));
 }
 
 function buildPanels() {
@@ -503,7 +552,7 @@ function buildIO() {
       row.append(sw, push);
     } else if (s.io === IO.AI) {
       const r = document.createElement('input');
-      r.type = 'range'; r.min = 0; r.max = 4095; r.disabled = !sim;
+      r.type = 'range'; r.min = 0; r.max = 1000; r.disabled = !sim; // standard range: 0..1000 = full scale
       const n = document.createElement('input');
       n.type = 'number'; n.disabled = !sim;
       r.oninput = () => { S.inputs.ai[s.chan] = Number(r.value); renderAll(); };
@@ -511,6 +560,8 @@ function buildIO() {
       row.append(r, n);
     } else if (s.io === IO.DO) {
       row.innerHTML = '<div class="led"></div><span class="val"></span>';
+    } else if (s.io === IO.PWM) {
+      row.innerHTML = '<div class="barv"><div></div></div><span class="val"></span><span class="hz"></span>';
     } else {
       row.innerHTML = '<div class="barv"><div></div></div><span class="val"></span>';
     }
@@ -529,16 +580,16 @@ function buildWatch() {
   const tb = $('#watch tbody');
   tb.innerHTML = '';
   for (const s of S.build?.symbols ?? []) {
-    if (s.kind === 'timer' || s.kind === 'const') continue;
+    if (s.kind === 'timer' || s.kind === 'const' || s.lib) continue;
     const tr = document.createElement('tr');
     tr.dataset.slot = s.slot;
-    tr.innerHTML = `<td title="slot ${s.slot}">${s.name}</td><td class="k">${s.kind === 'var' ? '' : s.kind} ${s.type}</td><td class="v" title="click to change"></td>` +
+    tr.innerHTML = `<td title="slot ${s.slot}">${s.name}</td><td class="k">${s.kind === 'var' ? '' : s.kind} ${s.io === IO.PWM ? 'pwm' : s.type}</td><td class="v" title="click to change"></td>` +
       '<td><input type="checkbox" class="fc" title="force"> <input type="text" class="fv" placeholder="value"></td><td><input type="checkbox" class="pl"></td>';
     const vcell = tr.querySelector('.v');
     vcell.onclick = () => {
       if (s.kind === 'input' && S.target === 'sim') return; // inputs come from the IO panel
       const vals = currentVals();
-      const cur = vals ? fmt(s, vals[s.slot]) : '';
+      const cur = vals ? fmt(s, symVal(s, vals)) : '';
       const nv = prompt(`New value for ${s.name} (${s.type})`, cur);
       if (nv === null) return;
       const v = parseVal(s, nv);
@@ -547,7 +598,7 @@ function buildWatch() {
     const fc = tr.querySelector('.fc'), fv = tr.querySelector('.fv');
     fc.onchange = () => {
       const vals = currentVals();
-      const txt = fv.value || (vals ? fmt(s, vals[s.slot]) : '0');
+      const txt = fv.value || (vals ? fmt(s, symVal(s, vals)) : '0');
       fv.value = txt;
       const v = parseVal(s, txt);
       setForce(s, fc.checked, v ?? 0);
@@ -569,8 +620,12 @@ function renderAll() {
     if (!s) continue;
     const sim = S.target === 'sim';
     let v;
-    if (sim) v = s.io === IO.DI ? S.inputs.di[s.chan] : s.io === IO.AI ? S.inputs.ai[s.chan] : s.io === IO.DO ? S.outputs.do[s.chan] : S.outputs.ao[s.chan];
-    else v = vals?.[s.slot];
+    let hz;
+    if (sim) {
+      v = s.io === IO.DI ? S.inputs.di[s.chan] : s.io === IO.AI ? S.inputs.ai[s.chan] : s.io === IO.DO ? S.outputs.do[s.chan]
+        : s.io === IO.PWM ? S.outputs.pwm[s.chan] : S.outputs.ao[s.chan];
+      hz = S.outputs.pwmHz[s.chan];
+    } else { v = vals?.[s.slot]; hz = vals?.[s.slot + 1]; }
     el.classList.toggle('forced', isForced(s.slot));
     if (s.io === IO.DI) el.querySelector('.sw').classList.toggle('on', !!v);
     else if (s.io === IO.AI) {
@@ -583,6 +638,8 @@ function renderAll() {
     } else {
       el.querySelector('.barv div').style.width = `${Math.max(0, Math.min(100, ((v ?? 0) / 1000) * 100))}%`;
       el.querySelector('.val').textContent = v ?? '–';
+      // a PWM output's frequency: 0 means the firmware's default (1 kHz on the ESP32 port)
+      if (s.io === IO.PWM) el.querySelector('.hz').textContent = hz === undefined ? '' : hz > 0 ? `${hz} Hz` : 'default Hz';
     }
   }
   const rgb = document.querySelector('#io .rgb');
@@ -604,9 +661,10 @@ function renderAll() {
     const s = syms.find((x) => x.slot === slot);
     if (!s) continue; // the build failed (e.g. after a board change): keep the old row
     const cell = tr.querySelector('.v');
-    const v = vals?.[slot];
-    cell.textContent = vals ? fmt(s, v) : '–';
-    cell.classList.toggle('changed', !!(S.prevVals && vals && S.prevVals[slot] !== v));
+    cell.textContent = vals ? fmt(s, symVal(s, vals)) : '–';
+    let changed = false;
+    for (let k = 0; k < nCells(s); k++) if (S.prevVals && vals && S.prevVals[slot + k] !== vals[slot + k]) changed = true;
+    cell.classList.toggle('changed', changed);
     tr.classList.toggle('forced', isForced(slot));
     tr.querySelector('.fc').checked = isForced(slot);
   }
@@ -615,7 +673,8 @@ function renderAll() {
   const pill = $('#stState');
   if (S.target === 'sim') {
     const state = !S.vm ? 'no program' : S.vm.fault ? 'fault' : S.paused ? 'paused' : S.running ? 'running' : 'stopped';
-    pill.textContent = state + (S.pending ? ' · edited, reset to reload' : '');
+    const fn = pausedIn();
+    pill.textContent = state + (fn ? ` in ${fn}()` : '') + (S.pending ? ' · edited, reset to reload' : '');
     pill.className = 'pill ' + (state === 'fault' ? 'fault' : state === 'paused' ? 'paused' : state === 'running' ? 'running' : '');
     $('#stCycle').textContent = S.vm ? `cycle ${S.vm.cycles}` : '';
     $('#stTime').textContent = S.vm ? `t = ${(S.simMs / 1000).toFixed(2)} s` : '';
@@ -658,22 +717,28 @@ function drawTrace() {
     g.fillText(s.name, 6, y0 + lane / 2);
     g.strokeStyle = colors[i % colors.length];
     g.lineWidth = 1.5;
+    // plotted as doubles: exact for 32-bit values, close enough for 64-bit ones
+    const pts = hist.map((p) => { const v = Number(symVal(s, p.vals)); return Number.isFinite(v) ? v : null; });
     let lo = 0, hi = 1;
-    if (s.type === 'int') {
+    if (s.type !== 'bool') {
       lo = Infinity; hi = -Infinity;
-      for (const p of hist) { const v = p.vals[s.slot]; if (v < lo) lo = v; if (v > hi) hi = v; }
+      for (const v of pts) if (v !== null) { if (v < lo) lo = v; if (v > hi) hi = v; }
+      if (lo === Infinity) { lo = 0; hi = 1; }
       if (lo === hi) { lo -= 1; hi += 1; }
-      g.fillText(String(hi), w - 60, y0 + 9);
-      g.fillText(String(lo), w - 60, y1);
+      const lbl = (v) => (Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(4))));
+      g.fillText(lbl(hi), w - 60, y0 + 9);
+      g.fillText(lbl(lo), w - 60, y1);
     }
     g.beginPath();
-    hist.forEach((p, k) => {
+    let prevY = null;
+    pts.forEach((v, k) => {
       const x = 80 + k;
-      const y = y1 - ((p.vals[s.slot] - lo) / (hi - lo)) * (y1 - y0);
-      if (k === 0) g.moveTo(x, y);
-      else if (s.type === 'bool') { g.lineTo(x, g._lastY ?? y); g.lineTo(x, y); }
+      if (v === null) { prevY = null; return; } // NaN, inf: a gap
+      const y = y1 - ((v - lo) / (hi - lo)) * (y1 - y0);
+      if (prevY === null) g.moveTo(x, y);
+      else if (s.type === 'bool') { g.lineTo(x, prevY); g.lineTo(x, y); }
       else g.lineTo(x, y);
-      g._lastY = y;
+      prevY = y;
     });
     g.stroke();
   });
@@ -683,14 +748,16 @@ function drawTrace() {
 function showHover(h) {
   const tip = $('#hoverTip');
   if (!h || !S.build) { tip.hidden = true; return; }
-  const s = S.build.symbols.find((x) => x.name === h.word);
+  // a function's own names first while paused in it, then globals, then any function's
+  const fn = pausedIn(), sy = S.build.symbols.filter((x) => !x.lib);
+  const s = (fn && sy.find((x) => x.name === `${fn}.${h.word}`)) ?? sy.find((x) => x.name === h.word) ?? sy.find((x) => x.fn && x.name === `${x.fn}.${h.word}`);
   const bi = BUILTINS[h.word];
   let text = null;
   if (s) {
     const vals = currentVals();
-    if (s.kind === 'const') text = `const ${s.name} = ${fmt(s, s.value)}`;
+    if (s.kind === 'const') text = `const ${s.name} : ${s.type} = ${fmt(s, constVal(s))}`;
     else if (s.kind === 'timer') text = `timer ${s.name}: elapsed ${vals ? vals[s.slot] : '–'} ms`;
-    else text = `${s.kind} ${s.name} : ${s.type}${s.slotName ? ' @ ' + s.slotName : ''} = ${vals ? fmt(s, vals[s.slot]) : '–'}`;
+    else text = `${s.kind} ${s.name} : ${s.io === IO.PWM ? 'pwm' : s.type}${s.slotName ? ' @ ' + s.slotName : ''} = ${vals ? fmt(s, symVal(s, vals)) : '–'}`;
   } else if (bi) text = bi.doc;
   if (!text) { tip.hidden = true; return; }
   tip.textContent = text;
@@ -742,13 +809,19 @@ cycle 50ms            // scan interval (1ms … 65535ms)
 
 input  btn  : bool @ DI0     // inputs are read from the pin at the start of each cycle
 input  boot : bool @ BOOT    // named slot of the board: BOOT, LED_R/G/B (ESP32), LED (Uno)
-input  temp : int  @ AI0
+input  pot  : int  @ AI0     // analog in: 0..1000 on every board
 output led  : bool @ DO0     // outputs are written to the pin at the end of each cycle
-output pwm  : int  @ AO0
-var    n    = 0               // keeps its value between cycles
+output dim  : int  @ AO0     // analog out: 0..1000 = 0..100 %
+output fan  : pwm  @ PWM0    // PWM: duty 0..1000, frequency with pwm_freq(fan, hz)
+var    n    = 0              // keeps its value between cycles
 var    a, b : bool
+var    t    : float = 21.5
 const  LIMIT = 100
 timer  t1, t2
+
+func half(x: float): float   // functions: before init/loop
+  return x / 2.0
+end
 
 init          // optional: runs once at start / reset
   n = 10
@@ -757,21 +830,40 @@ end
 loop          // runs once every cycle, top to bottom
   ...
 end</pre>
+Slot names are the same on every board (DI0, DO0, AI0, AO0, PWM0 …): see docs/IO_MAP.md for each board's pins.
 <h3>Statements</h3>
 <pre>x = expression
-if cond then … elsif cond then … else … end</pre>
+if cond then … elsif cond then … else … end
+switch x
+case 1, 2:  …          // one or more values
+case 3 .. 9: …         // a range
+else …
+end
+return / return value  // in a func; return in loop ends this cycle
+f(a, b)                // call a func and drop its result</pre>
 There are no while/for loops on purpose: every scan cycle always finishes.
+Functions can call functions declared above them, not themselves (no recursion); <code>var</code> inside a func is local.
 <h3>Types and values</h3>
-<code>int</code> (32-bit, wraps on overflow; x / 0 = 0) and <code>bool</code>. Numbers: <code>42</code>, <code>0x2A</code>, <code>0b1010</code>, <code>1_000</code>.
-Times are ints in ms: <code>250ms</code>, <code>2s</code>, <code>5m</code>, <code>1h</code>.
+<table>
+<tr><td><code>bool</code></td><td>true / false</td></tr>
+<tr><td><code>int</code>, <code>uint</code></td><td>32-bit signed / unsigned; wrap on overflow; x / 0 = 0</td></tr>
+<tr><td><code>int64</code>, <code>uint64</code></td><td>64-bit signed / unsigned (2 slots)</td></tr>
+<tr><td><code>float</code>, <code>double</code></td><td>32-bit / 64-bit floating point (double: 2 slots)</td></tr>
+</table>
+Numbers: <code>42</code>, <code>0x2A</code>, <code>0b1010</code>, <code>1_000</code>, <code>1.5</code>, <code>2.5e-3</code>, constants <code>PI</code>, <code>E</code>.
+Times are ints in ms: <code>250ms</code>, <code>2s</code>, <code>1.5s</code>, <code>5m</code>, <code>1h</code>.
+Types mix only where nothing is lost (int → int64 or double, float → double). Otherwise convert:
+<code>int(x)</code>, <code>uint(x)</code>, <code>int64(x)</code>, <code>uint64(x)</code>, <code>float(x)</code>, <code>double(x)</code>, <code>bool(x)</code>.
+Float → int truncates and saturates (NaN → 0).
 <h3>Operators (low → high)</h3>
 <code>or</code> · <code>and</code> · <code>not</code> · <code>== != &lt; &lt;= &gt; &gt;=</code> · <code>| ^</code> · <code>&amp;</code> · <code>&lt;&lt; &gt;&gt;</code> · <code>+ -</code> · <code>* / %</code> · unary <code>- ~</code>.
 Both sides of <code>and</code>/<code>or</code> are always evaluated.
 <h3>Built-in functions</h3>
 <table>${Object.values(BUILTINS).map((b) => `<tr><td><code>${b.doc.split(':')[0]}</code></td><td>${b.doc.split(':').slice(1).join(':') || ''}</td></tr>`).join('')}</table>
 <h3>Debugging</h3>
-Click a line number to set a breakpoint (simulator). <b>Step line</b> runs to the next statement, <b>Step cycle</b> runs one scan.
+Click a line number to set a breakpoint (simulator), also inside a func. <b>Step line</b> runs to the next statement, <b>Step cycle</b> runs one scan.
 Hover a name to see its value. In the watch list click a value to change it, or tick <b>Force</b> to hold it.
+Undo / redo: <b>Ctrl+Z</b> / <b>Ctrl+Y</b> (or Ctrl+Shift+Z).
 `;
 
 // ------------------------------------------------------------------ init
@@ -826,6 +918,8 @@ async function init() {
     doCompile();
   };
   $('#btnOpen').onclick = () => $('#fileInput').click();
+  $('#btnUndo').onclick = () => editor.undo();
+  $('#btnRedo').onclick = () => editor.redo();
   $('#fileInput').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;

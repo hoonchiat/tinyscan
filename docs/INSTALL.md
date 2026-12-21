@@ -306,8 +306,11 @@ board in.
 |---|---|
 | DI (digital in) | Switch or button between the pin and **GND**. Pressed = `true`. Don't apply more than the board's logic voltage (3.3 V on ESP32/RP2040, 5 V on Uno). |
 | DO (digital out) | LED through a resistor (220–1 kΩ) to GND, or a relay **module** or transistor driver. Don't drive a relay coil or motor straight from a pin. |
-| AI (analog in) | 0 V to the board's ADC range: 0–5 V on Uno (reads 0..1023), about 0–3.1 V on ESP32 (reads 0..4095). Wire a potentiometer as a voltage divider. |
-| AO (PWM out) | PWM signal: an LED through a resistor, or a MOSFET driver for motors and lamps. 0..1000 in the program = 0..100 % duty. |
+| AI (analog in) | 0 V to the board's ADC range: 0–5 V on Uno, 0–3.3 V on Pico, about 0–3.1 V on ESP32. The program reads 0..1000 on every board. Wire a potentiometer as a voltage divider. |
+| AO (analog out) | PWM signal: an LED through a resistor, or a MOSFET driver for motors and lamps. 0..1000 in the program = 0..100 % duty. |
+| PWM (PWM out) | Like AO, with a frequency the program sets: a 4-pin fan's PWM wire, a buzzer through a transistor, a servo. ESP32 boards only. |
+
+Which pin each slot is on every board: [IO map](IO_MAP.md).
 
 Mains voltages and machinery need proper isolation and safety devices.
 TinyScan sets outputs to off on a fault, but it isn't a safety controller.

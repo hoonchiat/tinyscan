@@ -14,7 +14,7 @@
 
 #define VARS 64
 #define STACK 8
-static const uint8_t N_CH[TS_IO_KINDS] = { 3, 3, 2, 2 };
+static const uint8_t N_CH[TS_IO_KINDS] = { 3, 3, 2, 2, 2 };
 
 #define CHECK(c) do { if (!(c)) __builtin_trap(); } while (0)
 
@@ -22,6 +22,12 @@ int32_t ts_hal_read(uint8_t kind, uint8_t ch)
 {
     CHECK((kind == TS_IO_DI || kind == TS_IO_AI) && ch < N_CH[kind]);
     return kind == TS_IO_DI ? (int32_t)(ch & 1) : (int32_t)(ch * 1000 - 7);
+}
+
+void ts_hal_pwm(uint8_t ch, int32_t duty, int32_t freq)
+{
+    CHECK(ch < N_CH[TS_IO_PWM]);
+    (void)duty; (void)freq;
 }
 
 void ts_hal_write(uint8_t kind, uint8_t ch, int32_t v)
@@ -45,7 +51,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         uint32_t c = ts_crc32(img, (uint32_t)(len - TS_CRC_SIZE));
         memcpy(img + len - TS_CRC_SIZE, &c, 4); /* little endian host */
     }
-    ts_mem_t mem = { vars, VARS, stack, STACK, { N_CH[0], N_CH[1], N_CH[2], N_CH[3] } };
+    ts_mem_t mem = { vars, VARS, stack, STACK, { N_CH[0], N_CH[1], N_CH[2], N_CH[3], N_CH[4] } };
     ts_vm_t vm;
     if (ts_load(&vm, &mem, img, (uint16_t)len) == TS_OK) {
         CHECK(vm.n_vars <= VARS);

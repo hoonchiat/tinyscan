@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-#define TS_PROTO_VERSION 1u
+#define TS_PROTO_VERSION 2u
 #define TS_LINK_SYNC     0xA5u
 #define TS_LINK_MAX      128u /* max payload bytes in one frame */
 

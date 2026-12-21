@@ -3,12 +3,14 @@
 import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { compile } from '../../ide/js/compiler.js';
 const here = new URL('.', import.meta.url).pathname;
-const board = { name: 'fuzz', DI: 3, DO: 3, AI: 2, AO: 2 };
+const board = { name: 'fuzz', DI: 3, DO: 3, AI: 2, AO: 2, PWM: 2 };
 mkdirSync(here + 'corpus/image', { recursive: true });
 mkdirSync(here + 'corpus/link', { recursive: true });
 const srcs = readdirSync(here + '../../ide/examples').filter((f) => f.endsWith('.tsn'))
   .map((f) => readFileSync(here + '../../ide/examples/' + f, 'utf8'));
 srcs.push('program t\ncycle 1ms\nvar a = 1\ntimer t1\nloop\n  a = a * 3 + 1\n  if ton(t1, a > 0, 2147483647) then\n    a = 0\n  end\nend\n');
+// typed values, functions, switch, math and PWM
+srcs.push("program t\ncycle 10ms\ninput x : int @ AI0\noutput o : int @ AO0\noutput m : pwm @ PWM0\nvar f: float = 1.5\nvar d: double = 0.1\nvar big: int64 = 5000000000\nvar u: uint = 4000000000\nvar k = 0\nfunc sq(a: float): float\n  return a * a\nend\nfunc lim(v: int): int\n  var t = v\n  if t > 100 then\n    return 100\n  end\n  return t\nend\nloop\n  f = sq(1.5) + sqrt(2.0)\n  d = d * 3.0 + double(f)\n  big = big * 3 + int64(x)\n  u = u / 3 + uint(k)\n  switch x\n  case 0: k = 1\n  case 1, 2: k = 2\n  case 3 .. 10: k = 3\n  else\n    k = lim(x)\n  end\n  o = int(f) + map(x, 0, 4095, 0, 1000)\n  m = clamp(x, 0, 1000)\n  pwm_freq(m, 20000)\nend\n");
 let n = 0;
 for (const s of srcs) {
   const r = compile(s, board);

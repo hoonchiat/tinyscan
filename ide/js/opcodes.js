@@ -1,20 +1,22 @@
 // Opcodes, IO kinds and error codes. Mirrors runtime/src/tinyscan.h.
 
-export const IMAGE_VERSION = 1;
+export const IMAGE_VERSION = 2;
 export const HEADER_SIZE = 16;
 
-export const IO = { DI: 0, DO: 1, AI: 2, AO: 3 };
-export const IO_NAMES = ['DI', 'DO', 'AI', 'AO'];
+export const IO = { DI: 0, DO: 1, AI: 2, AO: 3, PWM: 4 };
+export const IO_NAMES = ['DI', 'DO', 'AI', 'AO', 'PWM'];
 
 export const OP = {
   END: 0x00, PUSH0: 0x01, PUSH1: 0x02, PUSH8: 0x03, PUSH16: 0x04, PUSH32: 0x05,
   LOAD: 0x06, LOADW: 0x07, STORE: 0x08, STOREW: 0x09,
+  PUSH64: 0x0a, LOAD2: 0x0b, STORE2: 0x0c, DROP: 0x0d,
   ADD: 0x10, SUB: 0x11, MUL: 0x12, DIV: 0x13, MOD: 0x14, NEG: 0x15,
   BAND: 0x16, BOR: 0x17, BXOR: 0x18, BNOT: 0x19, SHL: 0x1a, SHR: 0x1b, NOT: 0x1c,
   EQ: 0x20, NE: 0x21, LT: 0x22, LE: 0x23, GT: 0x24, GE: 0x25,
   JMP: 0x28, JZ: 0x29,
   MIN: 0x30, MAX: 0x31, ABS: 0x32, CLAMP: 0x33,
   RISE: 0x38, FALL: 0x39, TON: 0x3a, TOF: 0x3b, BLINK: 0x3c,
+  XBIN: 0x40, XUN: 0x41, CVT: 0x42, CALL: 0x43,
 };
 
 export const OP_NAME = Object.fromEntries(Object.entries(OP).map(([k, v]) => [v, k]));
@@ -22,16 +24,23 @@ export const OP_NAME = Object.fromEntries(Object.entries(OP).map(([k, v]) => [v,
 // Operand bytes for each opcode.
 export const OP_SIZE = {};
 for (const v of Object.values(OP)) OP_SIZE[v] = 0;
-for (const k of ['PUSH8', 'LOAD', 'STORE']) OP_SIZE[OP[k]] = 1;
-for (const k of ['PUSH16', 'LOADW', 'STOREW', 'JMP', 'JZ', 'RISE', 'FALL', 'TON', 'TOF', 'BLINK']) OP_SIZE[OP[k]] = 2;
+for (const k of ['PUSH8', 'LOAD', 'STORE', 'DROP', 'XBIN', 'XUN', 'CVT', 'CALL']) OP_SIZE[OP[k]] = 1;
+for (const k of ['PUSH16', 'LOADW', 'STOREW', 'JMP', 'JZ', 'RISE', 'FALL', 'TON', 'TOF', 'BLINK', 'LOAD2', 'STORE2']) OP_SIZE[OP[k]] = 2;
 OP_SIZE[OP.PUSH32] = 4;
+OP_SIZE[OP.PUSH64] = 8;
 
-// Net stack effect of each opcode (used by the compiler to size the stack).
+// Net stack effect of each fixed-size opcode (used by the compiler to size the
+// stack). PUSH64/LOAD2/STORE2/DROP/XBIN/XUN/CVT/CALL depend on their operand.
 export const OP_STACK = {};
 for (const v of Object.values(OP)) OP_STACK[v] = -1; // binary ops
 for (const k of ['PUSH0', 'PUSH1', 'PUSH8', 'PUSH16', 'PUSH32', 'LOAD', 'LOADW']) OP_STACK[OP[k]] = 1;
 for (const k of ['END', 'NEG', 'BNOT', 'NOT', 'ABS', 'RISE', 'FALL', 'BLINK', 'JMP']) OP_STACK[OP[k]] = 0;
 OP_STACK[OP.CLAMP] = -2;
+OP_STACK[OP.PUSH64] = 2; OP_STACK[OP.LOAD2] = 2; OP_STACK[OP.STORE2] = -2;
+
+// Limits shared with the C VM (tinyscan.h).
+export const CALL_MAX = 8;          // TS_CALL_MAX: deepest chain of calls
+export const STEP_MAX = 1000000;    // TS_STEP_MAX: instructions per section
 
 export const ERR = {
   0: 'OK', 1: 'bad magic', 2: 'unsupported image version', 3: 'size error', 4: 'CRC mismatch',
@@ -39,6 +48,7 @@ export const ERR = {
   7: 'bytecode verification failed', 8: 'IO map not valid for this board', 9: 'runtime fault (stack)',
   10: 'no program', 11: 'bad argument',
   12: 'device is write-protected: set its protect switch to unlock (see SECURITY.md)',
+  13: 'the program needs a feature this firmware was built without (int64, float, double or math)',
 };
 
 export const STATE_NAMES = ['empty', 'stopped', 'running', 'fault'];

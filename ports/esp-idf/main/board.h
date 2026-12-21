@@ -1,12 +1,17 @@
 /*
- * IO map: TinyScan slot number -> GPIO. Edit for your board.
+ * IO map: TinyScan slot number -> GPIO. Edit for your board, and its profile
+ * in ide/js/boards.js to match (the tests check; docs/IO_MAP.md lists them).
  *
  * DI: digital inputs, internal pull-up enabled; with DI_ACTIVE_LEVEL 0 a
  *     button to GND reads as true.
  * DO: digital outputs.
- * AI: analog inputs, raw 12-bit ADC value (0..4095). Use ADC1 pins: ADC2
+ * AI: analog inputs, 0..1000 (the 12-bit ADC value scaled). Use ADC1 pins: ADC2
  *     cannot be read while Wi-Fi is on.
- * AO: PWM outputs (LEDC, 1 kHz). TinyScan value 0..1000 = 0..100 % duty.
+ * AO: analog outputs, made with PWM (LEDC, 1 kHz). Value 0..1000 = 0..100 % duty.
+ * PWM: PWM outputs with their own frequency (`output m : pwm @ PWM0`):
+ *     duty 0..1000 and a frequency set by the program (pwm_freq), 0 =
+ *     PWM_FREQ_HZ. Each has its own LEDC timer (1, 2, 3), so at most 3.
+ *     PWM_PIN_LIST is a plain list so a board can have none.
  *
  * On-board extras, after the pins above:
  * - BOOT button: the last DI slot (active low, like the other inputs).
@@ -24,6 +29,7 @@ static const int DI_PINS[] = { 13, 14, 27, 26, 0 };  /* DI4 = BOOT button (GPIO0
 static const int DO_PINS[] = { 2, 4, 16, 17 };      /* GPIO2 = on-board LED on many boards */
 static const int AI_PINS[] = { 36, 39, 34, 35 };    /* ADC1 CH0, CH3, CH6, CH7 (input only) */
 static const int AO_PINS[] = { 18, 19 };
+#define PWM_PIN_LIST 21, 22
 
 #elif CONFIG_IDF_TARGET_ESP32S3
 /* ESP32-S3-DevKitC-1. The RGB LED is on GPIO48 (board v1.0) or GPIO38 (v1.1). */
@@ -31,6 +37,7 @@ static const int DI_PINS[] = { 4, 5, 6, 7, 0 };     /* DI4 = BOOT button (GPIO0)
 static const int DO_PINS[] = { 15, 16, 17, 18 };
 static const int AI_PINS[] = { 1, 2 };              /* ADC1 CH0, CH1 */
 static const int AO_PINS[] = { 39, 40 };
+#define PWM_PIN_LIST 10, 11
 static const int RGB_PINS[] = { 38, 48 };           /* AO2..AO4 = red, green, blue */
 
 #elif CONFIG_IDF_TARGET_ESP32C3
@@ -40,6 +47,7 @@ static const int DI_PINS[] = { 5, 6, 9 };          /* DI2 = BOOT button (GPIO9) 
 static const int DO_PINS[] = { 7, 10 };
 static const int AI_PINS[] = { 0, 1, 3 };           /* ADC1 CH0, CH1, CH3 */
 static const int AO_PINS[] = { 4 };
+/* no PWM: the free pins left are strapping, USB or console pins */
 static const int RGB_PINS[] = { 8 };                /* AO1..AO3 = red, green, blue */
 
 #elif CONFIG_IDF_TARGET_ESP32C6
@@ -49,6 +57,7 @@ static const int DI_PINS[] = { 18, 19, 20, 21, 9 }; /* DI4 = BOOT button (GPIO9)
 static const int DO_PINS[] = { 22, 23, 10, 11 };
 static const int AI_PINS[] = { 0, 1, 2, 3 };        /* ADC1 CH0..CH3 */
 static const int AO_PINS[] = { 6, 7 };
+#define PWM_PIN_LIST 4, 5                           /* strapping pins: fine as outputs after boot */
 static const int RGB_PINS[] = { 8 };                /* AO2..AO4 = red, green, blue */
 
 #else
@@ -59,3 +68,5 @@ static const int RGB_PINS[] = { 8 };                /* AO2..AO4 = red, green, bl
 #define DO_ACTIVE_LEVEL 1 /* level written for 'true'                                 */
 
 #define AO_FREQ_HZ 1000
+#define PWM_FREQ_HZ 1000   /* PWM frequency when the program sets none */
+#define PWM_FREQ_MAX 40000 /* highest frequency at 10-bit duty resolution */

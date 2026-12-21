@@ -1,19 +1,58 @@
-// Board profiles: how many slots of each kind a board has, and named slots
-// for its on-board parts (used as `input b : bool @ BOOT`). They must match the
-// firmware's pin tables (ports/esp-idf/main/board.h, the Arduino sketch).
+// Board profiles. Every board has the same standard slots, numbered from 0:
+//   DI  digital inputs   bool  true = active (button to GND pressed)
+//   DO  digital outputs  bool  true = on
+//   AI  analog inputs    int   0..1000 = 0 .. full scale of the ADC
+//   AO  analog outputs   int   0..1000 = 0..100 % (PWM at a fixed frequency)
+//   PWM PWM outputs      pwm   duty 0..1000, frequency set by the program
+// so a program written for one board runs on another that has the slots it
+// uses. A profile says how many of each a board has, which pin each one is
+// (`pins`, for docs/IO_MAP.md), and named slots for on-board parts
+// (`input b : bool @ BOOT`).
+//
+// The counts and pins must match the firmware's tables
+// (ports/esp-idf/main/board.h, runtime/examples/tinyscan_basic): the tests
+// check that. docs/IO_MAP.md is generated from this file
+// (node tools/gen-io-doc.mjs).
 import { DEFAULT_BOARD } from './compiler.js';
 
+export const KINDS = ['DI', 'DO', 'AI', 'AO', 'PWM'];
+
 const ESP_RGB = (boot, r) => ({ BOOT: boot, LED_R: `AO${r}`, LED_G: `AO${r + 1}`, LED_B: `AO${r + 2}` });
+const gpio = (...n) => n.map((x) => `GPIO${x}`);
+const gp = (...n) => n.map((x) => `GP${x}`);
+const rgb = (pins) => Array(3).fill(`RGB LED (${pins})`);
+const count = (p) => Object.fromEntries(KINDS.map((k) => [k, p[k].length]));
+const board = (name, pins, extra = {}) => ({ name, ...count(pins), pins, ...extra });
+const SKETCH = 'Arduino sketch (runtime/examples/tinyscan_basic)';
+const IDF = 'ESP-IDF port (ports/esp-idf)';
 
 export const BOARDS = [
   DEFAULT_BOARD,
-  { name: 'Arduino Uno', DI: 6, DO: 6, AI: 6, AO: 3, aliases: { LED: 'DO0' } },
-  { name: 'ESP32 (IDF port)', DI: 5, DO: 4, AI: 4, AO: 2, aliases: { BOOT: 'DI4' } },
-  { name: 'ESP32-S3 (IDF port)', DI: 5, DO: 4, AI: 2, AO: 5, aliases: ESP_RGB('DI4', 2) },
-  { name: 'ESP32-C3 (IDF port)', DI: 3, DO: 2, AI: 3, AO: 4, aliases: ESP_RGB('DI2', 1) },
-  { name: 'ESP32-C6 (IDF port)', DI: 5, DO: 4, AI: 4, AO: 5, aliases: ESP_RGB('DI4', 2) },
-  { name: 'RP2040 Pico', DI: 8, DO: 8, AI: 3, AO: 4 },
-  { name: 'Tiny (ATtiny85)', DI: 2, DO: 2, AI: 1, AO: 1 },
+  board('Arduino Uno', {
+    DI: ['D2', 'D3', 'D4', 'D5'], DO: ['D13', 'D12', 'D8', 'D7'],
+    AI: ['A0', 'A1', 'A2', 'A3'], AO: ['D9', 'D10', 'D6', 'D11'], PWM: [],
+  }, { aliases: { LED: 'DO0' }, firmware: SKETCH }),
+  board('RP2040 Pico', {
+    DI: gp(2, 3, 4, 5, 6, 7, 8, 9), DO: gp(10, 11, 12, 13, 14, 15, 16, 25),
+    AI: gp(26, 27, 28), AO: gp(18, 19, 20, 21), PWM: [],
+  }, { aliases: { LED: 'DO7' }, firmware: SKETCH }),
+  board('ESP32 (IDF port)', {
+    DI: gpio(13, 14, 27, 26, 0), DO: gpio(2, 4, 16, 17), AI: gpio(36, 39, 34, 35),
+    AO: gpio(18, 19), PWM: gpio(21, 22),
+  }, { aliases: { BOOT: 'DI4' }, firmware: IDF }),
+  board('ESP32-S3 (IDF port)', {
+    DI: gpio(4, 5, 6, 7, 0), DO: gpio(15, 16, 17, 18), AI: gpio(1, 2),
+    AO: [...gpio(39, 40), ...rgb('GPIO38 or 48')], PWM: gpio(10, 11),
+  }, { aliases: ESP_RGB('DI4', 2), firmware: IDF }),
+  board('ESP32-C3 (IDF port)', {
+    DI: gpio(5, 6, 9), DO: gpio(7, 10), AI: gpio(0, 1, 3),
+    AO: [...gpio(4), ...rgb('GPIO8')], PWM: [],
+  }, { aliases: ESP_RGB('DI2', 1), firmware: IDF }),
+  board('ESP32-C6 (IDF port)', {
+    DI: gpio(18, 19, 20, 21, 9), DO: gpio(22, 23, 10, 11), AI: gpio(0, 1, 2, 3),
+    AO: [...gpio(6, 7), ...rgb('GPIO8')], PWM: gpio(4, 5),
+  }, { aliases: ESP_RGB('DI4', 2), firmware: IDF }),
+  { name: 'Tiny (ATtiny85)', DI: 2, DO: 2, AI: 1, AO: 1, PWM: 0 },
 ];
 
 // What a named slot is, for labels in the IO panel.
@@ -23,10 +62,11 @@ export const ALIAS_LABELS = {
 
 export const boardByName = (name) => BOARDS.find((b) => b.name === name);
 
-// The profile that matches a connected device's channel counts. Several boards
-// can share counts: prefer `preferred` (the one selected), then the first match.
+// The profile that matches a connected device's channel counts (DI DO AI AO
+// PWM; firmware before protocol 2 reports no PWM). Several boards can share
+// counts: prefer `preferred` (the one selected), then the first match.
 export function matchBoard(ch, preferred) {
-  const fits = (b) => b && b.DI === ch[0] && b.DO === ch[1] && b.AI === ch[2] && b.AO === ch[3];
+  const fits = (b) => b && KINDS.every((k, i) => (b[k] ?? 0) === (ch[i] ?? 0));
   if (fits(preferred) && preferred.aliases) return preferred;
   return BOARDS.find((b) => b.aliases && fits(b)) ?? null;
 }

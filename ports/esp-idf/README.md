@@ -30,13 +30,23 @@ power-up.
 | AI0..   | 36, 39, 34, 35 | 1, 2 | 0, 1, 3 | 0, 1, 2, 3 |
 | AO0..   | 18, 19 | 39, 40 | 4 | 6, 7 |
 | then `LED_R/G/B` | – | AO2..AO4: RGB LED, GPIO38 and GPIO48 | AO1..AO3: RGB LED, GPIO8 | AO2..AO4: RGB LED, GPIO8 |
+| PWM0.. | 21, 22 | 10, 11 | – | 4, 5 |
+
+[docs/IO_MAP.md](../../docs/IO_MAP.md) has the same map slot by slot, next to
+the other boards'.
 
 - **DI**: internal pull-up, active low: a button to GND reads `true`. Change
   `DI_ACTIVE_LEVEL` to 1 for active-high sensors (pull-down is used then).
-- **AI**: raw 12-bit reading, 0..4095, 12 dB attenuation (about 0–3.1 V). Only
+- **AI**: 0..1000 (the 12-bit reading scaled, as on every TinyScan board),
+  12 dB attenuation (about 0–3.1 V). Only
   ADC1 pins are listed, because ADC2 can't be read while Wi-Fi is running.
 - **AO**: LEDC PWM at 1 kHz, 10-bit. The TinyScan value 0..1000 maps to
   0..100 % duty.
+- **PWM**: LEDC, 10-bit, each on its own timer (1..3), so each has its own
+  frequency: set by the program with `pwm_freq` (1 Hz .. 40 kHz; 0 =
+  `PWM_FREQ_HZ`, 1 kHz). List the pins in `PWM_PIN_LIST`, at most 3. The
+  ESP32-C6 uses GPIO4/5, which are strapping pins: fine as outputs, but don't
+  pull them to a level with external parts.
 - **BOOT button**: the last DI slot, named `BOOT` in the IDE. It reads `true`
   while pressed. Holding it while the board resets still starts the ROM
   download mode, as usual.

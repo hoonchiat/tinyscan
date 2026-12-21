@@ -45,6 +45,12 @@
 #define N_DO COUNT(DO_PINS)
 #define N_AI COUNT(AI_PINS)
 #define N_AO COUNT(AO_PINS)
+#ifdef PWM_PIN_LIST
+static const int PWM_PINS[] = { PWM_PIN_LIST };
+#define N_PWM COUNT(PWM_PINS)
+#else
+#define N_PWM 0
+#endif
 
 /* RGB_PINS is a static const array, so the preprocessor can't test for it:
  * each target that has one says so here. */
@@ -59,7 +65,8 @@
 #endif
 
 _Static_assert(N_DI <= 255 && N_DO <= 255 && N_AI <= 255 && N_AO + N_RGB <= 255, "too many pins");
-_Static_assert(N_AO <= LEDC_CHANNEL_MAX, "more AO pins than LEDC channels");
+_Static_assert(N_AO + N_PWM <= LEDC_CHANNEL_MAX, "more AO and PWM pins than LEDC channels");
+_Static_assert(N_PWM <= 3, "each PWM pin needs its own LEDC timer (1..3)");
 _Static_assert(CONFIG_TINYSCAN_STACK_MAX <= 255, "stack too deep");
 
 static uint8_t prog[CONFIG_TINYSCAN_PROG_MAX];
@@ -71,6 +78,9 @@ static adc_unit_t ai_unit[N_AI];
 static adc_channel_t ai_chan[N_AI];
 static bool ai_ok[N_AI];
 static int32_t ao_last[N_AO];
+#ifdef PWM_PIN_LIST
+static int32_t pwm_duty[N_PWM], pwm_hz[N_PWM];
+#endif
 static nvs_handle_t nvs;
 
 #define LEDC_RES LEDC_TIMER_10_BIT
@@ -85,7 +95,7 @@ int32_t ts_hal_read(uint8_t kind, uint8_t ch)
     if (kind == TS_IO_AI && ai_ok[ch]) {
         int raw = 0;
         if (adc_oneshot_read(adc_unit[ai_unit[ch]], ai_chan[ch], &raw) == ESP_OK)
-            return raw;
+            return (raw * 1000 + 2047) / 4095; /* standard range 0..1000 */
     }
     return 0;
 }
@@ -162,6 +172,29 @@ void ts_hal_write(uint8_t kind, uint8_t ch, int32_t v)
     ledc_update_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)ch);
 }
 
+/* PWM channel ch: LEDC channel N_AO + ch on timer 1 + ch, so each has its own frequency */
+void ts_hal_pwm(uint8_t ch, int32_t duty, int32_t freq_hz)
+{
+#ifdef PWM_PIN_LIST
+    ledc_channel_t lc = (ledc_channel_t)(N_AO + ch);
+    if (freq_hz <= 0) freq_hz = PWM_FREQ_HZ;
+    if (freq_hz > PWM_FREQ_MAX) freq_hz = PWM_FREQ_MAX;
+    if (freq_hz != pwm_hz[ch]) {
+        /* remembered even if refused (too low for the clock), so it's tried once */
+        pwm_hz[ch] = freq_hz;
+        ledc_set_freq(LEDC_LOW_SPEED_MODE, (ledc_timer_t)(LEDC_TIMER_1 + ch), (uint32_t)freq_hz);
+    }
+    if (duty < 0) duty = 0;
+    if (duty > 1000) duty = 1000;
+    if (duty == pwm_duty[ch]) return;
+    pwm_duty[ch] = duty;
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, lc, (uint32_t)duty * LEDC_MAXDUTY / 1000u);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, lc);
+#else
+    (void)ch; (void)duty; (void)freq_hz;
+#endif
+}
+
 static void io_init(void)
 {
     size_t i;
@@ -198,6 +231,22 @@ static void io_init(void)
         };
         ESP_ERROR_CHECK(ledc_channel_config(&c));
     }
+#ifdef PWM_PIN_LIST
+    for (i = 0; i < N_PWM; i++) {
+        ledc_timer_config_t t = {
+            .speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = LEDC_RES,
+            .timer_num = (ledc_timer_t)(LEDC_TIMER_1 + i), .freq_hz = PWM_FREQ_HZ, .clk_cfg = LEDC_AUTO_CLK,
+        };
+        ESP_ERROR_CHECK(ledc_timer_config(&t));
+        ledc_channel_config_t c = {
+            .gpio_num = PWM_PINS[i], .speed_mode = LEDC_LOW_SPEED_MODE,
+            .channel = (ledc_channel_t)(N_AO + i), .timer_sel = (ledc_timer_t)(LEDC_TIMER_1 + i),
+            .duty = 0, .hpoint = 0,
+        };
+        ESP_ERROR_CHECK(ledc_channel_config(&c));
+        pwm_hz[i] = PWM_FREQ_HZ;
+    }
+#endif
 }
 
 /* ------------------------------------------------------------------ time */
@@ -327,6 +376,7 @@ void app_main(void)
     cfg.mem.n_ch[TS_IO_DO] = N_DO;
     cfg.mem.n_ch[TS_IO_AI] = N_AI;
     cfg.mem.n_ch[TS_IO_AO] = N_AO + N_RGB;
+    cfg.mem.n_ch[TS_IO_PWM] = N_PWM;
     cfg.prog = prog;
     cfg.prog_max = CONFIG_TINYSCAN_PROG_MAX;
 #if CONFIG_TINYSCAN_PROTECT_GPIO >= 0

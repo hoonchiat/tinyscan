@@ -20,6 +20,7 @@ static int32_t stack[32];
 
 int32_t ts_hal_read(uint8_t kind, uint8_t chan) { (void)kind; (void)chan; return 0; }
 void ts_hal_write(uint8_t kind, uint8_t chan, int32_t value) { (void)kind; (void)chan; (void)value; }
+void ts_hal_pwm(uint8_t chan, int32_t duty, int32_t freq) { (void)chan; (void)duty; (void)freq; }
 
 static uint64_t now_us(void)
 {
@@ -48,7 +49,7 @@ int main(void)
     cfg.mem.vars = vars; cfg.mem.vars_max = 256;
     cfg.mem.stack = stack; cfg.mem.stack_max = 32;
     cfg.mem.n_ch[TS_IO_DI] = 8; cfg.mem.n_ch[TS_IO_DO] = 8;
-    cfg.mem.n_ch[TS_IO_AI] = 4; cfg.mem.n_ch[TS_IO_AO] = 4;
+    cfg.mem.n_ch[TS_IO_AI] = 4; cfg.mem.n_ch[TS_IO_AO] = 4; cfg.mem.n_ch[TS_IO_PWM] = 2;
     cfg.prog = prog; cfg.prog_max = sizeof prog;
     ts_rt_init(&cfg);
     for (;;) {

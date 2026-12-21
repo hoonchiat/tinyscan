@@ -20,10 +20,14 @@ jobs:
         run: node tests/run.mjs
       - name: AVR size check (ATmega328P)
         run: |
-          sudo apt-get install -y -q gcc-avr avr-libc binutils-avr
+          sudo apt-get install -y -q gcc-avr avr-libc binutils-avr gcc-arm-none-eabi
           avr-gcc -mmcu=atmega328p -Os -std=c99 -Wall -Wextra -Werror -c -Iruntime/src runtime/src/tinyscan_vm.c -o vm.o
           avr-gcc -mmcu=atmega328p -Os -std=c99 -Wall -Wextra -Werror -c -Iruntime/src runtime/src/ts_runtime.c -o rt.o
           avr-size vm.o rt.o
+      - name: Every TS_CFG_* build option combination (host, Cortex-M4F, AVR; warnings are errors)
+        run: sh tools/check-configs.sh
+      - name: IO map doc is current
+        run: node tools/gen-io-doc.mjs && git diff --exit-code docs/IO_MAP.md
       - name: Single-file IDE
         run: node tools/build-single.mjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

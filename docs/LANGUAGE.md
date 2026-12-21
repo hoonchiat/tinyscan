@@ -7,6 +7,7 @@ program <name>          // optional, used for file names
 cycle <time>            // scan interval, 1ms … 65535ms (default 100ms)
 
 <declarations>
+<functions>             // optional: func … end
 
 init                    // optional, runs once at start and on Reset
   <statements>
@@ -25,41 +26,97 @@ carry no meaning.
 | Form | Meaning |
 |---|---|
 | `input name : bool @ DI3` | Digital input, read from the pin at the start of every cycle. Read-only. |
-| `input name : int @ AI0` | Analog input (raw ADC value). |
+| `input name : int @ AI0` | Analog input, 0..1000 = 0 .. full scale on every board. |
 | `output name : bool @ DO1` | Digital output, written to the pin at the end of every cycle. |
-| `output name : int @ AO0 = 0` | Analog/PWM output. Optional initial value. |
+| `output name : int @ AO0 = 0` | Analog output, 0..1000 = 0..100 %. Optional initial value. |
+| `output name : pwm @ PWM0` | PWM output: duty 0..1000, frequency set with `pwm_freq(name, hz)`. |
 | `var name : int`, `var a, b : bool` | Variable, keeps its value from cycle to cycle. Starts at 0/false. |
-| `var name = 10` | Type taken from the initial value. |
-| `const NAME = 4 * 25` | Compile-time constant; uses no RAM. |
+| `var name = 10`, `var t = 21.5` | Type taken from the initial value (`int`, `float`). |
+| `var big : int64 = 0` | Any type: `bool int uint int64 uint64 float double`. |
+| `const NAME = 4 * 25` | Compile-time constant; uses no RAM. `const K : float = 0.5` gives a type. |
 | `timer t1, t2` | Timer instances for `ton`, `tof`, `blink`, `elapsed`. |
 
-Each IO slot (`DI0`, `DO2`, …) can be used once. The IDE checks slot numbers
-against the selected board.
+## Standard IO slots
 
-Some boards also have **named slots** for their on-board parts, e.g.
-`input b : bool @ BOOT`. A named slot is another name for a numbered one,
-given by the board profile, so the same program runs on every board that has
-that part:
+A program never names a pin: it names a standard slot, the same on every
+board, and the board's firmware maps it to a pin. So a program runs on any
+board that has the slots it uses.
 
-| Name | Kind | What | ESP32 | ESP32-S3 | ESP32-C3 | ESP32-C6 | Arduino Uno |
-|---|---|---|---|---|---|---|---|
-| `BOOT` | DI | BOOT button, `true` while pressed | DI4 | DI4 | DI2 | DI4 | |
-| `LED_R`, `LED_G`, `LED_B` | AO | on-board RGB LED, 0..1000 each | | AO2..AO4 | AO1..AO3 | AO2..AO4 | |
-| `LED` | DO | on-board LED (pin 13) | | | | | DO0 |
+| Slot | Type | Value |
+|---|---|---|
+| `DI0`, `DI1`, … | `bool` | `true` = active (input pulled to GND, e.g. a button pressed) |
+| `DO0`, … | `bool` | `true` = on |
+| `AI0`, … | `int` | 0..1000 = 0 .. the ADC's full scale, whatever its resolution |
+| `AO0`, … | `int` | 0..1000 = 0..100 % (PWM at a fixed frequency) |
+| `PWM0`, … | `pwm` | duty 0..1000; frequency in Hz with `pwm_freq` (0 = the board's default, 1 kHz) |
 
-The IDE lists these in the board profiles (`ide/js/boards.js`). A named slot
-and its number can't both be used in one program.
+Each slot can be used once. The IDE checks slot numbers against the selected
+board. Some boards also have **named slots** for their on-board parts, e.g.
+`input b : bool @ BOOT` or `output r : int @ LED_R`. A named slot is another
+name for a numbered one, so the program works on every board with that part.
+A named slot and its number can't both be used in one program.
+
+**[IO_MAP.md](IO_MAP.md)** lists every board's slots, named slots and the
+pin behind each one.
+
+A `pwm` output is used like an `int` (its duty); it takes two variable
+slots, duty and frequency:
+
+```
+output fan : pwm @ PWM0
+init
+  pwm_freq(fan, 25000)    // 25 kHz
+end
+loop
+  fan = 600               // 60 % duty
+end
+```
 
 ## Types and literals
 
-- `int`: 32-bit signed. Arithmetic wraps around on overflow. `x / 0` and
-  `x % 0` are 0.
-- `bool`: `true` / `false`.
-- Numbers: `42`, `-7`, `0x2A`, `0b1010`, `1_000`.
-- Times are ints in milliseconds: `250ms`, `2s`, `5m`, `1h`.
+| Type | Size | Range / behaviour |
+|---|---|---|
+| `bool` | 1 slot | `true` / `false` |
+| `int` | 1 slot | 32-bit signed, −2147483648 … 2147483647 |
+| `uint` | 1 slot | 32-bit unsigned, 0 … 4294967295 |
+| `int64` | 2 slots | 64-bit signed |
+| `uint64` | 2 slots | 64-bit unsigned |
+| `float` | 1 slot | 32-bit IEEE 754 (about 7 digits) |
+| `double` | 2 slots | 64-bit IEEE 754 (about 16 digits) |
 
-`int` and `bool` don't convert automatically. Write `x != 0` to make a bool,
-and `if b then x = 1 else x = 0 end` to go the other way.
+- Integer arithmetic wraps around on overflow. `x / 0` and `x % 0` are 0.
+  `>>` is arithmetic for signed types and logical for unsigned ones; the
+  shift count is taken modulo 32 (64 for 64-bit types).
+- Float arithmetic follows IEEE 754: `1.0 / 0.0` is infinity, `sqrt(-1.0)`
+  is NaN. `%` on floats is the remainder with the sign of the left side.
+- Numbers: `42`, `-7`, `0x2A`, `0b1010`, `1_000`, `1.5`, `2.5e-3`, `1e6`.
+  `PI` and `E` are built-in constants.
+- A number without a type takes the type its use needs: in `f * 2`, with
+  `f` a float, `2` is a float. On its own, a whole number is an `int` (an
+  `int64` if it doesn't fit) and a decimal one a `float`. A number that
+  doesn't fit where it's used is an error; a constant expression that
+  overflows (e.g. `100000 * 100000` assigned to an `int`) wraps, with a warning.
+- Times are ints in milliseconds: `250ms`, `2s`, `1.5s`, `5m`, `1h`.
+
+### Conversions
+
+Values convert automatically only where nothing can be lost:
+`int` → `int64` or `double`, `uint` → `int64`, `uint64` or `double`,
+`float` → `double`. Everything else needs a conversion function, named
+after the type:
+
+```
+int(x)  uint(x)  int64(x)  uint64(x)  float(x)  double(x)  bool(x)
+```
+
+- Between integer types the value wraps (keeps the low bits): `uint(-1)` is
+  4294967295.
+- Float to integer drops the fraction (rounds toward zero) and saturates at
+  the type's limits: `int(-2.7)` is −2, `int(1e20)` is 2147483647, NaN
+  gives 0. Use `round(x)` first to round to the nearest.
+- `bool(x)` is `x != 0`; `int(b)` is 1 or 0.
+- `int` and `uint` don't mix in one operation (`u > i` is an error): it is
+  unclear which way to convert, so the program says so.
 
 ## Statements
 
@@ -73,10 +130,57 @@ elsif condition then
 else
   …
 end
+
+switch value              // an integer of any type
+case 1:                   // the ':' is optional
+  …
+case 2, 3:                // several values
+  …
+case 10 .. 19:            // a range, both ends included
+  …
+else                      // none of the cases
+  …
+end
+
+return                    // leaves init / loop (the cycle still ends normally)
+f(a, b)                   // call a func for its effect; a result is dropped
 ```
+
+`switch` runs the first matching case only (no fall-through). Case values
+are constants and may not overlap.
 
 There are no loops. Each `loop` block runs once per cycle, so to repeat
 something, count across cycles in a variable.
+
+## Functions
+
+```
+func average(a: float, b: float): float
+  var s = a + b            // a local variable
+  return s / 2.0
+end
+
+func report(level: int)    // no result
+  if level > 900 then
+    alarm = true
+  end
+end
+```
+
+- Functions go after the declarations, before `init`/`loop`. Parameters and
+  the result have a type; `func f(x: int)` without `: type` returns nothing.
+- `var` inside a function makes a local variable. It starts afresh at every
+  call (`var n : int` is 0 each time); keep a value from call to call in a
+  global. A `timer` inside a function is local too, but keeps running
+  between calls like any timer. Locals and parameters may reuse a global
+  name; inside the function the local one is meant.
+- Functions read and write global variables and IO.
+- A function may call any other function, but not itself, directly or
+  through others: recursion is an error, so every scan is sure to finish.
+  Calls may nest 8 deep.
+- A function with a result that can reach its `end` without `return` gets
+  a warning, and then returns 0.
+- Functions the program doesn't call are checked but not put on the device.
 
 ## Operators, lowest to highest precedence
 
@@ -85,16 +189,18 @@ something, count across cycles in a variable.
 | `or` | bool |
 | `and` | bool |
 | `not` | bool |
-| `==  !=  <  <=  >  >=` | int (`==`/`!=` also bool); no chaining |
-| `\|  ^` | int, bitwise |
-| `&` | int, bitwise |
-| `<<  >>` | int (`>>` is arithmetic) |
-| `+  -` | int |
-| `*  /  %` | int (division truncates toward zero) |
-| unary `-  ~` | int |
+| `==  !=  <  <=  >  >=` | numbers (`==`/`!=` also bool); no chaining |
+| `\|  ^` | integers, bitwise |
+| `&` | integers, bitwise |
+| `<<  >>` | integers |
+| `+  -` | numbers |
+| `*  /  %` | numbers (integer division truncates toward zero) |
+| unary `-  ~` | numbers / integers |
 
-`and`/`or` always evaluate both sides. Stateful functions like `rise()`
-therefore update their state every cycle, whatever the other side is.
+Both sides of a binary operator have the same type, after the automatic
+conversions above. `and`/`or` always evaluate both sides. Stateful
+functions like `rise()` therefore update their state every cycle, whatever
+the other side is.
 
 ## Built-in functions
 
@@ -106,7 +212,24 @@ therefore update their state every cycle, whatever the other side is.
 | `tof(t, in, time)` | Off-delay: true while `in` is true and for `time` ms after it goes false |
 | `blink(t, time)` | Square wave: true for `time`, false for `time`, … (starts true) |
 | `elapsed(t)` | Elapsed ms of timer `t` |
-| `min(a, b)`, `max(a, b)`, `abs(x)`, `clamp(x, lo, hi)` | int helpers |
+| `min(a, b)`, `max(a, b)`, `abs(x)`, `clamp(x, lo, hi)` | any number type |
+| `map(x, in_lo, in_hi, out_lo, out_hi)` | rescale an `int` linearly, e.g. `map(pot, 0, 1000, 0, 255)` |
+| `mapf(x, in_lo, in_hi, out_lo, out_hi)` | the same for `float` |
+| `pwm_freq(out, hz)` | set the frequency of a `pwm` output (0 = the board's default) |
+
+Math library, for `float` and `double` (the result has the argument's type):
+
+| Function | Result |
+|---|---|
+| `sqrt(x)`, `pow(x, y)`, `exp(x)`, `ln(x)`, `log10(x)` | roots, powers, logarithms |
+| `sin(x)`, `cos(x)`, `tan(x)` | trigonometry, `x` in radians |
+| `asin(x)`, `acos(x)`, `atan(x)`, `atan2(y, x)` | inverse trigonometry, in radians |
+| `floor(x)`, `ceil(x)`, `trunc(x)` | round down, up, toward zero |
+| `round(x)` | round to nearest, halves away from zero (`round(-2.5)` is −3.0) |
+
+`sqrt`, `floor`, `ceil`, `trunc` and `round` give exactly the same result on
+every device and in the simulator. The others come from the device's C
+library and may differ from the simulator in the last digit.
 
 Each `rise`/`fall` call keeps its own hidden state, which it updates only
 when the call is evaluated. Calls inside an `if` body or an `elsif`
@@ -118,14 +241,24 @@ late. A timer's elapsed time stops at its preset, so any preset up to
 2147483647 ms works without overflowing; a preset of 0 or less is reached at
 once.
 
+## What the device must support
+
+64-bit integers, `float`, `double` and the math library can each be left
+out of a firmware build to save flash (see [PORTING.md](PORTING.md)). The
+compiler records what a program uses; a device without it refuses the
+program ("the program needs a feature this firmware was built without"), and the
+IDE says so before uploading. The firmware in this repository supports
+everything, except `double` on AVR boards (Arduino Uno).
+
 ## Errors and warnings
 
 The compiler stops at the first error and points at its line and column.
 Warnings cover variables that are never read, outputs that are never
-assigned, unused or shared timers, and conditions that are always true or
-always false.
+assigned, unused or shared timers, constant expressions that overflow, and
+conditions that are always true or always false.
 
 To keep the compiler (and the IDE, which compiles as you type) safe from
 pathological sources, brackets, unary operators and `if` blocks may nest at
 most 100 deep, and one expression may chain at most 1000 binary operators.
-Split longer expressions with a variable.
+Split longer expressions with a variable. The compiler also refuses a
+program whose worst-case scan would run more than 1,000,000 instructions.

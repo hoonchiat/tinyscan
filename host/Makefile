@@ -7,10 +7,10 @@ INC = -I$(SRC)
 all: tsrun tsdev
 
 tsrun: tsrun.c $(SRC)/tinyscan_vm.c $(SRC)/tinyscan.h
-	$(CC) $(CFLAGS) $(INC) -o $@ tsrun.c $(SRC)/tinyscan_vm.c
+	$(CC) $(CFLAGS) $(INC) -o $@ tsrun.c $(SRC)/tinyscan_vm.c -lm
 
 tsdev: tsdev.c $(SRC)/tinyscan_vm.c $(SRC)/ts_runtime.c $(SRC)/ts_runtime.h
-	$(CC) $(CFLAGS) $(INC) -o $@ tsdev.c $(SRC)/tinyscan_vm.c $(SRC)/ts_runtime.c
+	$(CC) $(CFLAGS) $(INC) -o $@ tsdev.c $(SRC)/tinyscan_vm.c $(SRC)/ts_runtime.c -lm
 
 # Size of the device-side code, as a rough guide (host compiler, -Os).
 size:

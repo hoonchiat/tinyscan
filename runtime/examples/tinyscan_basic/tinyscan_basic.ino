@@ -6,18 +6,39 @@
  * 3. Open the TinyScan IDE, choose Device, Connect, Upload.
  *
  * The program is kept in EEPROM (or the core's emulated EEPROM) and starts
- * again after power-up. Digital inputs use INPUT_PULLUP and are active-low
- * (a button to GND reads as true). Analog outputs take 0..1000 (= 0..100 %
- * PWM duty).
+ * again after power-up. The IO follows the TinyScan standard (docs/IO_MAP.md),
+ * so a program runs the same on every board:
+ * - DI: INPUT_PULLUP, active-low (a button to GND reads as true).
+ * - AI: 0..1000 = 0 .. full scale of the ADC.
+ * - AO: 0..1000 = 0..100 % PWM duty (analogWrite).
+ * - PWM slots (own frequency): none here, as Arduino cores have no portable
+ *   way to set a pin's PWM frequency.
+ * The default pin tables are for an Arduino Uno/Nano and a Raspberry Pi Pico;
+ * if you change them, change the board profile in ide/js/boards.js too.
  */
 #include <TinyScan.h>
 #include <EEPROM.h>
 
 /* ---- IO map: slot number -> Arduino pin ---- */
+#if defined(ARDUINO_ARCH_RP2040)
+/* Raspberry Pi Pico: DO7 = on-board LED (GP25) */
+static const uint8_t DI_PINS[] = { 2, 3, 4, 5, 6, 7, 8, 9 };
+static const uint8_t DO_PINS[] = { 10, 11, 12, 13, 14, 15, 16, 25 };
+static const uint8_t AI_PINS[] = { 26, 27, 28 };
+static const uint8_t AO_PINS[] = { 18, 19, 20, 21 };
+#else
+/* Arduino Uno/Nano: DO0 = on-board LED (D13); AO pins are PWM capable */
 static const uint8_t DI_PINS[] = { 2, 3, 4, 5 };
 static const uint8_t DO_PINS[] = { 13, 12, 8, 7 };
-static const uint8_t AI_PINS[] = { A0, A1 };
-static const uint8_t AO_PINS[] = { 9, 10 }; /* PWM capable pins */
+static const uint8_t AI_PINS[] = { A0, A1, A2, A3 };
+static const uint8_t AO_PINS[] = { 9, 10, 6, 11 };
+#endif
+/* highest analogRead() value: 1023 for the 10-bit default of most cores */
+#if defined(ARDUINO_ARCH_ESP32)
+#define AI_FULL_SCALE 4095L
+#else
+#define AI_FULL_SCALE 1023L
+#endif
 
 /* ---- optional write protection (a key switch or jumper to GND) ----
  * Set to a pin number to refuse uploads and other changes from the IDE
@@ -46,8 +67,11 @@ extern "C" {
 int32_t ts_hal_read(uint8_t kind, uint8_t ch)
 {
     if (kind == TS_IO_DI) return digitalRead(DI_PINS[ch]) == LOW;
-    return analogRead(AI_PINS[ch]);
+    /* standard range 0..1000, rounded */
+    return (int32_t)((analogRead(AI_PINS[ch]) * 1000L + AI_FULL_SCALE / 2) / AI_FULL_SCALE);
 }
+
+void ts_hal_pwm(uint8_t ch, int32_t duty, int32_t freq_hz) { (void)ch; (void)duty; (void)freq_hz; }
 
 void ts_hal_write(uint8_t kind, uint8_t ch, int32_t v)
 {

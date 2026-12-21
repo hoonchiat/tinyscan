@@ -133,10 +133,13 @@ static void handle(uint8_t cmd, const uint8_t *p, uint8_t n)
         wr16(out + 3, cfg.prog_max);
         wr16(out + 5, cfg.mem.vars_max);
         out[7] = cfg.mem.stack_max;
-        memcpy(out + 8, cfg.mem.n_ch, TS_IO_KINDS);
+        memcpy(out + 8, cfg.mem.n_ch, 4); /* DI DO AI AO */
         out[12] = state;
         out[13] = (uint8_t)((cfg.unlocked ? TS_INFO_PROTECTED : 0u) | (locked() ? TS_INFO_LOCKED : 0u));
-        reply(cmd, out, 14);
+        out[14] = cfg.mem.n_ch[TS_IO_PWM];
+        out[15] = TS_FEATURES;
+        out[16] = TS_CALL_MAX;
+        reply(cmd, out, 17);
         return;
     case TS_CMD_STATUS:
         out[0] = TS_OK;

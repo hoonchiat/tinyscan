@@ -93,9 +93,12 @@ export class Link {
     const r = need(await this.request(CMD.INFO), 13);
     return {
       proto: r[1], imageVersion: r[2], progMax: rd16(r, 3), varsMax: rd16(r, 5), stackMax: r[7],
-      ch: [r[8], r[9], r[10], r[11]], state: r[12],
+      // DI DO AI AO PWM channel counts (firmware before protocol 2 has no PWM)
+      ch: [r[8], r[9], r[10], r[11], r[14] ?? 0], state: r[12],
       // older firmware sends no flags byte
       protected: !!(r[13] & 1), locked: !!(r[13] & 2),
+      // value types and math the firmware was built with (TS_F_*), deepest call chain
+      features: r[15] ?? 0, callMax: r[16] ?? 0,
     };
   }
   async status() {

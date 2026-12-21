@@ -1,6 +1,7 @@
 // Smoke test of the ESP32 firmware in Espressif's QEMU, over UART0, using the IDE's link code.
-// It checks: INFO, upload, running at the programmed cycle, and that the program comes back
-// from NVS after a power cycle. (QEMU does not model GPIO/ADC pins.)
+// It checks: INFO, upload, running at the programmed cycle, typed values, functions and PWM
+// against the simulator, and that the program comes back from NVS after a power cycle.
+// (QEMU does not model GPIO/ADC pins.)
 //
 //   idf.py build
 //   cd build && esptool.py --chip esp32 merge_bin --fill-flash-size 4MB -o flash.bin @flash_args && cd ..
@@ -9,6 +10,8 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { Link } from '../../ide/js/protocol.js';
+import { VM } from '../../ide/js/vm.js';
+import { T, fromCells } from '../../ide/js/num.js';
 import { compile } from '../../ide/js/compiler.js';
 
 const flash = process.argv[2];
@@ -37,7 +40,8 @@ async function info(link) {
 }
 
 const src = readFileSync(new URL('../../ide/examples/blink.tsn', import.meta.url), 'utf8');
-const r = compile(src, { name: 'esp32', DI: 4, DO: 4, AI: 4, AO: 2 });
+const BOARD = { name: 'esp32', DI: 5, DO: 4, AI: 4, AO: 2, PWM: 2 };
+const r = compile(src, BOARD);
 if (!r.ok) throw new Error(JSON.stringify(r.errors));
 const slot = (n) => r.symbols.find((s) => s.name === n).slot;
 
@@ -45,6 +49,55 @@ let q = boot();
 let { s, link } = await connect();
 const i1 = await info(link);
 console.log('boot 1 info:', JSON.stringify(i1));
+if (i1.proto !== 2 || i1.imageVersion !== 2 || i1.ch[4] !== 2 || i1.features !== 15 || i1.callMax !== 8) fail('INFO: expected protocol 2, 2 PWM channels, all features, 8 calls');
+
+// Typed values, a function, the math library and PWM, stepped cycle by cycle on the
+// device and in the simulator. Integers must match exactly; the math library's
+// results within a few ulp (newlib vs JavaScript).
+const tsrc = `cycle 10ms
+output m : pwm @ PWM0
+var n = 0
+var f : float = 0.0
+var d : double = 0.0
+var l : int64 = 1
+var w : uint64 = 0
+func step(x: double): double
+  return sqrt(x) + sin(x) / 3.0
+end
+init
+  pwm_freq(m, 25000)
+end
+loop
+  n = n + 1
+  d = step(double(n))
+  f = float(d) * 2.5
+  l = l * 3 + int64(n)
+  w = uint64(l) * 7
+  m = n * 37 % 1001
+end
+`;
+const tr = compile(tsrc, BOARD);
+if (!tr.ok) throw new Error(JSON.stringify(tr.errors));
+await link.upload(tr.image, { run: false });
+const N = 45;
+for (let k = 0; k < N; k++) await link.step();
+const sym = (n) => tr.symbols.find((x) => x.name === n);
+const nv = tr.stats.vars, dev = await link.readVars(0, nv);
+const vm = new VM(tr.image, { read: () => 0, write: () => {} });
+vm.reset();
+for (let k = 0; k < N; k++) vm.cycle();
+const val = (vars, n, t) => fromCells(t, vars[sym(n).slot], vars[sym(n).slot + 1]);
+for (const [n, t] of [['n', T.I32], ['l', T.I64], ['w', T.U64], ['m', T.I32]]) {
+  const a = val(dev, n, t), b = val(vm.vars, n, t);
+  console.log(`  ${n}: device ${a}, simulator ${b}`);
+  if (a !== b) fail(`${n} differs`);
+}
+if (dev[sym('m').slot + 1] !== 25000) fail('PWM frequency slot');
+for (const [n, t, eps] of [['d', T.F64, 2 ** -50], ['f', T.F32, 2 ** -21]]) {
+  const a = val(dev, n, t), b = val(vm.vars, n, t);
+  console.log(`  ${n}: device ${a}, simulator ${b}`);
+  if (Math.abs(a - b) > eps * Math.abs(b)) fail(`${n} differs by more than a few ulp`);
+}
 await link.upload(r.image, { run: true });
 await sleep(1500);
 const st = await link.status();

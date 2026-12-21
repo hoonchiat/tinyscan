@@ -20,7 +20,7 @@ if (!src) { console.error('usage: tsc prog.tsn [-o prog.tsb] [-l] [--board DI,DO
 const r = compile(readFileSync(src, 'utf8'), board);
 for (const d of [...r.errors, ...r.warnings]) console.error(`${src}:${d.line}:${d.col}: ${d.severity}: ${d.msg}`);
 if (!r.ok) process.exit(1);
-if (list) console.log(disassemble(r.image, r.symbols, r.lineMap));
+if (list) console.log(disassemble(r.image, r.symbols, r.lineMap, r.functions));
 out ??= src.replace(/\.tsn$/, '') + '.tsb';
 writeFileSync(out, r.image);
 const s = r.stats;

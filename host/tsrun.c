@@ -20,6 +20,7 @@ static int32_t in_di[256], in_ai[256];
 
 int32_t ts_hal_read(uint8_t kind, uint8_t chan) { return kind == TS_IO_DI ? in_di[chan] : in_ai[chan]; }
 void ts_hal_write(uint8_t kind, uint8_t chan, int32_t value) { (void)kind; (void)chan; (void)value; }
+void ts_hal_pwm(uint8_t chan, int32_t duty, int32_t freq) { (void)chan; (void)duty; (void)freq; }
 
 typedef struct { long cyc; int kind; int chan; long val; } stim_t;
 
