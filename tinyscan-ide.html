@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="tinyscan-build" content="aee1a61 2026-12-21">
+<meta name="tinyscan-build" content="bbab157 2026-12-21">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Only this folder's own files may run or load: no inline script, no other sites. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ye6cMawnLi5Yh0CAGY99t9an+DS2wnOrFZDtrJBroU0='; style-src 'sha256-bzY3Jz202eSdrw8QvInk3B9r5z6WMHuXXLtuaLvjqwA='; img-src data: blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9e7xNXF2tQz7nSkj+P/Xp2s02b6cuCVcCXeQ+WMfne8='; style-src 'sha256-PFgmru8FAXFbRmscSMkfJgxi29lK6RVYSW+DqTaroGE='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
 <title>TinyScan IDE</title>
 <style>
 :root {
@@ -70,12 +70,21 @@ main { flex: 1; display: flex; min-height: 0; }
 .editor .l-err { background: rgba(255,107,107,.10); text-decoration: underline wavy rgba(255,107,107,.7); text-underline-offset: 4px; }
 .editor .l-warn { background: rgba(242,193,78,.06); }
 .editor .l-exec { background: var(--exec); }
+.editor .ac { position: absolute; z-index: 15; list-style: none; margin: 0; padding: 2px; width: 340px; max-height: 220px; overflow: auto; background: #0d0f12; border: 1px solid var(--line); border-radius: 5px; box-shadow: 0 4px 14px rgba(0,0,0,.5); font: 12px var(--mono); }
+.editor .ac[hidden] { display: none; }
+.editor .ac li { display: flex; gap: 6px; align-items: baseline; padding: 2px 6px; border-radius: 3px; cursor: pointer; white-space: nowrap; }
+.editor .ac li.on { background: rgba(79,179,255,.25); }
+.editor .ac-k { width: 12px; color: var(--muted); text-align: center; }
+.editor .ac-l { color: var(--text); }
+.editor .ac-d { color: var(--muted); overflow: hidden; text-overflow: ellipsis; flex: 1; text-align: right; }
 .t-kw { color: #c792ea; } .t-decl { color: #82aaff; } .t-type { color: #ffcb6b; } .t-fn { color: #89ddff; }
 .t-num { color: #f78c6c; } .t-time { color: #f78c6c; font-style: italic; } .t-io { color: #5fd38d; font-weight: 600; }
 .t-com { color: #637083; font-style: italic; } .t-id { color: #d8dee9; }
 
 /* bottom tabs */
-.bottom { height: 230px; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: var(--panel); }
+.split { height: 5px; flex: none; cursor: row-resize; background: var(--line); }
+.split:hover, .split:focus-visible, .split.drag { background: var(--accent, #4fb3ff); outline: none; }
+.bottom { height: 230px; flex: none; display: flex; flex-direction: column; border-top: 1px solid var(--line); background: var(--panel); }
 .tabs { display: flex; gap: 2px; padding: 4px 6px 0; border-bottom: 1px solid var(--line); }
 .tabs button { border: 0; border-radius: 5px 5px 0 0; background: transparent; color: var(--muted); }
 .tabs button.on { background: var(--panel2); color: var(--text); }
@@ -84,6 +93,25 @@ main { flex: 1; display: flex; min-height: 0; }
 .badge.warn { background: var(--warn); color: #222; }
 .tab-body { flex: 1; overflow: auto; padding: 6px 10px; }
 .tab-body[hidden] { display: none; }
+.tab-body.ai { display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; }
+.tab-body.ai[hidden] { display: none; }
+.ai-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.ai-head #aiModel { width: 190px; }
+.ai-head #aiKey { width: 200px; }
+.ai-remember { color: var(--muted); font-size: 12px; display: flex; gap: 3px; align-items: center; }
+.ai-log { flex: 1; overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.ai-log .m { padding: 6px 8px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4; }
+.ai-log .m.user { background: var(--panel2); align-self: flex-end; max-width: 80%; }
+.ai-log .m.bot { background: #12151a; border: 1px solid var(--line); }
+.ai-log .m.err { color: var(--err); }
+.ai-log .m.note, .ai-log .tool { color: var(--muted); font-size: 12px; }
+.ai-log .tool { font-family: var(--mono); padding: 0 8px; cursor: pointer; white-space: pre-wrap; }
+.ai-log .tool.err { color: var(--warn); }
+.ai-log pre { margin: 6px 0; padding: 6px 8px; background: #0d0f12; border-radius: 4px; overflow: auto; white-space: pre; font: 12px var(--mono); }
+.ai-log .code-bar { display: flex; gap: 6px; justify-content: flex-end; }
+.ai-log .hint { color: var(--muted); padding: 6px 8px; white-space: pre-wrap; }
+.ai-input { display: flex; gap: 6px; }
+.ai-input textarea { flex: 1; resize: none; font: inherit; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 5px 8px; }
 #problems { list-style: none; margin: 0; padding: 0; font-family: var(--mono); }
 #problems li { padding: 3px 4px; cursor: pointer; border-radius: 3px; }
 #problems li:hover { background: var(--panel2); }
@@ -219,13 +247,15 @@ dialog#flashDlg::backdrop { background: rgba(0,0,0,.55); }
 <main>
   <section class="left">
     <div id="editor"></div>
-    <div class="bottom">
+    <div class="split" id="split" role="separator" aria-orientation="horizontal" aria-label="Resize the editor and the bottom panel" tabindex="0" title="Drag to resize (double-click: default size)"></div>
+    <div class="bottom" id="bottom">
       <nav class="tabs" id="bottomTabs">
         <button data-tab="problems" class="on">Problems <span id="probCount" class="badge"></span></button>
         <button data-tab="trace">Trace</button>
         <button data-tab="bytecode">Bytecode</button>
         <button data-tab="log">Device log</button>
         <button data-tab="help">Language</button>
+        <button data-tab="ai" title="AI assistant: Claude, Gemini or ChatGPT with your own API key">✦ AI</button>
       </nav>
       <div class="tab-body" id="tab-problems"><ul id="problems"></ul></div>
       <div class="tab-body" id="tab-trace" hidden>
@@ -235,6 +265,22 @@ dialog#flashDlg::backdrop { background: rgba(0,0,0,.55); }
       <div class="tab-body" id="tab-bytecode" hidden><pre id="bytecode"></pre></div>
       <div class="tab-body" id="tab-log" hidden><pre id="log"></pre></div>
       <div class="tab-body" id="tab-help" hidden><div id="help" class="help"></div></div>
+      <div class="tab-body ai" id="tab-ai" hidden>
+        <div class="ai-head">
+          <select id="aiProvider" title="AI provider"></select>
+          <input id="aiModel" list="aiModels" spellcheck="false" title="Model (type a name, or press ↻ to list the models your key can use)">
+          <datalist id="aiModels"></datalist>
+          <button id="aiListModels" title="List the models your key can use">↻</button>
+          <input id="aiKey" type="password" autocomplete="off" spellcheck="false" title="Your API key for this provider: sent only to the provider">
+          <label class="ai-remember" title="Keep the key in this browser (localStorage). Otherwise it is forgotten when the page closes."><input type="checkbox" id="aiRemember"> remember</label>
+          <button id="aiNew" title="Start a new conversation">New chat</button>
+        </div>
+        <div id="aiLog" class="ai-log" aria-live="polite"></div>
+        <div class="ai-input">
+          <textarea id="aiText" rows="2" placeholder="Ask for a program or a change, e.g. “blink LED faster while the button is held”. Enter sends, Shift+Enter is a new line."></textarea>
+          <button id="aiSend" class="primary">Send</button>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -313,6 +359,8 @@ const { VM } = await __req("js/vm.js");
 const { IO, IO_NAMES, ERR, STATE_NAMES, IMAGE_VERSION, IMAGE_VERSION_MIN } = await __req("js/opcodes.js");
 const { T, F, fromCells, toCells, formatValue } = await __req("js/num.js");
 const { Editor } = await __req("js/editor.js");
+const { complete } = await __req("js/complete.js");
+const { initAI } = await __req("js/aipanel.js");
 const { disassemble } = await __req("js/disasm.js");
 const { SerialDevice, serialSupported, findPort } = await __req("js/serial.js");
 const { VERSION } = await __req("js/version.js");
@@ -321,6 +369,7 @@ const $ = (s) => document.querySelector(s);
 const STORE_KEY = 'tinyscan.source';
 const RETAIN_KEY = 'tinyscan.retain';
 const BP_KEY = 'tinyscan.breakpoints';
+const SPLIT_KEY = 'tinyscan.bottomHeight';
 const MAX_SOURCE_BYTES = 1 << 20;   // a source over 1 MB is not a TinyScan program
 
 // Saved breakpoints come from localStorage, which anything on this origin can
@@ -362,6 +411,7 @@ const editor = new Editor($('#editor'), {
     editor.setBreakpoints(S.breakpoints);
   },
   onHover: (h) => showHover(h),
+  complete: (text, pos) => complete(text, pos, S.board),
   onHistory: () => { $('#btnUndo').disabled = !editor.canUndo; $('#btnRedo').disabled = !editor.canRedo; },
 });
 editor.setBreakpoints(S.breakpoints);
@@ -1130,6 +1180,43 @@ function drawTrace() {
   });
 }
 
+// ------------------------------------------------------------------ editor / bottom panel splitter
+const BOTTOM_DEFAULT = 230;
+let bottomH = Number(localStorage.getItem(SPLIT_KEY)) || BOTTOM_DEFAULT;
+// keep at least 80 px of editor and 34 px of panel (the tab row)
+function setBottom(h) {
+  const left = $('.left').clientHeight || window.innerHeight;
+  bottomH = Math.round(Math.max(34, Math.min(h, left - 80)));
+  $('#bottom').style.height = `${bottomH}px`;
+  $('#split').setAttribute('aria-valuenow', String(bottomH));
+}
+function initSplit() {
+  const sp = $('#split');
+  setBottom(bottomH);
+  const save = () => { localStorage.setItem(SPLIT_KEY, String(bottomH)); drawTrace(); };
+  sp.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    sp.setPointerCapture(e.pointerId);
+    sp.classList.add('drag');
+    const y0 = e.clientY, h0 = bottomH;
+    const move = (ev) => setBottom(h0 + y0 - ev.clientY);
+    const up = () => { sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); sp.classList.remove('drag'); save(); };
+    sp.addEventListener('pointermove', move);
+    sp.addEventListener('pointerup', up);
+  });
+  sp.addEventListener('dblclick', () => { setBottom(BOTTOM_DEFAULT); save(); });
+  sp.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 100 : 20;
+    if (e.key === 'ArrowUp') setBottom(bottomH + step);
+    else if (e.key === 'ArrowDown') setBottom(bottomH - step);
+    else if (e.key === 'Home') setBottom(10000);
+    else if (e.key === 'End') setBottom(0);
+    else return;
+    e.preventDefault();
+    save();
+  });
+}
+
 // ------------------------------------------------------------------ hover values
 function showHover(h) {
   const tip = $('#hoverTip');
@@ -1292,6 +1379,18 @@ async function init() {
   examples = examples.map((e) => { if (typeof e === 'string') return e; exampleBoards[e.name] = e.board; return e.name; });
   $('#example').innerHTML = '<option value="">Examples…</option>' + examples.map((e) => `<option>${e}</option>`).join('');
   $('#example').onchange = (e) => { if (e.target.value) loadExample(e.target.value); e.target.value = ''; };
+  initAI({
+    getSource: () => editor.value,
+    setSource: (text) => { editor.value = text; localStorage.setItem(STORE_KEY, text); doCompile(); },
+    board: () => S.board,
+    examples: async () => examples,
+    example: async (name) => {
+      if (!examples.includes(name)) throw new Error(`no example ${name}`);
+      const r = await fetch(`examples/${name}.tsn`);
+      if (!r.ok) throw new Error(r.statusText);
+      return r.text();
+    },
+  });
 
   $('#board').onchange = (e) => { S.board = BOARDS[Number(e.target.value)]; S.build = null; doCompile(); };
   $('#tgtSim').onclick = () => setTarget('sim');
@@ -1354,7 +1453,8 @@ async function init() {
     else if (e.key === 'r' && (e.ctrlKey || e.metaKey) && !e.shiftKey) { e.preventDefault(); act.reset(); }
     else if (e.key === 's' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('#btnSave').click(); }
   });
-  window.addEventListener('resize', () => drawTrace());
+  window.addEventListener('resize', () => { setBottom(bottomH); drawTrace(); });
+  initSplit();
 
   const saved = localStorage.getItem(STORE_KEY);
   if (saved) { editor.value = saved; doCompile(); } else await loadExample('heater');
@@ -3807,8 +3907,12 @@ __defs["js/editor.js"] = async (exports) => {
 // Undo/redo is the editor's own (Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z): the browser's
 // undo doesn't see edits made from script (auto-indent, Tab, loading a file).
 // Typing is grouped into words; every other edit is one step.
+//
+// Autocomplete: a list opens while a name is typed, after "@" and after ":"
+// (or with Ctrl+Space). Up/Down choose, Enter or Tab accept, Esc closes.
 
 const { KEYWORDS, BUILTINS, TYPE_WORDS, CONSTANTS } = await __req("js/compiler.js");
+const { expand } = await __req("js/complete.js");
 
 const TYPES = new Set([...TYPE_WORDS, 'pwm', 'timer']);
 const DECLS = new Set(['input', 'output', 'var', 'const', 'program', 'cycle', 'func']);
@@ -3853,8 +3957,10 @@ function highlight(text) {
 }
 
 class Editor {
-  constructor(root, { onChange, onToggleBreakpoint, onHover, onHistory } = {}) {
+  constructor(root, { onChange, onToggleBreakpoint, onHover, onHistory, complete } = {}) {
     this.root = root;
+    this.complete = complete; // (text, pos) -> { from, to, items } | null
+    this.ac = null;           // the open completion list
     this.onChange = onChange;
     this.onHistory = onHistory;
     this.hist = [];      // [{ v, s, e }]: text and selection after each step
@@ -3871,13 +3977,22 @@ class Editor {
     this.gutter = root.querySelector('.gutter');
     this.pre = root.querySelector('pre');
     this.ta = root.querySelector('textarea');
-    this.ta.addEventListener('input', (e) => { this.record(e.inputType, e.data); this.render(); this.onChange?.(this.value); });
+    this.ta.addEventListener('input', (e) => {
+      this.record(e.inputType, e.data);
+      this.render();
+      this.onChange?.(this.value);
+      if (e.inputType === 'insertText') this.suggest(false);
+      else if (this.ac && e.inputType === 'deleteContentBackward') this.suggest(false);
+      else this.closeComplete();
+    });
+    this.ta.addEventListener('blur', () => this.closeComplete());
+    this.ta.addEventListener('mousedown', () => this.closeComplete());
     // the browser's own undo (Edit menu, context menu): use ours instead
     this.ta.addEventListener('beforeinput', (e) => {
       if (e.inputType === 'historyUndo') { e.preventDefault(); this.undo(); }
       else if (e.inputType === 'historyRedo') { e.preventDefault(); this.redo(); }
     });
-    this.ta.addEventListener('scroll', () => this.syncScroll());
+    this.ta.addEventListener('scroll', () => { this.syncScroll(); this.closeComplete(); });
     this.ta.addEventListener('keydown', (e) => this.key(e));
     this.ta.addEventListener('mousemove', (e) => this.hover(e));
     this.ta.addEventListener('mouseleave', () => this.onHover?.(null));
@@ -4032,11 +4147,112 @@ class Editor {
     this.onHover({ word: text.slice(a, b), x: e.clientX, y: e.clientY });
   }
 
+  // ---- autocomplete
+  suggest(force) {
+    const ta = this.ta;
+    if (!this.complete || ta.selectionStart !== ta.selectionEnd) { this.closeComplete(); return; }
+    const pos = ta.selectionStart, v = ta.value;
+    const r = this.complete(v, pos);
+    // open by itself only once a name is being typed, or right after @ or :
+    const typed = pos > 0 && /\w/.test(v[pos - 1]) && !/[0-9]/.test(v.slice(r?.from ?? pos, pos)[0] ?? '');
+    const sign = /[@:]\s*$/.test(v.slice(v.lastIndexOf('\n', pos - 1) + 1, pos));
+    if (!r || (!force && !typed && !sign)) { this.closeComplete(); return; }
+    const keep = this.ac?.items[this.ac.sel]?.label;
+    const sel = Math.max(0, r.items.findIndex((it) => it.label === keep));
+    this.ac = { ...r, sel };
+    this.drawComplete(pos);
+  }
+
+  drawComplete(pos) {
+    let el = this.root.querySelector('.ac');
+    if (!el) {
+      el = document.createElement('ul');
+      el.className = 'ac';
+      el.setAttribute('role', 'listbox');
+      el.addEventListener('mousedown', (e) => {
+        e.preventDefault(); // keep the focus in the text
+        const li = e.target.closest('li');
+        if (li) { this.ac.sel = Number(li.dataset.i); this.acceptComplete(); }
+      });
+      this.root.querySelector('.code').appendChild(el);
+    }
+    el.textContent = '';
+    this.ac.items.forEach((it, i) => {
+      const li = document.createElement('li');
+      li.dataset.i = i;
+      li.setAttribute('role', 'option');
+      if (i === this.ac.sel) { li.className = 'on'; li.setAttribute('aria-selected', 'true'); }
+      const k = document.createElement('span');
+      k.className = `ac-k ac-${it.kind}`;
+      k.textContent = { builtin: 'ƒ', func: 'ƒ', snippet: '⌗', keyword: 'k', type: 'T', slot: '@', const: 'c', timer: 't', input: 'i', output: 'o' }[it.kind] ?? 'v';
+      const l = document.createElement('span');
+      l.className = 'ac-l';
+      l.textContent = it.label;
+      const d = document.createElement('span');
+      d.className = 'ac-d';
+      d.textContent = it.detail ?? '';
+      li.append(k, l, d);
+      el.appendChild(li);
+    });
+    // under the cursor
+    const v = this.ta.value;
+    const ls = v.lastIndexOf('\n', pos - 1) + 1;
+    const line = v.slice(0, ls).split('\n').length - 1;
+    const { lh, padT, padL, cw } = this.metrics();
+    const x = padL + (this.ac.from - ls) * cw - this.ta.scrollLeft;
+    const y = padT + (line + 1) * lh - this.ta.scrollTop;
+    const box = this.root.querySelector('.code');
+    el.style.left = `${Math.max(0, Math.min(x, box.clientWidth - 340))}px`;
+    el.hidden = false;
+    const below = box.clientHeight - y;
+    if (below < 180 && y > below) { el.style.top = ''; el.style.bottom = `${box.clientHeight - y + lh + 2}px`; } else { el.style.bottom = ''; el.style.top = `${y + 2}px`; }
+    el.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  closeComplete() {
+    this.ac = null;
+    const el = this.root.querySelector('.ac');
+    if (el) el.hidden = true;
+  }
+
+  acceptComplete() {
+    const { from, to, items, sel } = this.ac;
+    const ta = this.ta, v = ta.value;
+    const ls = v.lastIndexOf('\n', from - 1) + 1;
+    const indent = /^[ \t]*/.exec(v.slice(ls))[0];
+    const { text, cursor } = expand(items[sel], indent, v[to]);
+    ta.setRangeText(text, from, to, 'end');
+    ta.setSelectionRange(from + cursor, from + cursor);
+    this.closeComplete();
+    this.record('complete');
+    this.render();
+    this.onChange?.(this.value);
+  }
+
   key(e) {
     const ta = this.ta;
     const { selectionStart: s, selectionEnd: en, value: v } = ta;
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+    if (this.ac && !mod && !e.altKey) {
+      const n = this.ac.items.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        this.ac.sel = (this.ac.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+        this.drawComplete(s);
+        return;
+      }
+      // Enter after a word that is already complete is a new line (Tab still
+      // expands a snippet such as "loop")
+      const exact = this.ac.items[this.ac.sel].label === v.slice(this.ac.from, s);
+      if (e.key === 'Enter' && exact) this.closeComplete();
+      else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); this.acceptComplete(); return; }
+      if (e.key === 'Escape') { e.preventDefault(); this.closeComplete(); return; }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End' || e.key === 'PageUp' || e.key === 'PageDown') this.closeComplete();
+    }
+    if (mod && e.key === ' ') {
+      e.preventDefault();
+      this.suggest(true);
+    } else if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
       e.preventDefault();
       if (e.shiftKey) this.redo(); else this.undo();
     } else if (mod && !e.altKey && (e.key === 'y' || e.key === 'Y')) {
@@ -4070,6 +4286,800 @@ class Editor {
 }
 
 Object.assign(exports, { highlight, Editor });
+
+};
+__defs["js/complete.js"] = async (exports) => {
+// Autocomplete for the editor: what may be typed at the cursor.
+//
+// complete(text, pos, board) -> { from, to, items: [{ label, kind, detail, insert }] } or null
+//
+// It reads the declarations straight from the text, so it also works while
+// the program doesn't compile. `insert` may hold "$0", where the cursor goes;
+// lines after the first are indented like the cursor's line.
+
+const { BUILTINS, TYPE_WORDS, CONSTANTS, DEFAULT_BOARD } = await __req("js/compiler.js");
+const { KINDS } = await __req("js/boards.js");
+
+const SNIPPETS = [
+  { label: 'if', detail: 'if … then … end', insert: 'if $0 then\n  \nend' },
+  { label: 'elsif', detail: 'elsif … then', insert: 'elsif $0 then' },
+  { label: 'for', detail: 'for i = 0 to 9 … end', insert: 'for i = 0 to $0\n  \nend' },
+  { label: 'switch', detail: 'switch x case … end', insert: 'switch $0\ncase 0:\n  \nelse\n  \nend' },
+  { label: 'func', detail: 'func name(x: int): int … end', insert: 'func $0(x: int): int\n  return x\nend' },
+  { label: 'loop', detail: 'loop … end', insert: 'loop\n  $0\nend' },
+  { label: 'init', detail: 'init … end', insert: 'init\n  $0\nend' },
+];
+// Words that start a line (statements and declarations).
+const LINE_WORDS = ['program', 'cycle', 'input', 'output', 'var', 'const', 'timer', 'retain', 'end', 'else', 'case', 'return'];
+const DECL_RE = /^\s*(?:retain\s+)?(var|input|output|const|timer)\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?::\s*(\w+)(\s*\[[^\]]*\])?)?(?:\s*@\s*(\w+))?/;
+
+// Every name the program declares, with what it is.
+function declared(text) {
+  const out = new Map();
+  const add = (name, kind, detail, inFn = fn) => { if (!out.has(name)) out.set(name, { label: name, kind, detail, fn: inFn }); };
+  const lines = text.split('\n');
+  let fn = null;
+  for (const raw of lines) {
+    const line = raw.replace(/\/\/.*$/, '');
+    let m = /^\s*func\s+([A-Za-z_]\w*)\s*\(([^)]*)\)\s*(?::\s*(\w+))?/.exec(line);
+    if (m) {
+      fn = m[1];
+      add(m[1], 'func', `func ${m[1]}(${m[2].trim()})${m[3] ? ': ' + m[3] : ''}`, null);
+      for (const p of m[2].split(',')) {
+        const pm = /^\s*([A-Za-z_]\w*)\s*:\s*(\w+)/.exec(p);
+        if (pm) add(pm[1], 'param', `${pm[2]} (parameter of ${fn})`);
+      }
+      continue;
+    }
+    if (fn && /^end\b/.test(line)) fn = null; // a func's end is at column 0
+    m = DECL_RE.exec(line);
+    if (m) {
+      const [, kind, names, type, arr, slot] = m;
+      const vm = /=\s*([^\n]+)$/.exec(line);
+      const t = kind === 'timer' ? 'timer' : (type ?? (vm && /^\s*-?\d+\.\d|^\s*-?\d+e/i.test(vm[1]) ? 'float' : vm && /^\s*(true|false)\b/.test(vm[1]) ? 'bool' : 'int'));
+      const where = fn ? ` (in ${fn})` : '';
+      for (const n of names.split(',').map((x) => x.trim())) {
+        add(n, kind, kind === 'timer' ? 'timer' : `${/^\s*retain/.test(line) ? 'retain ' : ''}${kind} ${t}${arr ? arr.replace(/\s/g, '') : ''}${slot ? ' @ ' + slot : ''}${where}`);
+      }
+      continue;
+    }
+    m = /^\s*for\s+([A-Za-z_]\w*)\s*=/.exec(line);
+    if (m) add(m[1], 'for', 'int (for loop)');
+  }
+  return out;
+}
+
+// The board's IO slots, then its named ones (BOOT, LED …).
+function slotNames(board = DEFAULT_BOARD) {
+  const out = [];
+  for (const k of KINDS) for (let i = 0; i < (board[k] ?? 0); i++) {
+    out.push({ label: `${k}${i}`, kind: 'slot', detail: board.pins?.[k]?.[i] ? `${k}${i} = ${board.pins[k][i]}` : `${k} slot ${i}` });
+  }
+  for (const [name, slot] of Object.entries(board.aliases ?? {})) out.push({ label: name, kind: 'slot', detail: `= ${slot}` });
+  return out;
+}
+
+const PRIO = { input: 0, output: 0, var: 0, const: 0, timer: 0, param: 0, for: 0, func: 0, snippet: 1, keyword: 1, builtin: 2, type: 3, slot: 0 };
+
+// The func the cursor is in (null at the top level).
+function funcAt(text, pos) {
+  let fn = null;
+  for (const line of text.slice(0, pos).split('\n')) {
+    const m = /^\s*func\s+([A-Za-z_]\w*)/.exec(line);
+    if (m) fn = m[1];
+    else if (fn && /^end\b/.test(line)) fn = null;
+  }
+  return fn;
+}
+
+function complete(text, pos, board = DEFAULT_BOARD) {
+  let from = pos;
+  while (from > 0 && /\w/.test(text[from - 1])) from--;
+  let to = pos;
+  while (to < text.length && /\w/.test(text[to])) to++;
+  const word = text.slice(from, pos);
+  const lineStart = text.lastIndexOf('\n', from - 1) + 1;
+  const before = text.slice(lineStart, from);
+  if (/\/\//.test(before) || /^[0-9]/.test(word)) return null; // in a comment, or a number
+
+  let items;
+  if (/@\s*$/.test(before)) items = slotNames(board);
+  else if (/:\s*$/.test(before) && !/^\s*case\b/.test(before)) items = [...TYPE_WORDS, 'pwm'].map((t) => ({ label: t, kind: 'type', detail: 'type' }));
+  else if (/^\s*(?:retain\s+)?(?:var|input|output|const|timer|func|program)\s+$/.test(before) || /^\s*for\s+$/.test(before)) return null; // a new name
+  else {
+    const atLineStart = /^\s*$/.test(before);
+    const here = funcAt(text, lineStart);
+    const names = [...declared(text).values()].filter((d) => !d.fn || d.fn === here);
+    items = [
+      ...names,
+      ...Object.entries(BUILTINS).map(([k, v]) => ({ label: k, kind: 'builtin', detail: v.doc, insert: `${k}($0)` })),
+      ...Object.keys(CONSTANTS).map((k) => ({ label: k, kind: 'const', detail: `built-in constant ${CONSTANTS[k].toFixed(6)}` })),
+      ...[...TYPE_WORDS].map((t) => ({ label: t, kind: 'type', detail: `conversion: ${t}(x)`, insert: `${t}($0)` })),
+      ...['and', 'or', 'not', 'true', 'false', 'then', 'to', 'step'].map((k) => ({ label: k, kind: 'keyword' })),
+      ...(atLineStart ? [...SNIPPETS.map((s) => ({ ...s, kind: 'snippet' })), ...LINE_WORDS.map((k) => ({ label: k, kind: 'keyword' }))] : []),
+    ];
+  }
+  const lw = word.toLowerCase();
+  const seen = new Set();
+  const list = items.filter((it) => {
+    if (seen.has(it.label)) return false;
+    if (lw && !it.label.toLowerCase().startsWith(lw) && !(lw.length >= 2 && it.label.toLowerCase().includes(lw))) return false;
+    seen.add(it.label);
+    return true;
+  });
+  const order = new Map(list.map((it, i) => [it, i]));
+  const pre = (it) => (it.label === word ? -1 : it.label.startsWith(word) ? 0 : 1);
+  list.sort((a, b) => pre(a) - pre(b) || (PRIO[a.kind] ?? 2) - (PRIO[b.kind] ?? 2) || order.get(a) - order.get(b));
+  if (!list.length) return null;
+  // the word is already complete and is the only choice: nothing to offer
+  if (list.length === 1 && list[0].label === text.slice(from, to) && !list[0].insert) return null;
+  return { from, to, items: list.slice(0, 50) };
+}
+
+// The text to insert for an item, and where the cursor ends up (offset in it).
+// nextChar: the character after the word; a call that already has its
+// "(" gets only the name.
+function expand(item, indent = '', nextChar = '') {
+  let s = item.insert ?? item.label;
+  if (nextChar === '(') s = s.replace(/\(\$0\)$/, '');
+  s = s.replace(/\n/g, '\n' + indent);
+  const at = s.indexOf('$0');
+  if (at < 0) return { text: s, cursor: s.length };
+  return { text: s.slice(0, at) + s.slice(at + 2), cursor: at };
+}
+
+Object.assign(exports, { declared, slotNames, complete, expand });
+
+};
+__defs["js/aipanel.js"] = async (exports) => {
+// The AI tab: provider, model, key, and the conversation (ai.js), with the
+// TinyScan tools (aitools.js) plus reading and writing the editor.
+//
+// Keys are sent only to the chosen provider. They stay in memory unless the
+// person ticks "remember" (then localStorage, per provider).
+
+const { Chat, PROVIDERS, listModels } = await __req("js/ai.js");
+const { makeTools, INSTRUCTIONS } = await __req("js/aitools.js");
+
+const K = (s) => `tinyscan.ai.${s}`;
+const get = (k) => { try { return localStorage.getItem(K(k)); } catch { return null; } };
+const set = (k, v) => { try { if (v === null) localStorage.removeItem(K(k)); else localStorage.setItem(K(k), v); } catch { /* storage off */ } };
+
+// ctx: { getSource(), setSource(text), board(), examples(), example(name) }
+function initAI(ctx) {
+  const $ = (s) => document.querySelector(s);
+  const prov = $('#aiProvider'), model = $('#aiModel'), key = $('#aiKey'), remember = $('#aiRemember');
+  const log = $('#aiLog'), text = $('#aiText'), send = $('#aiSend');
+  const keys = {}; // provider -> key, this page only
+  const tools = makeTools({
+    examples: ctx.examples, example: ctx.example, board: ctx.board,
+    editor: { get: ctx.getSource, set: ctx.setSource },
+  });
+  let chat = null, busy = null;
+
+  prov.innerHTML = '';
+  for (const [id, p] of Object.entries(PROVIDERS)) {
+    const o = document.createElement('option');
+    o.value = id;
+    o.textContent = p.label;
+    prov.appendChild(o);
+  }
+  prov.value = PROVIDERS[get('provider')] ? get('provider') : 'anthropic';
+
+  function showProvider() {
+    const p = prov.value;
+    model.value = get(`model.${p}`) || PROVIDERS[p].model;
+    keys[p] ??= get(`key.${p}`) ?? '';
+    key.value = keys[p];
+    key.placeholder = `API key (${PROVIDERS[p].keyHint})`;
+    remember.checked = get(`key.${p}`) !== null;
+    $('#aiModels').innerHTML = '';
+    newChat();
+  }
+  function newChat() {
+    busy?.abort();
+    chat = new Chat(prov.value);
+    log.textContent = '';
+    const h = document.createElement('div');
+    h.className = 'hint';
+    h.textContent = `Ask ${PROVIDERS[prov.value].label.split(' ')[0]} to write or change your program. It can read and change the editor (Undo takes a change back), read the language reference and the examples, compile, and simulate with inputs you describe. It can't upload to a board.\n\n` +
+      `It uses your own API key (get one at ${PROVIDERS[prov.value].keyUrl}). The key and your program go only to ${PROVIDERS[prov.value].label}, and its use is billed to your account.`;
+    log.appendChild(h);
+  }
+
+  prov.onchange = () => { set('provider', prov.value); showProvider(); };
+  model.onchange = () => set(`model.${prov.value}`, model.value.trim() || null);
+  key.oninput = () => {
+    keys[prov.value] = key.value.trim();
+    if (remember.checked) set(`key.${prov.value}`, keys[prov.value]);
+  };
+  remember.onchange = () => set(`key.${prov.value}`, remember.checked ? keys[prov.value] ?? '' : null);
+  $('#aiNew').onclick = newChat;
+  $('#aiListModels').onclick = async () => {
+    try {
+      const list = await listModels(prov.value, keys[prov.value]);
+      const dl = $('#aiModels');
+      dl.innerHTML = '';
+      for (const m of list) { const o = document.createElement('option'); o.value = m; dl.appendChild(o); }
+      note(`${list.length} models: ${list.slice(0, 12).join(', ')}${list.length > 12 ? ', …' : ''}. Pick one in the model box.`);
+    } catch (e) { add('m err', `Could not list the models: ${why(e)}`); }
+  };
+
+  const scroll = () => { log.scrollTop = log.scrollHeight; };
+  function add(cls, s) {
+    const d = document.createElement('div');
+    d.className = cls;
+    d.textContent = s;
+    log.appendChild(d);
+    scroll();
+    return d;
+  }
+  const note = (s) => add('m note', s);
+  const why = (e) => (e.name === 'AbortError' ? 'stopped' : e instanceof TypeError ? `could not reach ${PROVIDERS[prov.value].label} (no network, or the browser blocked the request)` : e.message);
+
+  // the model's text: plain text, with ``` code blocks shown as code
+  function addBot(s) {
+    const d = document.createElement('div');
+    d.className = 'm bot';
+    const re = /```([\w-]*)[^\n]*\n([\s\S]*?)(?:```|$)/g;
+    let last = 0, m;
+    while ((m = re.exec(s))) {
+      if (m.index > last) d.appendChild(document.createTextNode(s.slice(last, m.index).replace(/\n+$/, '\n')));
+      const pre = document.createElement('pre');
+      pre.textContent = m[2].replace(/\n$/, '');
+      d.appendChild(pre);
+      if (/^(tinyscan|tsn|)$/i.test(m[1]) && /\bloop\b/.test(m[2])) {
+        const bar = document.createElement('div');
+        bar.className = 'code-bar';
+        const b = document.createElement('button');
+        b.textContent = 'Put in editor';
+        b.title = 'Replace the editor\'s program with this code (Undo takes it back)';
+        b.onclick = () => { ctx.setSource(pre.textContent + '\n'); b.textContent = 'Done ✓'; };
+        bar.appendChild(b);
+        d.appendChild(bar);
+      }
+      last = re.lastIndex;
+    }
+    if (last < s.length) d.appendChild(document.createTextNode(s.slice(last)));
+    log.appendChild(d);
+    scroll();
+  }
+
+  function addTool(ev) {
+    const args = Object.entries(ev.args ?? {}).filter(([k]) => k !== 'source').map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ');
+    const first = ev.result.split('\n')[0];
+    const d = add(`tool${ev.error ? ' err' : ''}`, `⚙ ${ev.name}(${args}) → ${first.length > 120 ? first.slice(0, 120) + '…' : first}`);
+    d.title = 'Click to show the whole result';
+    let open = false;
+    d.onclick = () => { open = !open; d.textContent = open ? `⚙ ${ev.name}(${args})\n${ev.result}` : `⚙ ${ev.name}(${args}) → ${first}`; };
+  }
+
+  async function go() {
+    if (busy) { busy.abort(); return; }
+    const q = text.value.trim();
+    if (!q) return;
+    if (!keys[prov.value]) { add('m err', `Enter your ${PROVIDERS[prov.value].label} API key first.`); key.focus(); return; }
+    log.querySelector('.hint')?.remove();
+    add('m user', q);
+    text.value = '';
+    busy = new AbortController();
+    send.textContent = 'Stop';
+    const system = `${INSTRUCTIONS}\n\nThe person is using the TinyScan IDE; the selected board is "${ctx.board().name}". When they speak of "my program" or "this", read it with read_editor. To change their program, call write_editor with the whole new program (they can undo it), after it compiles. Show code in \`\`\`tinyscan blocks.`;
+    try {
+      await chat.send({
+        key: keys[prov.value], model: model.value.trim(), text: q, tools, system, signal: busy.signal,
+        onEvent: (ev) => { if (ev.type === 'text') addBot(ev.text); else if (ev.type === 'tool') addTool(ev); else note(ev.text); },
+      });
+    } catch (e) {
+      add('m err', why(e));
+    } finally {
+      busy = null;
+      send.textContent = 'Send';
+    }
+  }
+  send.onclick = go;
+  text.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); go(); }
+  });
+
+  showProvider();
+}
+
+Object.assign(exports, { initAI });
+
+};
+__defs["js/ai.js"] = async (exports) => {
+// The IDE's AI assistant: talks to Claude (Anthropic), Gemini (Google) or
+// ChatGPT (OpenAI) straight from the browser with the person's own API key,
+// and lets the model call the TinyScan tools (aitools.js) in a loop.
+//
+//   const chat = new Chat(provider)                 one conversation
+//   await chat.send({ key, model, text, tools, system, onEvent, signal, fetch })
+//
+// onEvent({ type: 'text', text }) | ({ type: 'tool', name, args, result, error })
+// The conversation is kept in the provider's own message format, so a chat
+// stays with one provider; switching provider starts a new one.
+
+const PROVIDERS = {
+  anthropic: {
+    label: 'Claude (Anthropic)',
+    model: 'claude-sonnet-5-5',
+    keyHint: 'sk-ant-…',
+    keyUrl: 'console.anthropic.com → API keys',
+  },
+  gemini: {
+    label: 'Gemini (Google)',
+    model: 'gemini-2.5-flash',
+    keyHint: 'AIza…',
+    keyUrl: 'aistudio.google.com → Get API key',
+  },
+  openai: {
+    label: 'ChatGPT (OpenAI)',
+    model: 'gpt-5',
+    keyHint: 'sk-…',
+    keyUrl: 'platform.openai.com → API keys',
+  },
+};
+// The only hosts the IDE talks to (also in its Content-Security-Policy).
+const API_HOSTS = ['https://api.anthropic.com', 'https://generativelanguage.googleapis.com', 'https://api.openai.com'];
+
+const MAX_ROUNDS = 16;  // model turns per message (each may call tools)
+const MAX_TOKENS = 8192;
+
+async function post(f, url, headers, body, signal) {
+  const r = await f(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal });
+  return answer(r);
+}
+async function answer(r) {
+  let j = null;
+  try { j = await r.json(); } catch { /* not JSON */ }
+  if (!r.ok) {
+    const m = j?.error?.message ?? j?.error?.status ?? j?.message ?? r.statusText;
+    throw new Error(`${r.status}${m ? ': ' + m : ''}`);
+  }
+  if (!j) throw new Error('the reply was not JSON');
+  return j;
+}
+
+const anthropicHeaders = (key) => ({
+  'x-api-key': key,
+  'anthropic-version': '2023-06-01',
+  'anthropic-dangerous-direct-browser-access': 'true', // a page with the person's own key
+});
+
+// Models that can chat, newest names first where the API says.
+async function listModels(provider, key, f = fetch) {
+  if (provider === 'anthropic') {
+    const j = await answer(await f('https://api.anthropic.com/v1/models?limit=100', { headers: anthropicHeaders(key) }));
+    return (j.data ?? []).map((m) => m.id);
+  }
+  if (provider === 'gemini') {
+    const j = await answer(await f('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } }));
+    return (j.models ?? []).filter((m) => m.supportedGenerationMethods?.includes('generateContent') && /gemini/.test(m.name))
+      .map((m) => m.name.replace(/^models\//, ''));
+  }
+  if (provider === 'openai') {
+    const j = await answer(await f('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${key}` } }));
+    return (j.data ?? []).map((m) => m.id)
+      .filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/(audio|realtime|transcribe|tts|image|search|embedding|instruct)/.test(id))
+      .sort().reverse();
+  }
+  throw new Error(`unknown provider ${provider}`);
+}
+
+// ------------------------------------------------------------------ one model turn per provider
+// Each returns { texts: [string], calls: [{ id, name, args }], done }, and
+// appends the model's reply to msgs. results(calls, outputs) appends the tool results.
+
+const ADAPTERS = {
+  anthropic: {
+    async turn({ f, key, model, system, tools, msgs, signal }) {
+      const j = await post(f, 'https://api.anthropic.com/v1/messages', anthropicHeaders(key), {
+        model, max_tokens: MAX_TOKENS, system, messages: msgs,
+        tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema })),
+      }, signal);
+      const content = j.content ?? [];
+      msgs.push({ role: 'assistant', content });
+      return {
+        texts: content.filter((b) => b.type === 'text').map((b) => b.text),
+        calls: content.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, args: b.input ?? {} })),
+        stop: j.stop_reason,
+      };
+    },
+    user: (msgs, text) => msgs.push({ role: 'user', content: text }),
+    results(msgs, calls, outs) {
+      msgs.push({ role: 'user', content: calls.map((c, i) => ({ type: 'tool_result', tool_use_id: c.id, content: outs[i].text, ...(outs[i].error ? { is_error: true } : {}) })) });
+    },
+  },
+
+  openai: {
+    async turn({ f, key, model, system, tools, msgs, signal }) {
+      const j = await post(f, 'https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${key}` }, {
+        model, messages: [{ role: 'system', content: system }, ...msgs],
+        tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })),
+      }, signal);
+      const ch = j.choices?.[0];
+      const m = ch?.message ?? { role: 'assistant', content: '' };
+      msgs.push({ role: 'assistant', content: m.content ?? null, ...(m.tool_calls?.length ? { tool_calls: m.tool_calls } : {}) });
+      return {
+        texts: m.content ? [m.content] : [],
+        calls: (m.tool_calls ?? []).filter((c) => c.type === 'function').map((c) => {
+          let args = {};
+          try { args = JSON.parse(c.function.arguments || '{}'); } catch { args = { __bad: c.function.arguments }; }
+          return { id: c.id, name: c.function.name, args };
+        }),
+        stop: ch?.finish_reason,
+      };
+    },
+    user: (msgs, text) => msgs.push({ role: 'user', content: text }),
+    results(msgs, calls, outs) {
+      calls.forEach((c, i) => msgs.push({ role: 'tool', tool_call_id: c.id, content: outs[i].text }));
+    },
+  },
+
+  gemini: {
+    async turn({ f, key, model, system, tools, msgs, signal }) {
+      if (!/^[\w.-]+$/.test(model)) throw new Error('bad model name');
+      const j = await post(f, `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { 'x-goog-api-key': key }, {
+        systemInstruction: { parts: [{ text: system }] },
+        contents: msgs,
+        tools: [{
+          functionDeclarations: tools.map((t) => ({
+            name: t.name, description: t.description,
+            // Gemini refuses an object schema without properties
+            ...(Object.keys(t.schema.properties ?? {}).length ? { parameters: t.schema } : {}),
+          })),
+        }],
+      }, signal);
+      const cand = j.candidates?.[0];
+      if (!cand) throw new Error(`no answer${j.promptFeedback?.blockReason ? ' (blocked: ' + j.promptFeedback.blockReason + ')' : ''}`);
+      const parts = cand.content?.parts ?? [];
+      msgs.push({ role: 'model', parts }); // as sent: it may carry thought signatures
+      return {
+        texts: parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text),
+        calls: parts.filter((p) => p.functionCall).map((p) => ({ id: p.functionCall.id, name: p.functionCall.name, args: p.functionCall.args ?? {} })),
+        stop: cand.finishReason,
+      };
+    },
+    user: (msgs, text) => msgs.push({ role: 'user', parts: [{ text }] }),
+    results(msgs, calls, outs) {
+      msgs.push({
+        role: 'user',
+        parts: calls.map((c, i) => ({ functionResponse: { ...(c.id ? { id: c.id } : {}), name: c.name, response: outs[i].error ? { error: outs[i].text } : { result: outs[i].text } } })),
+      });
+    },
+  },
+};
+
+class Chat {
+  constructor(provider) {
+    if (!ADAPTERS[provider]) throw new Error(`unknown provider ${provider}`);
+    this.provider = provider;
+    this.msgs = [];
+  }
+
+  async send({ key, model, text, tools, system, onEvent = () => {}, signal, fetch: f = fetch }) {
+    if (!key) throw new Error('enter an API key first');
+    if (!model) throw new Error('choose a model first');
+    const a = ADAPTERS[this.provider];
+    const mark = this.msgs.length;
+    a.user(this.msgs, text);
+    try {
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        const r = await a.turn({ f, key, model, system, tools: tools.list, msgs: this.msgs, signal });
+        for (const t of r.texts) if (t.trim()) onEvent({ type: 'text', text: t });
+        if (!r.calls.length) {
+          if (r.stop === 'max_tokens' || r.stop === 'length' || r.stop === 'MAX_TOKENS') onEvent({ type: 'note', text: '(the answer was cut off at the length limit)' });
+          return;
+        }
+        const outs = [];
+        for (const c of r.calls) {
+          signal?.throwIfAborted?.();
+          let out;
+          try {
+            if (c.args.__bad !== undefined) throw new Error('the arguments were not valid JSON');
+            out = { text: await tools.call(c.name, c.args) };
+          } catch (e) { out = { text: `Error: ${e.message}`, error: true }; }
+          outs.push(out);
+          onEvent({ type: 'tool', name: c.name, args: c.args, result: out.text, error: !!out.error });
+        }
+        a.results(this.msgs, r.calls, outs);
+      }
+      onEvent({ type: 'note', text: `(stopped after ${MAX_ROUNDS} rounds of tool calls)` });
+    } catch (e) {
+      // keep the conversation valid: drop what this message added
+      this.msgs.length = mark;
+      throw e;
+    }
+  }
+}
+
+Object.assign(exports, { PROVIDERS, API_HOSTS, listModels, Chat });
+
+};
+__defs["js/aitools.js"] = async (exports) => {
+// Tools an AI model can call to write TinyScan programs: read the language
+// reference and the examples, compile, simulate and disassemble. The IDE's
+// AI panel and the MCP server (tools/mcp-server.mjs) both use them, so a
+// model sees the same tools in Claude, Gemini, ChatGPT or the IDE.
+//
+// None of them reaches a device: uploading stays a person's decision.
+//
+//   const tools = makeTools(ctx)
+//   tools.list            -> [{ name, description, schema }]   (JSON Schema)
+//   await tools.call(name, args) -> text for the model (throws ToolError on bad input)
+//
+// ctx: {
+//   examples(): Promise<string[]>, example(name): Promise<string>,
+//   board?(): board profile used when a call names none (default: Generic),
+//   editor?: { get(): string, set(text): void }   (adds read_editor / write_editor)
+// }
+
+const { compile, DEFAULT_BOARD } = await __req("js/compiler.js");
+const { BOARDS, KINDS } = await __req("js/boards.js");
+const { VM } = await __req("js/vm.js");
+const { disassemble } = await __req("js/disasm.js");
+const { T, fromCells, toCells, formatValue } = await __req("js/num.js");
+const { IO } = await __req("js/opcodes.js");
+const { LANGUAGE_REFERENCE } = await __req("js/langref.js");
+const { VERSION } = await __req("js/version.js");
+
+class ToolError extends Error {}
+
+const INSTRUCTIONS = `You help people write TinyScan programs. TinyScan (version ${VERSION}) is a small scan-cycle language for microcontrollers, like a PLC: a program declares inputs and outputs mapped to IO slots (DI, DO, AI, AO, PWM), variables and timers, and its loop block runs once every cycle. It is not C, Python or Structured Text: read the language reference (get_language_reference) before you write code, and copy the style of the examples.
+Always check a program with compile before you show it or write it, and fix every error and warning. Use simulate to show that it behaves as asked (set inputs, watch outputs over time). Keep programs small: they run on tiny chips. Explain briefly what the program does and which slots it uses.
+You cannot upload to a board; the person does that in the IDE.`;
+
+const str = (description) => ({ type: 'string', description });
+const int = (description) => ({ type: 'integer', description });
+const BOARD_ARG = str('Board profile name from list_boards (sets which IO slots exist). Default: the current board, or "Generic".');
+
+const BASE = [
+  {
+    name: 'get_language_reference',
+    description: 'The TinyScan language reference: program structure, declarations, types, statements, built-in functions, timers, limits. Read it before writing code.',
+    schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'list_examples',
+    description: 'Names of the example programs that come with TinyScan, with their first comment line.',
+    schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'get_example',
+    description: 'The source of one example program.',
+    schema: { type: 'object', properties: { name: str('Example name from list_examples, e.g. "heater".') }, required: ['name'] },
+  },
+  {
+    name: 'list_boards',
+    description: 'The board profiles: how many DI, DO, AI, AO and PWM slots each has, their pins, and named slots such as LED or BOOT.',
+    schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'compile',
+    description: 'Compile a TinyScan program. Returns errors and warnings with line:column, or the image size, RAM use and the declared variables.',
+    schema: { type: 'object', properties: { source: str('The whole program.'), board: BOARD_ARG }, required: ['source'] },
+  },
+  {
+    name: 'simulate',
+    description: 'Compile and run a program in the simulator for a number of cycles, with inputs you set (at the start or at given cycles), and report how the variables change. Timers run on simulated time (cycle count × cycle time).',
+    schema: {
+      type: 'object',
+      properties: {
+        source: str('The whole program.'),
+        board: BOARD_ARG,
+        cycles: int('How many cycles to run after init (1 to 20000, default 100).'),
+        inputs: {
+          type: 'array',
+          description: 'Input values. Each is set before cycle number `cycle` runs and stays (cycle 0, the default, is before init; cycles are numbered from 1). bool: true/false; int: a number (AI: 0..1000).',
+          items: {
+            type: 'object',
+            properties: { name: str('Input variable name.'), value: str('Value, e.g. "true", "500".'), cycle: int('Cycle from which it applies (default 0).') },
+            required: ['name', 'value'],
+          },
+        },
+        watch: { type: 'array', items: { type: 'string' }, description: 'Variable names to report (default: all; array elements as name[i]).' },
+        every: int('Report every N cycles instead of only when a watched value changes.'),
+      },
+      required: ['source'],
+    },
+  },
+  {
+    name: 'disassemble',
+    description: 'Compile a program and list its bytecode with source line numbers (for size questions or debugging the compiler).',
+    schema: { type: 'object', properties: { source: str('The whole program.'), board: BOARD_ARG }, required: ['source'] },
+  },
+];
+
+const EDITOR = [
+  {
+    name: 'read_editor',
+    description: 'The program currently in the IDE editor.',
+    schema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'write_editor',
+    description: 'Replace the program in the IDE editor (the person can undo it). Returns the compile result. Only write a program that compiles.',
+    schema: { type: 'object', properties: { source: str('The whole new program.') }, required: ['source'] },
+  },
+];
+
+const TCODE = { int: T.I32, uint: T.U32, int64: T.I64, uint64: T.U64, float: T.F32, double: T.F64 };
+const MAX_LINES = 200;
+
+function boardOf(name, ctx) {
+  if (!name) return ctx.board?.() ?? DEFAULT_BOARD;
+  const b = BOARDS.find((x) => x.name.toLowerCase() === String(name).toLowerCase())
+    ?? BOARDS.find((x) => x.name.toLowerCase().startsWith(String(name).toLowerCase()));
+  if (!b) throw new ToolError(`no board "${name}"; use one of: ${BOARDS.map((x) => x.name).join(', ')}`);
+  return b;
+}
+
+const needSource = (a) => {
+  if (typeof a.source !== 'string' || !a.source.trim()) throw new ToolError('source (the whole program) is required');
+  if (a.source.length > 100000) throw new ToolError('source is too long');
+  return a.source;
+};
+
+function diagText(r) {
+  const fmt = (d) => `  line ${d.line}:${d.col}  ${d.msg}`;
+  const out = [];
+  if (r.errors.length) out.push(`${r.errors.length} error(s):`, ...r.errors.map(fmt));
+  if (r.warnings.length) out.push(`${r.warnings.length} warning(s):`, ...r.warnings.map(fmt));
+  return out;
+}
+
+function compileText(r, board) {
+  if (!r.ok) return ['Compile FAILED on board ' + board.name, ...diagText(r)].join('\n');
+  const s = r.stats;
+  const vars = r.symbols.filter((x) => !x.lib && x.kind !== 'const').map((x) =>
+    `  ${x.retain ? 'retain ' : ''}${x.kind} ${x.name} : ${x.type}${x.arr ? `[${x.arr}]` : ''}${x.slotName ? ' @ ' + x.slotName : ''}`);
+  return [
+    `Compiled OK on board ${board.name}: ${s.imageBytes} bytes, ${s.vars} variable slots, stack ${s.stack}, cycle ${r.cycleMs} ms` +
+      (r.version > 2 ? ', needs TinyScan 1.1 firmware (arrays with computed index, for or retain)' : ''),
+    ...diagText(r),
+    'Declared:', ...vars,
+  ].join('\n');
+}
+
+// one watched value: a variable, or one element of an array
+function watchList(r, names) {
+  const all = [];
+  for (const s of r.symbols) {
+    if (s.lib || s.kind === 'const' || s.kind === 'timer') continue;
+    if (!s.arr) { all.push(s); continue; }
+    const w = s.cells / s.arr;
+    for (let i = 0; i < Math.min(s.arr, 16); i++) all.push({ ...s, name: `${s.name}[${i}]`, slot: s.slot + i * w, arr: undefined });
+  }
+  if (!names?.length) return all;
+  return names.map((n) => {
+    const s = all.find((x) => x.name === n) ?? r.symbols.find((x) => x.name === n && x.kind === 'timer');
+    if (!s) throw new ToolError(`'${n}' is not a variable of this program`);
+    return s;
+  });
+}
+
+function valueOf(s, vars) {
+  if (s.kind === 'timer') return `${vars[s.slot]}ms`;
+  if (s.type === 'bool') return vars[s.slot] ? 'true' : 'false';
+  const t = TCODE[s.type];
+  return formatValue(t, fromCells(t, vars[s.slot], vars[s.slot + 1] ?? 0));
+}
+
+function parseInput(s, text) {
+  const v = String(text).trim();
+  if (s.type === 'bool') {
+    if (/^(true|1|on)$/i.test(v)) return 1;
+    if (/^(false|0|off)$/i.test(v)) return 0;
+    throw new ToolError(`input ${s.name} is bool: use true or false, not "${v}"`);
+  }
+  const n = Number(v);
+  if (!Number.isFinite(n)) throw new ToolError(`input ${s.name} needs a number, not "${v}"`);
+  return toCells(TCODE[s.type] ?? T.I32, s.type === 'float' || s.type === 'double' ? n : Math.trunc(n))[0];
+}
+
+function simulate(a, ctx) {
+  const board = boardOf(a.board, ctx);
+  const r = compile(needSource(a), board);
+  if (!r.ok) return compileText(r, board);
+  const cycles = a.cycles === undefined ? 100 : Math.trunc(Number(a.cycles));
+  if (!(cycles >= 1 && cycles <= 20000)) throw new ToolError('cycles must be 1 to 20000');
+  const every = a.every === undefined ? 0 : Math.trunc(Number(a.every));
+  if (!(every >= 0)) throw new ToolError('every must be a positive number');
+
+  // inputs: { cycle -> [[kind, chan, value]] }, applied before that cycle
+  const pins = { [IO.DI]: new Int32Array(256), [IO.AI]: new Int32Array(256) };
+  const at = new Map();
+  for (const inp of a.inputs ?? []) {
+    const s = r.symbols.find((x) => x.name === inp?.name);
+    if (!s || s.kind !== 'input') throw new ToolError(`'${inp?.name}' is not an input of this program (inputs: ${r.symbols.filter((x) => x.kind === 'input').map((x) => x.name).join(', ') || 'none'})`);
+    const c = inp.cycle === undefined ? 0 : Math.trunc(Number(inp.cycle));
+    if (!(c >= 0 && c <= cycles)) throw new ToolError(`input ${s.name}: cycle must be 0 to ${cycles}`);
+    if (!at.has(c)) at.set(c, []);
+    at.get(c).push([s.io, s.chan, parseInput(s, inp.value), s.name, inp.value]);
+  }
+  const apply = (c) => { for (const [k, ch, v] of at.get(c) ?? []) pins[k][ch] = v; };
+  const watch = watchList(r, a.watch);
+  const vm = new VM(r.image, { read: (k, ch) => pins[k]?.[ch] ?? 0, write: () => {} });
+  const lines = [`Simulated on board ${board.name}, cycle ${r.cycleMs} ms, ${cycles} cycles (${(cycles * r.cycleMs / 1000).toFixed(3)} s).`];
+  for (const [c, list] of [...at].sort((x, y) => x[0] - y[0])) lines.push(`  input at cycle ${c}: ${list.map((x) => `${x[3]}=${x[4]}`).join(', ')}`);
+  apply(0);
+  let res = vm.reset();
+  const row = (label) => `${label}: ${watch.map((s) => `${s.name}=${valueOf(s, vm.vars)}`).join(' ')}`;
+  let prev = watch.map((s) => valueOf(s, vm.vars));
+  lines.push(row('after init'));
+  let shown = 0, cut = false;
+  for (let c = 1; c <= cycles && res !== 'fault'; c++) {
+    apply(c);
+    res = vm.cycle();
+    const cur = watch.map((s) => valueOf(s, vm.vars));
+    const changed = cur.some((v, i) => v !== prev[i]);
+    if (every ? c % every === 0 || c === cycles : changed) {
+      if (shown < MAX_LINES) {
+        const t = `cycle ${c} (t=${c * r.cycleMs} ms)`;
+        lines.push(every ? row(t) : `${t}: ${watch.map((s, i) => (cur[i] !== prev[i] ? `${s.name}=${cur[i]}` : null)).filter(Boolean).join(' ')}`);
+        shown++;
+      } else cut = true;
+    }
+    prev = cur;
+  }
+  if (cut) lines.push(`… (more than ${MAX_LINES} report lines; use watch or every to narrow it)`);
+  if (res === 'fault') lines.push(`FAULT at cycle ${vm.cycles}: the program stopped (outputs off).`);
+  lines.push(row('final'));
+  if (r.warnings.length) lines.push(...diagText(r));
+  return lines.join('\n');
+}
+
+function makeTools(ctx = {}) {
+  const list = ctx.editor ? [...BASE, ...EDITOR] : BASE;
+  const handlers = {
+    get_language_reference: () => LANGUAGE_REFERENCE,
+    list_examples: async () => {
+      const out = [];
+      for (const n of await ctx.examples()) {
+        const src = await ctx.example(n);
+        out.push(`${n}: ${(/^\s*\/\/\s*(.*)$/m.exec(src)?.[1] ?? '').trim()}`);
+      }
+      return out.join('\n');
+    },
+    get_example: async (a) => {
+      const names = await ctx.examples();
+      if (!names.includes(a.name)) throw new ToolError(`no example "${a.name}"; examples: ${names.join(', ')}`);
+      return ctx.example(a.name);
+    },
+    list_boards: () => BOARDS.map((b) => {
+      const slots = KINDS.map((k) => `${b[k] ?? 0} ${k}`).join(', ');
+      const pins = b.pins ? '\n  pins: ' + KINDS.filter((k) => b.pins[k].length).map((k) => b.pins[k].map((p, i) => `${k}${i}=${p}`).join(' ')).join(' | ') : '';
+      const named = b.aliases ? `\n  named slots: ${Object.entries(b.aliases).map(([n, s]) => `${n}=${s}`).join(' ')}` : '';
+      return `${b.name}: ${slots}${b.firmware ? ` (${b.firmware})` : ''}${pins}${named}`;
+    }).join('\n'),
+    compile: (a) => { const board = boardOf(a.board, ctx); return compileText(compile(needSource(a), board), board); },
+    simulate: (a) => simulate(a, ctx),
+    disassemble: (a) => {
+      const board = boardOf(a.board, ctx);
+      const r = compile(needSource(a), board);
+      if (!r.ok) return compileText(r, board);
+      return disassemble(r.image, r.symbols, r.lineMap, r.functions);
+    },
+    read_editor: () => ctx.editor.get() || '(the editor is empty)',
+    write_editor: (a) => {
+      const src = needSource(a);
+      ctx.editor.set(src);
+      const board = boardOf(undefined, ctx);
+      return 'Written to the editor.\n' + compileText(compile(src, board), board);
+    },
+  };
+  return {
+    list,
+    async call(name, args = {}) {
+      if (!list.some((t) => t.name === name)) throw new ToolError(`unknown tool ${name}`);
+      if (args === null || typeof args !== 'object' || Array.isArray(args)) throw new ToolError('arguments must be an object');
+      return String(await handlers[name](args));
+    },
+  };
+}
+
+Object.assign(exports, { ToolError, INSTRUCTIONS, makeTools });
 
 };
 __defs["js/disasm.js"] = async (exports) => {
@@ -4136,6 +5146,21 @@ function disassemble(img, symbols = [], lineMap = [], functions = []) {
 }
 
 Object.assign(exports, { disassemble });
+
+};
+__defs["js/langref.js"] = async (exports) => {
+// Generated from docs/LANGUAGE.md by tools/gen-langref.mjs: do not edit.
+const LANGUAGE_REFERENCE = "# TinyScan language reference\n\nFor TinyScan 1.1.0-dev. The [user guide](USER_GUIDE.md) teaches the same step by\nstep.\n\n## Program layout\n\n```\nprogram <name>          // optional, used for file names\ncycle <time>            // scan interval, 1ms … 65535ms (default 100ms)\n\n<declarations>\n<functions>             // optional: func … end\n\ninit                    // optional, runs once at start and on Reset\n  <statements>\nend\n\nloop                    // runs once per cycle\n  <statements>\nend\n```\n\nComments: `// to end of line` and `/* block */`. Line breaks and indentation\ncarry no meaning.\n\n## Declarations\n\n| Form | Meaning |\n|---|---|\n| `input name : bool @ DI3` | Digital input, read from the pin at the start of every cycle. Read-only. |\n| `input name : int @ AI0` | Analog input, 0..1000 = 0 .. full scale on every board. |\n| `output name : bool @ DO1` | Digital output, written to the pin at the end of every cycle. |\n| `output name : int @ AO0 = 0` | Analog output, 0..1000 = 0..100 %. Optional initial value. |\n| `output name : pwm @ PWM0` | PWM output: duty 0..1000, frequency set with `pwm_freq(name, hz)`. |\n| `var name : int`, `var a, b : bool` | Variable, keeps its value from cycle to cycle. Starts at 0/false. |\n| `var name = 10`, `var t = 21.5` | Type taken from the initial value (`int`, `float`). |\n| `var big : int64 = 0` | Any type: `bool int uint int64 uint64 float double`. |\n| `const NAME = 4 * 25` | Compile-time constant; uses no RAM. `const K : float = 0.5` gives a type. |\n| `timer t1, t2` | Timer instances for `ton`, `tof`, `blink`, `elapsed`. |\n| `var t : int[8]` | Array of 8 ints, `t[0]` … `t[7]`. Any type but timers and IO. The size is a constant (1 … 65535). |\n| `var k : float[3] = [0.5, 1.0, 2.0]` | Array with initial values: a list of constants, one per element. |\n| `retain var hours : int64` | Retained: keeps its value through a power cut and a reset (see below). Also for arrays. |\n\n### Arrays\n\n`t[i]` reads or writes one element. The index is an `int` or `uint`\nexpression. A constant index outside the array is a compile error; at run\ntime an index outside the array reads 0 and a write to it does nothing (no\nfault, like `x / 0 = 0`). Arrays are declared at the top of the program, not\ninside a `func`, and are used one element at a time: there is no whole-array\nassignment and no array parameters.\n\n### Retained variables\n\n`retain var` declares a variable whose value survives a power cut, like a\nPLC's retentive memory: hour meters, counters, setpoints. On start-up and on\n**Reset**, a retained variable gets the value the device saved; its initial\nvalue (`= …`) is used only when nothing was saved yet, after a **Cold**\nreset, or when the program's retained variables changed (names, types or\nsizes: saved values are only restored into the same layout, so you can edit\nthe rest of the program and upload it without losing them).\n\nThe device saves retained variables to flash or EEPROM when they have\nchanged: every minute on the ESP32, every ten minutes on the STM32/GD32 and\nArduino boards (a port can change this), and also when the program is stopped, reset or replaced. A power\ncut loses the changes since the last save. Each save wears the flash or\nEEPROM a little: how long it lasts depends on the board and on how many cells\nare retained (the [user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain)\nhas a table). Values that change all the time are best kept small, or in a\nnormal `var` copied to a retained one now and then.\n\nA program may retain at most 64 cells (`int64`, `uint64` and `double` take\ntwo; 16 on an Arduino Uno). Retained variables need TinyScan 1.1 firmware.\n\n## Standard IO slots\n\nA program never names a pin: it names a standard slot, the same on every\nboard, and the board's firmware maps it to a pin. So a program runs on any\nboard that has the slots it uses.\n\n| Slot | Type | Value |\n|---|---|---|\n| `DI0`, `DI1`, … | `bool` | `true` = active (input pulled to GND, e.g. a button pressed) |\n| `DO0`, … | `bool` | `true` = on |\n| `AI0`, … | `int` | 0..1000 = 0 .. the ADC's full scale, whatever its resolution |\n| `AO0`, … | `int` | 0..1000 = 0..100 % (PWM at a fixed frequency) |\n| `PWM0`, … | `pwm` | duty 0..1000; frequency in Hz with `pwm_freq` (0 = the board's default, 1 kHz) |\n\nEach slot can be used once. The IDE checks slot numbers against the selected\nboard. Some boards also have **named slots** for their on-board parts, e.g.\n`input b : bool @ BOOT` or `output r : int @ LED_R`. A named slot is another\nname for a numbered one, so the program works on every board with that part.\nA named slot and its number can't both be used in one program.\n\n**[IO_MAP.md](IO_MAP.md)** lists every board's slots, named slots and the\npin behind each one.\n\nA `pwm` output is used like an `int` (its duty); it takes two variable\nslots, duty and frequency:\n\n```\noutput fan : pwm @ PWM0\ninit\n  pwm_freq(fan, 25000)    // 25 kHz\nend\nloop\n  fan = 600               // 60 % duty\nend\n```\n\n## Types and literals\n\n| Type | Size | Range / behaviour |\n|---|---|---|\n| `bool` | 1 slot | `true` / `false` |\n| `int` | 1 slot | 32-bit signed, −2147483648 … 2147483647 |\n| `uint` | 1 slot | 32-bit unsigned, 0 … 4294967295 |\n| `int64` | 2 slots | 64-bit signed |\n| `uint64` | 2 slots | 64-bit unsigned |\n| `float` | 1 slot | 32-bit IEEE 754 (about 7 digits) |\n| `double` | 2 slots | 64-bit IEEE 754 (about 16 digits) |\n\n- Integer arithmetic wraps around on overflow. `x / 0` and `x % 0` are 0.\n  `>>` is arithmetic for signed types and logical for unsigned ones; the\n  shift count is taken modulo 32 (64 for 64-bit types).\n- Float arithmetic follows IEEE 754: `1.0 / 0.0` is infinity, `sqrt(-1.0)`\n  is NaN. `%` on floats is the remainder with the sign of the left side.\n- Numbers: `42`, `-7`, `0x2A`, `0b1010`, `1_000`, `1.5`, `2.5e-3`, `1e6`.\n  `PI` and `E` are built-in constants.\n- A number without a type takes the type its use needs: in `f * 2`, with\n  `f` a float, `2` is a float. On its own, a whole number is an `int` (an\n  `int64` if it doesn't fit) and a decimal one a `float`. A number that\n  doesn't fit where it's used is an error; a constant expression that\n  overflows (e.g. `100000 * 100000` assigned to an `int`) wraps, with a warning.\n- Times are ints in milliseconds: `250ms`, `2s`, `1.5s`, `5m`, `1h`.\n\n### Conversions\n\nValues convert automatically only where nothing can be lost:\n`int` → `int64` or `double`, `uint` → `int64`, `uint64` or `double`,\n`float` → `double`. Everything else needs a conversion function, named\nafter the type:\n\n```\nint(x)  uint(x)  int64(x)  uint64(x)  float(x)  double(x)  bool(x)\n```\n\n- Between integer types the value wraps (keeps the low bits): `uint(-1)` is\n  4294967295.\n- Float to integer drops the fraction (rounds toward zero) and saturates at\n  the type's limits: `int(-2.7)` is −2, `int(1e20)` is 2147483647, NaN\n  gives 0. Use `round(x)` first to round to the nearest.\n- `bool(x)` is `x != 0`; `int(b)` is 1 or 0.\n- `int` and `uint` don't mix in one operation (`u > i` is an error): it is\n  unclear which way to convert, so the program says so.\n\n## Statements\n\n```\nname = expression\n\nif condition then\n  …\nelsif condition then\n  …\nelse\n  …\nend\n\nswitch value              // an integer of any type\ncase 1:                   // the ':' is optional\n  …\ncase 2, 3:                // several values\n  …\ncase 10 .. 19:            // a range, both ends included\n  …\nelse                      // none of the cases\n  …\nend\n\nreturn                    // leaves init / loop (the cycle still ends normally)\nf(a, b)                   // call a func for its effect; a result is dropped\n\nfor i = 0 to 9            // i = 0, 1 … 9\n  …\nend\nfor i = 10 to 0 step -2   // i = 10, 8 … 0\n  …\nend\n```\n\n`switch` runs the first matching case only (no fall-through). Case values\nare constants and may not overlap.\n\n`for` declares its own `int` variable, visible only inside the loop and\nread-only there. The first value, the last value and the `step` (default 1,\nmay be negative, not 0) are constants, so the number of passes is fixed and\nevery scan still finishes: there is no `while`. A loop whose first value is\nalready past the last runs no pass (a warning). The compiler counts each\npass in its worst-case instruction count (limit 1,000,000 per scan). Inside a\nloop, one `rise`/`fall` call or timer is one memory shared by all passes: the\ncompiler warns.\n\n`to` and `step` are words only in a `for` line: they can still be names.\n\n## Functions\n\n```\nfunc average(a: float, b: float): float\n  var s = a + b            // a local variable\n  return s / 2.0\nend\n\nfunc report(level: int)    // no result\n  if level > 900 then\n    alarm = true\n  end\nend\n```\n\n- Functions go after the declarations, before `init`/`loop`. Parameters and\n  the result have a type; `func f(x: int)` without `: type` returns nothing.\n- `var` inside a function makes a local variable. It starts afresh at every\n  call (`var n : int` is 0 each time); keep a value from call to call in a\n  global. A `timer` inside a function is local too, but keeps running\n  between calls like any timer. Locals and parameters may reuse a global\n  name; inside the function the local one is meant.\n- Functions read and write global variables and IO.\n- A function may call any other function, but not itself, directly or\n  through others: recursion is an error, so every scan is sure to finish.\n  Calls may nest 8 deep.\n- A function with a result that can reach its `end` without `return` gets\n  a warning, and then returns 0.\n- Functions the program doesn't call are checked but not put on the device.\n\n## Operators, lowest to highest precedence\n\n| Operators | Types |\n|---|---|\n| `or` | bool |\n| `and` | bool |\n| `not` | bool |\n| `==  !=  <  <=  >  >=` | numbers (`==`/`!=` also bool); no chaining |\n| `\\|  ^` | integers, bitwise |\n| `&` | integers, bitwise |\n| `<<  >>` | integers |\n| `+  -` | numbers |\n| `*  /  %` | numbers (integer division truncates toward zero) |\n| unary `-  ~` | numbers / integers |\n\nBoth sides of a binary operator have the same type, after the automatic\nconversions above. `and`/`or` always evaluate both sides. Stateful\nfunctions like `rise()` therefore update their state every cycle, whatever\nthe other side is.\n\n## Built-in functions\n\n| Function | Result |\n|---|---|\n| `rise(x)` | `true` for one cycle when bool `x` goes false → true |\n| `fall(x)` | `true` for one cycle when `x` goes true → false |\n| `ton(t, in, time)` | On-delay: true once `in` has been true for `time` ms |\n| `tof(t, in, time)` | Off-delay: true while `in` is true and for `time` ms after it goes false |\n| `blink(t, time)` | Square wave: true for `time`, false for `time`, … (starts true) |\n| `elapsed(t)` | Elapsed ms of timer `t` |\n| `min(a, b)`, `max(a, b)`, `abs(x)`, `clamp(x, lo, hi)` | any number type |\n| `map(x, in_lo, in_hi, out_lo, out_hi)` | rescale an `int` linearly, e.g. `map(pot, 0, 1000, 0, 255)` |\n| `mapf(x, in_lo, in_hi, out_lo, out_hi)` | the same for `float` |\n| `pwm_freq(out, hz)` | set the frequency of a `pwm` output (0 = the board's default) |\n\nMath library, for `float` and `double` (the result has the argument's type):\n\n| Function | Result |\n|---|---|\n| `sqrt(x)`, `pow(x, y)`, `exp(x)`, `ln(x)`, `log10(x)` | roots, powers, logarithms |\n| `sin(x)`, `cos(x)`, `tan(x)` | trigonometry, `x` in radians |\n| `asin(x)`, `acos(x)`, `atan(x)`, `atan2(y, x)` | inverse trigonometry, in radians |\n| `floor(x)`, `ceil(x)`, `trunc(x)` | round down, up, toward zero |\n| `round(x)` | round to nearest, halves away from zero (`round(-2.5)` is −3.0) |\n\n`sqrt`, `floor`, `ceil`, `trunc` and `round` give exactly the same result on\nevery device and in the simulator. The others come from the device's C\nlibrary and may differ from the simulator in the last digit.\n\nEach `rise`/`fall` call keeps its own hidden state, which it updates only\nwhen the call is evaluated. Calls inside an `if` body or an `elsif`\ncondition are skipped on some cycles, and can then fire late. Evaluate them\n(and timers) at the top of `loop` and store the result in a variable. A timer should be used by\nonly one call: the compiler warns if two calls share one. Timers advance by\nthe real time measured between cycles, so they stay accurate if a cycle runs\nlate. A timer's elapsed time stops at its preset, so any preset up to\n2147483647 ms works without overflowing; a preset of 0 or less is reached at\nonce.\n\n## What the device must support\n\nArrays (with an index that isn't a constant), `for` loops and retained\nvariables need TinyScan 1.1 firmware; programs without them also run on 1.0\nfirmware. 64-bit integers, `float`, `double` and the math library can each be left\nout of a firmware build to save flash (see [PORTING.md](PORTING.md)). The\ncompiler records what a program uses; a device without it refuses the\nprogram (\"the program needs a feature this firmware was built without\"), and the\nIDE says so before uploading. The firmware in this repository supports\neverything, except `double` on AVR boards (Arduino Uno).\n\n## Errors and warnings\n\nThe compiler stops at the first error and points at its line and column.\nWarnings cover variables that are never read, outputs that are never\nassigned, unused or shared timers, constant expressions that overflow,\nconditions that are always true or always false, `for` loops that never run,\nand edge detectors or timers inside a `for` loop.\n\nTo keep the compiler (and the IDE, which compiles as you type) safe from\npathological sources, brackets, unary operators and `if` blocks may nest at\nmost 100 deep, and one expression may chain at most 1000 binary operators.\nSplit longer expressions with a variable. The compiler also refuses a\nprogram whose worst-case scan would run more than 1,000,000 instructions.\n";
+
+Object.assign(exports, { LANGUAGE_REFERENCE });
+
+};
+__defs["js/version.js"] = async (exports) => {
+// The TinyScan release. Keep in step with package.json, runtime/library.properties
+// and CHANGELOG.md: the tests check.
+const VERSION = '1.1.0-dev';
+
+Object.assign(exports, { VERSION });
 
 };
 __defs["js/serial.js"] = async (exports) => {
@@ -4360,14 +5385,6 @@ class Link {
 }
 
 Object.assign(exports, { CMD, crc8, frame, LinkError, Link });
-
-};
-__defs["js/version.js"] = async (exports) => {
-// The TinyScan release. Keep in step with package.json, runtime/library.properties
-// and CHANGELOG.md: the tests check.
-const VERSION = '1.1.0-dev';
-
-Object.assign(exports, { VERSION });
 
 };
 __defs["js/flasher.js"] = async (exports) => {
