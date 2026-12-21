@@ -48,7 +48,7 @@
     }
   },
   "firmware": "TinyScan ESP-IDF port",
-  "baseCommit": "5ee70f0",
+  "baseCommit": "9078b8f",
   "built": "2026-12-21",
   "idf": "ESP-IDF v5.3.2"
 }
