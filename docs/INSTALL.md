@@ -40,7 +40,8 @@ Contents
 
 `tinyscan-ide.html` is the whole IDE in one file, with the examples and the
 firmware for ESP32-S3/C6 and STM32F103/GD32F303 inside. Save it anywhere and double-click it: it opens in
-your browser from disk, with no server, no install and no internet. For
+your browser from disk, with no server, no install and no internet (only
+the optional AI assistant goes online, to the provider you choose). For
 uploading and flashing, open it in **Chrome or Edge** (if another browser is
 your default: right-click → *Open with*).
 

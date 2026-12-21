@@ -80,8 +80,20 @@ bug, and a reboot is the safe answer.
   which listens on 127.0.0.1 only. Don't put the IDE folder on a shared web server
   next to other pages: the editor's autosave and the simulator's retained
   variables live in the browser's storage for that site.
-- The single file has no network access at all (`connect-src 'none'`):
-  examples and firmware are inside it.
+- The IDE reaches no network except the three AI APIs
+  (`api.anthropic.com`, `generativelanguage.googleapis.com`,
+  `api.openai.com`, in its `connect-src`), and those only when you send a
+  message in the **✦ AI** tab with your own key. Examples and firmware are
+  inside the single file.
+- An AI key is kept in memory unless you tick *remember*; then it is in the
+  browser's storage, readable by anyone using that browser profile. The AI
+  sees your program and can replace the editor's text (undoable), and it
+  compiles and simulates, but it cannot upload or flash: that stays a
+  button you press. Read what it wrote before you upload to a machine.
+- The MCP server (`tools/mcp-server.mjs`) only compiles and simulates. Over
+  HTTP it listens on 127.0.0.1, refuses requests from non-local web pages
+  (DNS rebinding), takes at most 1 MB per request, and can require a token
+  (`--token`), which you should set before exposing it through a tunnel.
 - Before flashing, the IDE checks each firmware image against the SHA-256 in
   `ide/firmware/manifest.json`. STM32/GD32 images must load at the start of
   flash; they are read back and compared after writing, and only then

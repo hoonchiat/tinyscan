@@ -943,7 +943,9 @@ The screen has five areas:
   where you set breakpoints.
 - **IO panel and Watch list** (right): the inputs and outputs, and every
   variable's current value.
-- **Bottom tabs**: Problems, Trace, Bytecode, Device log, Language.
+- **Bottom tabs**: Problems, Trace, Bytecode, Device log, Language, ✦ AI.
+  Drag the bar above the tabs to give the editor or the tabs more room
+  (double-click it for the default size).
 - **Status bar**: run state, cycle count, time, program size and RAM use.
 
 ### Writing code
@@ -953,6 +955,11 @@ The screen has five areas:
   yellow, don't stop the program from running.
 - The status bar shows the compiled size and RAM use, which is useful on
   small boards.
+- **Autocomplete**: while you type a name, a list shows the variables,
+  functions and built-ins that match; after `@` it lists the board's IO
+  slots, after `:` the types, and at the start of a line snippets such as
+  `if`, `for` and `switch`. **↑/↓** choose, **Tab** or **Enter** accepts,
+  **Esc** closes, **Ctrl+Space** opens it anywhere.
 - **Tab** indents, **Shift+Tab** outdents. **Enter** keeps the indentation
   and indents after `then`, `loop`, `init` and `else`.
 - **Undo** (Ctrl+Z or ↶) and **Redo** (Ctrl+Y, Ctrl+Shift+Z or ↷) step back
@@ -962,6 +969,8 @@ The screen has five areas:
 - Your work is saved in the browser automatically. **Save** (Ctrl+S)
   downloads a `.tsn` file; **Open** loads one.
 - The **Language** tab has a quick reference.
+- The **✦ AI** tab lets Claude, Gemini or ChatGPT write or fix the program,
+  with your own API key: see [Writing TinyScan with AI](AI.md).
 
 ### Simulating
 

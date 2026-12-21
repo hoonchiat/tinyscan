@@ -126,14 +126,15 @@ swap('<script type="module" src="js/app.js"></script>', `<script type="module">$
 
 // The single file has no folder of its own to trust ('self' means nothing for
 // a file:// page), so its policy pins the one inline script and style by hash
-// and allows no network at all: everything it needs is already inside.
+// and allows no network except the AI assistant's three APIs (used only when
+// the person enters a key): everything else it needs is already inside.
 const sha = (s) => `'sha256-${createHash('sha256').update(s, 'utf8').digest('base64')}'`;
 const csp = [
   "default-src 'none'",
   `script-src ${sha(safe(runtime))}`,
   `style-src ${sha(`\n${css}`)}`,
   "img-src data: blob:",
-  "connect-src 'none'",
+  "connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com",
   "base-uri 'none'",
   "form-action 'none'",
 ].join('; ');

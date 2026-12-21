@@ -1,0 +1,193 @@
+// Tests of the editor's autocomplete, the AI tools, the IDE's AI providers
+// (against recorded API shapes, no network) and the MCP server.
+import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { complete, expand, declared } from '../ide/js/complete.js';
+import { makeTools, ToolError } from '../ide/js/aitools.js';
+import { Chat, listModels, API_HOSTS } from '../ide/js/ai.js';
+import { boardByName } from '../ide/js/boards.js';
+
+export async function aiTests({ t, eq, ok, root }) {
+  const exDir = join(root, 'ide', 'examples');
+  const names = JSON.parse(readFileSync(join(exDir, 'index.json'), 'utf8')).map((e) => e.name ?? e);
+  const ctx = { examples: async () => names, example: async (n) => readFileSync(join(exDir, `${n}.tsn`), 'utf8') };
+  const PROG = 'program fast\ncycle 10ms\ninput btn : bool @ DI0\noutput led : bool @ DO0\ntimer t\nloop\n  led = btn and blink(t, 100ms)\nend\n';
+
+  await t('autocomplete: names, slots, types, snippets, scope', () => {
+    const src = 'program p\ncycle 10ms\ninput btn : bool @ DI0\noutput led : bool @ \nvar count = 0\nretain var hours : int64\nvar arr : float[4]\ntimer t1\nfunc half(x: float): float\n  var y = x / 2.0\n  return y\nend\nloop\n  co\n  led = bl\n  \nend\n';
+    const at = (s) => src.indexOf(s) + s.length;
+    const labels = (r) => r?.items.map((i) => i.label) ?? [];
+    eq(labels(complete(src, at('led : bool @ '), boardByName('Arduino Uno'))).slice(0, 5), ['DI0', 'DI1', 'DI2', 'DI3', 'DO0']);
+    ok(labels(complete(src, at('led : bool @ '), boardByName('Arduino Uno'))).includes('LED'), 'named slot');
+    eq(labels(complete(src, at('\n  co'))).slice(0, 3), ['count', 'const', 'cos'], 'declared names first');
+    eq(labels(complete(src, at('led = bl')))[0], 'blink');
+    eq(labels(complete(src, at('btn :'))).slice(0, 2), ['bool', 'int'], 'types after :');
+    eq(complete(src, at('var ')), null, 'no list for a new name');
+    const top = labels(complete(src, at('led = bl\n  ')));
+    ok(!top.includes('y') && !top.includes('x'), 'locals of half only inside half');
+    ok(labels(complete(src, at('  var y = '))).includes('x'), 'parameter inside its func');
+    eq(complete('// co', 5), null, 'not in a comment');
+    eq(declared(src).get('hours').detail, 'retain var int64');
+    eq(declared(src).get('arr').detail, 'var float[4]');
+    eq(expand({ label: 'if', insert: 'if $0 then\n  \nend' }, '  '), { text: 'if  then\n    \n  end', cursor: 3 });
+    eq(expand({ label: 'blink', insert: 'blink($0)' }, '', '('), { text: 'blink', cursor: 5 }, 'no second "("');
+  });
+
+  await t('AI tools: reference, examples, boards, compile, simulate, errors', async () => {
+    const tools = makeTools(ctx);
+    ok((await tools.call('get_language_reference')).startsWith('# '), 'reference');
+    ok((await tools.call('list_examples')).includes('heater: Thermostat'), 'examples');
+    ok((await tools.call('list_boards')).includes('Arduino Uno: 4 DI, 4 DO, 4 AI, 4 AO, 0 PWM'), 'boards');
+    ok((await tools.call('compile', { source: PROG })).startsWith('Compiled OK on board Generic: '), 'compile');
+    ok((await tools.call('compile', { source: PROG.replace('btn and', 'nope and') })).includes("line 7:9  'nope' is not declared"), 'error');
+    const sim = await tools.call('simulate', { source: PROG, cycles: 30, inputs: [{ name: 'btn', value: 'true', cycle: 5 }] });
+    ok(sim.includes('cycle 5 (t=50 ms): btn=true led=true'), sim);
+    ok(sim.includes('cycle 11 (t=110 ms): led=false'), sim);
+    const ev = await tools.call('simulate', { source: PROG, cycles: 20, every: 10, watch: ['led'] });
+    eq(ev.split('\n').filter((l) => l.startsWith('cycle')), ['cycle 10 (t=100 ms): led=false', 'cycle 20 (t=200 ms): led=false']);
+    ok((await tools.call('disassemble', { source: PROG })).startsWith('; cycle 10ms'), 'disassemble');
+    for (const [name, args, msg] of [
+      ['simulate', { source: PROG, inputs: [{ name: 'led', value: '1' }] }, "'led' is not an input"],
+      ['simulate', { source: PROG, inputs: [{ name: 'btn', value: 'maybe' }] }, 'is bool'],
+      ['simulate', { source: PROG, cycles: 20001 }, 'cycles must be'],
+      ['simulate', { source: PROG, watch: ['zz'] }, "'zz' is not a variable"],
+      ['compile', { source: PROG, board: 'nope' }, 'no board "nope"'],
+      ['compile', {}, 'source'],
+      ['get_example', { name: '../x' }, 'no example'],
+      ['write_editor', { source: PROG }, 'unknown tool'], // no editor in this context
+    ]) {
+      let e = null;
+      try { await tools.call(name, args); } catch (x) { e = x; }
+      ok(e instanceof ToolError && e.message.includes(msg), `${name}: ${e?.message}`);
+    }
+    let text = '';
+    const ed = makeTools({ ...ctx, editor: { get: () => text, set: (s) => { text = s; } }, board: () => boardByName('Arduino Uno') });
+    ok((await ed.call('write_editor', { source: PROG })).includes('Compiled OK on board Arduino Uno'), 'write_editor compiles on the IDE board');
+    eq(await ed.call('read_editor'), PROG);
+  });
+
+  await t('AI providers: Claude, Gemini and OpenAI requests and the tool loop (recorded API shapes)', async () => {
+    const turns = {
+      anthropic: [
+        { content: [{ type: 'text', text: 'Checking.' }, { type: 'tool_use', id: 'a1', name: 'compile', input: { source: PROG } }, { type: 'tool_use', id: 'a2', name: 'nope', input: {} }], stop_reason: 'tool_use' },
+        { content: [{ type: 'text', text: 'All good.' }], stop_reason: 'end_turn' },
+      ],
+      openai: [
+        { choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: null, tool_calls: [{ id: 'o1', type: 'function', function: { name: 'compile', arguments: JSON.stringify({ source: PROG }) } }, { id: 'o2', type: 'function', function: { name: 'compile', arguments: '{bad' } }] } }] },
+        { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'All good.' } }] },
+      ],
+      gemini: [
+        { candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: 'Checking.' }, { functionCall: { name: 'compile', args: { source: PROG } }, thoughtSignature: 's' }, { functionCall: { name: 'list_boards', args: {} } }] } }] },
+        { candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: 'All good.' }] } }] },
+      ],
+    };
+    for (const prov of ['anthropic', 'openai', 'gemini']) {
+      const reqs = [];
+      const f = async (url, init) => {
+        reqs.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+        return new Response(JSON.stringify(turns[prov][reqs.length - 1]), { status: 200 });
+      };
+      const chat = new Chat(prov), events = [];
+      await chat.send({ key: 'K', model: 'm-1', text: 'hello', tools: makeTools(ctx), system: 'SYS', fetch: f, onEvent: (e) => events.push(e) });
+      eq(reqs.length, 2, prov);
+      eq(events.map((e) => e.type + (e.error ? '!' : '')), prov === 'anthropic' ? ['text', 'tool', 'tool!', 'text'] : prov === 'openai' ? ['tool', 'tool!', 'text'] : ['text', 'tool', 'tool', 'text'], prov);
+      const [r1, r2] = reqs;
+      if (prov === 'anthropic') {
+        eq(r1.url, 'https://api.anthropic.com/v1/messages');
+        eq([r1.headers['x-api-key'], r1.headers['anthropic-version'], r1.headers['anthropic-dangerous-direct-browser-access']], ['K', '2023-06-01', 'true']);
+        eq([r1.body.model, r1.body.system, r1.body.messages[0]], ['m-1', 'SYS', { role: 'user', content: 'hello' }]);
+        ok(r1.body.tools.every((x) => x.input_schema.type === 'object'), 'tool schemas');
+        const res = r2.body.messages.at(-1).content;
+        eq(res.map((b) => [b.type, b.tool_use_id, !!b.is_error]), [['tool_result', 'a1', false], ['tool_result', 'a2', true]]);
+      } else if (prov === 'openai') {
+        eq([r1.url, r1.headers.authorization], ['https://api.openai.com/v1/chat/completions', 'Bearer K']);
+        eq(r1.body.messages.slice(0, 2), [{ role: 'system', content: 'SYS' }, { role: 'user', content: 'hello' }]);
+        eq(r1.body.tools[0].type, 'function');
+        eq(r2.body.messages.slice(-2).map((m) => [m.role, m.tool_call_id, m.content.slice(0, 13)]), [['tool', 'o1', 'Compiled OK o'], ['tool', 'o2', 'Error: the ar']]);
+      } else {
+        eq([r1.url, r1.headers['x-goog-api-key']], ['https://generativelanguage.googleapis.com/v1beta/models/m-1:generateContent', 'K']);
+        eq(r1.body.systemInstruction, { parts: [{ text: 'SYS' }] });
+        const decl = r1.body.tools[0].functionDeclarations;
+        ok(!decl.find((d) => d.name === 'list_boards').parameters && decl.find((d) => d.name === 'compile').parameters, 'no empty object schemas');
+        eq(r2.body.contents[1].parts[1].thoughtSignature, 's', 'model turn sent back as it came');
+        eq(r2.body.contents[2].parts.map((p) => p.functionResponse.name), ['compile', 'list_boards']);
+      }
+      // the second message continues the same conversation
+      eq(chat.msgs.length > 3, true);
+    }
+    // a failing request leaves the conversation as it was
+    const chat = new Chat('anthropic');
+    let err = null;
+    await chat.send({ key: 'K', model: 'm', text: 'x', tools: makeTools(ctx), system: '', fetch: async () => new Response('{"error":{"message":"invalid x-api-key"}}', { status: 401 }) }).catch((e) => { err = e; });
+    eq([err?.message, chat.msgs.length], ['401: invalid x-api-key', 0]);
+    // model lists
+    const lists = {
+      anthropic: { data: [{ id: 'claude-a' }] },
+      gemini: { models: [{ name: 'models/gemini-b', supportedGenerationMethods: ['generateContent'] }, { name: 'models/embed', supportedGenerationMethods: ['embedContent'] }] },
+      openai: { data: [{ id: 'gpt-c' }, { id: 'whisper-1' }, { id: 'gpt-4o-realtime' }] },
+    };
+    for (const [p, body] of Object.entries(lists)) eq(await listModels(p, 'K', async () => new Response(JSON.stringify(body))), [{ anthropic: 'claude-a', gemini: 'gemini-b', openai: 'gpt-c' }[p]]);
+  });
+
+  await t('the IDE may reach only the three AI APIs (CSP), in the folder and the single file', () => {
+    const csp = /connect-src ([^;"]*)/.exec(readFileSync(join(root, 'ide', 'index.html'), 'utf8'))[1].split(/\s+/);
+    eq(csp.filter((x) => x !== "'self'").sort(), [...API_HOSTS].sort());
+    const single = readFileSync(join(root, 'tools', 'build-single.mjs'), 'utf8');
+    eq(/"connect-src ([^"]*)"/.exec(single)[1].split(' ').sort(), [...API_HOSTS].sort());
+  });
+
+  await t('ide/js/langref.js is up to date (node tools/gen-langref.mjs)', async () => {
+    const { langrefSource } = await import('../tools/gen-langref.mjs');
+    eq(readFileSync(join(root, 'ide', 'js', 'langref.js'), 'utf8') === langrefSource(), true);
+  });
+
+  await t('MCP server over stdio: initialize, tools, errors', async () => {
+    const p = spawn(process.execPath, [join(root, 'tools', 'mcp-server.mjs')], { stdio: ['pipe', 'pipe', 'ignore'] });
+    let buf = '';
+    const waiting = [];
+    p.stdout.on('data', (d) => {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); waiting.shift()?.(JSON.parse(line)); }
+    });
+    const rpc = (msg) => new Promise((res) => { waiting.push(res); p.stdin.write(JSON.stringify(msg) + '\n'); });
+    try {
+      const init = await rpc({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } } });
+      eq([init.result.protocolVersion, init.result.serverInfo.name, !!init.result.capabilities.tools], ['2025-03-26', 'tinyscan', true]);
+      p.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n'); // no reply
+      const list = await rpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+      eq(list.result.tools.map((x) => x.name), ['get_language_reference', 'list_examples', 'get_example', 'list_boards', 'compile', 'simulate', 'disassemble']);
+      ok(list.result.tools.every((x) => x.inputSchema.type === 'object'), 'schemas');
+      const c = await rpc({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'simulate', arguments: { source: PROG, cycles: 12 } } });
+      ok(!c.result.isError && c.result.content[0].text.startsWith('Simulated on board Generic'), JSON.stringify(c));
+      const bad = await rpc({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'compile', arguments: { source: 5 } } });
+      eq([bad.result.isError, bad.result.content[0].text.slice(0, 6)], [true, 'Error:']);
+      eq((await rpc({ jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'rm_rf' } })).error.code, -32602);
+      eq((await rpc({ jsonrpc: '2.0', id: 6, method: 'resources/list' })).error.code, -32601);
+      eq((await rpc({ jsonrpc: '2.0', id: 7, method: 'ping' })).result, {});
+      p.stdin.write('not json\n');
+      eq(await new Promise((res) => waiting.push(res)), { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } });
+    } finally { p.kill(); }
+  });
+
+  await t('MCP server over HTTP: token, origin check, notifications', async () => {
+    const { httpServer } = await import('../tools/mcp-server.mjs');
+    const srv = httpServer({ token: 'sekrit' });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${srv.address().port}/mcp`;
+    const post = (body, headers = {}) => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer sekrit', ...headers }, body: JSON.stringify(body) });
+    try {
+      const r = await post({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'compile', arguments: { source: PROG } } });
+      eq([r.status, (await r.json()).result.content[0].text.slice(0, 11)], [200, 'Compiled OK']);
+      eq((await post({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
+      eq((await post({ jsonrpc: '2.0', id: 1, method: 'ping' }, { authorization: 'Bearer wrong' })).status, 401);
+      eq((await fetch(url + '?token=sekrit', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }) })).status, 200, 'token in the URL');
+      eq((await post({ jsonrpc: '2.0', id: 1, method: 'ping' }, { origin: 'https://evil.example' })).status, 403);
+      eq((await post({ jsonrpc: '2.0', id: 1, method: 'ping' }, { origin: 'http://localhost:3000' })).status, 200);
+      eq((await fetch(url, { headers: { authorization: 'Bearer sekrit' } })).status, 405);
+      const batch = await (await post([{ jsonrpc: '2.0', id: 1, method: 'ping' }, { jsonrpc: '2.0', method: 'notifications/x' }])).json();
+      eq(batch, [{ jsonrpc: '2.0', id: 1, result: {} }]);
+    } finally { srv.close(); }
+  });
+}

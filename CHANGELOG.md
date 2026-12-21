@@ -28,6 +28,12 @@ In development; not released yet. The latest release is 1.0.0.
   header faults the same way on every device and in the simulator.
 - About 0.6 KB more flash on Cortex-M, 1.5 KB on AVR.
 
+**AI tools**
+- `tools/mcp-server.mjs`: an MCP server (stdio, or HTTP with a token) with
+  tools to read the language reference, examples and boards, and to
+  compile, simulate and disassemble programs, for Claude Code, Claude
+  Desktop, Gemini CLI, ChatGPT and other MCP apps ([AI.md](docs/AI.md)).
+
 **Ports**
 - STM32F103/GD32F303: retained values in a power-safe log in 4/8 KB of flash
   before the program store, saved every 10 minutes. The F103's code area is
@@ -37,6 +43,15 @@ In development; not released yet. The latest release is 1.0.0.
   saved every 10 minutes.
 
 **IDE**
+- Autocomplete in the editor: declared names, built-in functions with their
+  arguments, types, the board's IO slots after `@`, and snippets (`if`,
+  `for`, `switch`, `func` …). It opens as you type or with Ctrl+Space.
+- The bar between the editor and the bottom tabs can be dragged (or moved
+  with the arrow keys); the size is remembered.
+- **✦ AI** tab: Claude, Gemini or ChatGPT write and fix programs with your
+  own API key. The model reads the language reference and examples,
+  compiles, simulates and can replace the editor's program (undoable); it
+  cannot upload. The IDE's network access is limited to those three APIs.
 - **⟲ Cold** button; the watch list opens arrays into their elements; the
   simulator keeps retained values in the browser.
 - The IDE tells you when a board's firmware is too old for a program.

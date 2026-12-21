@@ -1,0 +1,204 @@
+// The IDE's AI assistant: talks to Claude (Anthropic), Gemini (Google) or
+// ChatGPT (OpenAI) straight from the browser with the person's own API key,
+// and lets the model call the TinyScan tools (aitools.js) in a loop.
+//
+//   const chat = new Chat(provider)                 one conversation
+//   await chat.send({ key, model, text, tools, system, onEvent, signal, fetch })
+//
+// onEvent({ type: 'text', text }) | ({ type: 'tool', name, args, result, error })
+// The conversation is kept in the provider's own message format, so a chat
+// stays with one provider; switching provider starts a new one.
+
+export const PROVIDERS = {
+  anthropic: {
+    label: 'Claude (Anthropic)',
+    model: 'claude-sonnet-5-5',
+    keyHint: 'sk-ant-…',
+    keyUrl: 'console.anthropic.com → API keys',
+  },
+  gemini: {
+    label: 'Gemini (Google)',
+    model: 'gemini-2.5-flash',
+    keyHint: 'AIza…',
+    keyUrl: 'aistudio.google.com → Get API key',
+  },
+  openai: {
+    label: 'ChatGPT (OpenAI)',
+    model: 'gpt-5',
+    keyHint: 'sk-…',
+    keyUrl: 'platform.openai.com → API keys',
+  },
+};
+// The only hosts the IDE talks to (also in its Content-Security-Policy).
+export const API_HOSTS = ['https://api.anthropic.com', 'https://generativelanguage.googleapis.com', 'https://api.openai.com'];
+
+const MAX_ROUNDS = 16;  // model turns per message (each may call tools)
+const MAX_TOKENS = 8192;
+
+async function post(f, url, headers, body, signal) {
+  const r = await f(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal });
+  return answer(r);
+}
+async function answer(r) {
+  let j = null;
+  try { j = await r.json(); } catch { /* not JSON */ }
+  if (!r.ok) {
+    const m = j?.error?.message ?? j?.error?.status ?? j?.message ?? r.statusText;
+    throw new Error(`${r.status}${m ? ': ' + m : ''}`);
+  }
+  if (!j) throw new Error('the reply was not JSON');
+  return j;
+}
+
+const anthropicHeaders = (key) => ({
+  'x-api-key': key,
+  'anthropic-version': '2023-06-01',
+  'anthropic-dangerous-direct-browser-access': 'true', // a page with the person's own key
+});
+
+// Models that can chat, newest names first where the API says.
+export async function listModels(provider, key, f = fetch) {
+  if (provider === 'anthropic') {
+    const j = await answer(await f('https://api.anthropic.com/v1/models?limit=100', { headers: anthropicHeaders(key) }));
+    return (j.data ?? []).map((m) => m.id);
+  }
+  if (provider === 'gemini') {
+    const j = await answer(await f('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } }));
+    return (j.models ?? []).filter((m) => m.supportedGenerationMethods?.includes('generateContent') && /gemini/.test(m.name))
+      .map((m) => m.name.replace(/^models\//, ''));
+  }
+  if (provider === 'openai') {
+    const j = await answer(await f('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${key}` } }));
+    return (j.data ?? []).map((m) => m.id)
+      .filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/(audio|realtime|transcribe|tts|image|search|embedding|instruct)/.test(id))
+      .sort().reverse();
+  }
+  throw new Error(`unknown provider ${provider}`);
+}
+
+// ------------------------------------------------------------------ one model turn per provider
+// Each returns { texts: [string], calls: [{ id, name, args }], done }, and
+// appends the model's reply to msgs. results(calls, outputs) appends the tool results.
+
+const ADAPTERS = {
+  anthropic: {
+    async turn({ f, key, model, system, tools, msgs, signal }) {
+      const j = await post(f, 'https://api.anthropic.com/v1/messages', anthropicHeaders(key), {
+        model, max_tokens: MAX_TOKENS, system, messages: msgs,
+        tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema })),
+      }, signal);
+      const content = j.content ?? [];
+      msgs.push({ role: 'assistant', content });
+      return {
+        texts: content.filter((b) => b.type === 'text').map((b) => b.text),
+        calls: content.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, args: b.input ?? {} })),
+        stop: j.stop_reason,
+      };
+    },
+    user: (msgs, text) => msgs.push({ role: 'user', content: text }),
+    results(msgs, calls, outs) {
+      msgs.push({ role: 'user', content: calls.map((c, i) => ({ type: 'tool_result', tool_use_id: c.id, content: outs[i].text, ...(outs[i].error ? { is_error: true } : {}) })) });
+    },
+  },
+
+  openai: {
+    async turn({ f, key, model, system, tools, msgs, signal }) {
+      const j = await post(f, 'https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${key}` }, {
+        model, messages: [{ role: 'system', content: system }, ...msgs],
+        tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })),
+      }, signal);
+      const ch = j.choices?.[0];
+      const m = ch?.message ?? { role: 'assistant', content: '' };
+      msgs.push({ role: 'assistant', content: m.content ?? null, ...(m.tool_calls?.length ? { tool_calls: m.tool_calls } : {}) });
+      return {
+        texts: m.content ? [m.content] : [],
+        calls: (m.tool_calls ?? []).filter((c) => c.type === 'function').map((c) => {
+          let args = {};
+          try { args = JSON.parse(c.function.arguments || '{}'); } catch { args = { __bad: c.function.arguments }; }
+          return { id: c.id, name: c.function.name, args };
+        }),
+        stop: ch?.finish_reason,
+      };
+    },
+    user: (msgs, text) => msgs.push({ role: 'user', content: text }),
+    results(msgs, calls, outs) {
+      calls.forEach((c, i) => msgs.push({ role: 'tool', tool_call_id: c.id, content: outs[i].text }));
+    },
+  },
+
+  gemini: {
+    async turn({ f, key, model, system, tools, msgs, signal }) {
+      if (!/^[\w.-]+$/.test(model)) throw new Error('bad model name');
+      const j = await post(f, `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { 'x-goog-api-key': key }, {
+        systemInstruction: { parts: [{ text: system }] },
+        contents: msgs,
+        tools: [{
+          functionDeclarations: tools.map((t) => ({
+            name: t.name, description: t.description,
+            // Gemini refuses an object schema without properties
+            ...(Object.keys(t.schema.properties ?? {}).length ? { parameters: t.schema } : {}),
+          })),
+        }],
+      }, signal);
+      const cand = j.candidates?.[0];
+      if (!cand) throw new Error(`no answer${j.promptFeedback?.blockReason ? ' (blocked: ' + j.promptFeedback.blockReason + ')' : ''}`);
+      const parts = cand.content?.parts ?? [];
+      msgs.push({ role: 'model', parts }); // as sent: it may carry thought signatures
+      return {
+        texts: parts.filter((p) => typeof p.text === 'string' && !p.thought).map((p) => p.text),
+        calls: parts.filter((p) => p.functionCall).map((p) => ({ id: p.functionCall.id, name: p.functionCall.name, args: p.functionCall.args ?? {} })),
+        stop: cand.finishReason,
+      };
+    },
+    user: (msgs, text) => msgs.push({ role: 'user', parts: [{ text }] }),
+    results(msgs, calls, outs) {
+      msgs.push({
+        role: 'user',
+        parts: calls.map((c, i) => ({ functionResponse: { ...(c.id ? { id: c.id } : {}), name: c.name, response: outs[i].error ? { error: outs[i].text } : { result: outs[i].text } } })),
+      });
+    },
+  },
+};
+
+export class Chat {
+  constructor(provider) {
+    if (!ADAPTERS[provider]) throw new Error(`unknown provider ${provider}`);
+    this.provider = provider;
+    this.msgs = [];
+  }
+
+  async send({ key, model, text, tools, system, onEvent = () => {}, signal, fetch: f = fetch }) {
+    if (!key) throw new Error('enter an API key first');
+    if (!model) throw new Error('choose a model first');
+    const a = ADAPTERS[this.provider];
+    const mark = this.msgs.length;
+    a.user(this.msgs, text);
+    try {
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        const r = await a.turn({ f, key, model, system, tools: tools.list, msgs: this.msgs, signal });
+        for (const t of r.texts) if (t.trim()) onEvent({ type: 'text', text: t });
+        if (!r.calls.length) {
+          if (r.stop === 'max_tokens' || r.stop === 'length' || r.stop === 'MAX_TOKENS') onEvent({ type: 'note', text: '(the answer was cut off at the length limit)' });
+          return;
+        }
+        const outs = [];
+        for (const c of r.calls) {
+          signal?.throwIfAborted?.();
+          let out;
+          try {
+            if (c.args.__bad !== undefined) throw new Error('the arguments were not valid JSON');
+            out = { text: await tools.call(c.name, c.args) };
+          } catch (e) { out = { text: `Error: ${e.message}`, error: true }; }
+          outs.push(out);
+          onEvent({ type: 'tool', name: c.name, args: c.args, result: out.text, error: !!out.error });
+        }
+        a.results(this.msgs, r.calls, outs);
+      }
+      onEvent({ type: 'note', text: `(stopped after ${MAX_ROUNDS} rounds of tool calls)` });
+    } catch (e) {
+      // keep the conversation valid: drop what this message added
+      this.msgs.length = mark;
+      throw e;
+    }
+  }
+}

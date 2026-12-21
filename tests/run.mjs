@@ -942,6 +942,8 @@ await t('docs/IO_MAP.md is up to date (node tools/gen-io-doc.mjs)', async () => 
   eq(readFileSync(join(root, 'docs/IO_MAP.md'), 'utf8'), ioMapDoc());
 });
 
+await (await import('./ai_tests.mjs')).aiTests({ t, eq, ok, root });
+
 if (haveHost) {
   await t('C VM == JS VM on the examples', () => {
     const rand = rng(42);

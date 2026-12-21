@@ -5,8 +5,12 @@
 // Undo/redo is the editor's own (Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z): the browser's
 // undo doesn't see edits made from script (auto-indent, Tab, loading a file).
 // Typing is grouped into words; every other edit is one step.
+//
+// Autocomplete: a list opens while a name is typed, after "@" and after ":"
+// (or with Ctrl+Space). Up/Down choose, Enter or Tab accept, Esc closes.
 
 import { KEYWORDS, BUILTINS, TYPE_WORDS, CONSTANTS } from './compiler.js';
+import { expand } from './complete.js';
 
 const TYPES = new Set([...TYPE_WORDS, 'pwm', 'timer']);
 const DECLS = new Set(['input', 'output', 'var', 'const', 'program', 'cycle', 'func']);
@@ -51,8 +55,10 @@ export function highlight(text) {
 }
 
 export class Editor {
-  constructor(root, { onChange, onToggleBreakpoint, onHover, onHistory } = {}) {
+  constructor(root, { onChange, onToggleBreakpoint, onHover, onHistory, complete } = {}) {
     this.root = root;
+    this.complete = complete; // (text, pos) -> { from, to, items } | null
+    this.ac = null;           // the open completion list
     this.onChange = onChange;
     this.onHistory = onHistory;
     this.hist = [];      // [{ v, s, e }]: text and selection after each step
@@ -69,13 +75,22 @@ export class Editor {
     this.gutter = root.querySelector('.gutter');
     this.pre = root.querySelector('pre');
     this.ta = root.querySelector('textarea');
-    this.ta.addEventListener('input', (e) => { this.record(e.inputType, e.data); this.render(); this.onChange?.(this.value); });
+    this.ta.addEventListener('input', (e) => {
+      this.record(e.inputType, e.data);
+      this.render();
+      this.onChange?.(this.value);
+      if (e.inputType === 'insertText') this.suggest(false);
+      else if (this.ac && e.inputType === 'deleteContentBackward') this.suggest(false);
+      else this.closeComplete();
+    });
+    this.ta.addEventListener('blur', () => this.closeComplete());
+    this.ta.addEventListener('mousedown', () => this.closeComplete());
     // the browser's own undo (Edit menu, context menu): use ours instead
     this.ta.addEventListener('beforeinput', (e) => {
       if (e.inputType === 'historyUndo') { e.preventDefault(); this.undo(); }
       else if (e.inputType === 'historyRedo') { e.preventDefault(); this.redo(); }
     });
-    this.ta.addEventListener('scroll', () => this.syncScroll());
+    this.ta.addEventListener('scroll', () => { this.syncScroll(); this.closeComplete(); });
     this.ta.addEventListener('keydown', (e) => this.key(e));
     this.ta.addEventListener('mousemove', (e) => this.hover(e));
     this.ta.addEventListener('mouseleave', () => this.onHover?.(null));
@@ -230,11 +245,112 @@ export class Editor {
     this.onHover({ word: text.slice(a, b), x: e.clientX, y: e.clientY });
   }
 
+  // ---- autocomplete
+  suggest(force) {
+    const ta = this.ta;
+    if (!this.complete || ta.selectionStart !== ta.selectionEnd) { this.closeComplete(); return; }
+    const pos = ta.selectionStart, v = ta.value;
+    const r = this.complete(v, pos);
+    // open by itself only once a name is being typed, or right after @ or :
+    const typed = pos > 0 && /\w/.test(v[pos - 1]) && !/[0-9]/.test(v.slice(r?.from ?? pos, pos)[0] ?? '');
+    const sign = /[@:]\s*$/.test(v.slice(v.lastIndexOf('\n', pos - 1) + 1, pos));
+    if (!r || (!force && !typed && !sign)) { this.closeComplete(); return; }
+    const keep = this.ac?.items[this.ac.sel]?.label;
+    const sel = Math.max(0, r.items.findIndex((it) => it.label === keep));
+    this.ac = { ...r, sel };
+    this.drawComplete(pos);
+  }
+
+  drawComplete(pos) {
+    let el = this.root.querySelector('.ac');
+    if (!el) {
+      el = document.createElement('ul');
+      el.className = 'ac';
+      el.setAttribute('role', 'listbox');
+      el.addEventListener('mousedown', (e) => {
+        e.preventDefault(); // keep the focus in the text
+        const li = e.target.closest('li');
+        if (li) { this.ac.sel = Number(li.dataset.i); this.acceptComplete(); }
+      });
+      this.root.querySelector('.code').appendChild(el);
+    }
+    el.textContent = '';
+    this.ac.items.forEach((it, i) => {
+      const li = document.createElement('li');
+      li.dataset.i = i;
+      li.setAttribute('role', 'option');
+      if (i === this.ac.sel) { li.className = 'on'; li.setAttribute('aria-selected', 'true'); }
+      const k = document.createElement('span');
+      k.className = `ac-k ac-${it.kind}`;
+      k.textContent = { builtin: 'ƒ', func: 'ƒ', snippet: '⌗', keyword: 'k', type: 'T', slot: '@', const: 'c', timer: 't', input: 'i', output: 'o' }[it.kind] ?? 'v';
+      const l = document.createElement('span');
+      l.className = 'ac-l';
+      l.textContent = it.label;
+      const d = document.createElement('span');
+      d.className = 'ac-d';
+      d.textContent = it.detail ?? '';
+      li.append(k, l, d);
+      el.appendChild(li);
+    });
+    // under the cursor
+    const v = this.ta.value;
+    const ls = v.lastIndexOf('\n', pos - 1) + 1;
+    const line = v.slice(0, ls).split('\n').length - 1;
+    const { lh, padT, padL, cw } = this.metrics();
+    const x = padL + (this.ac.from - ls) * cw - this.ta.scrollLeft;
+    const y = padT + (line + 1) * lh - this.ta.scrollTop;
+    const box = this.root.querySelector('.code');
+    el.style.left = `${Math.max(0, Math.min(x, box.clientWidth - 340))}px`;
+    el.hidden = false;
+    const below = box.clientHeight - y;
+    if (below < 180 && y > below) { el.style.top = ''; el.style.bottom = `${box.clientHeight - y + lh + 2}px`; } else { el.style.bottom = ''; el.style.top = `${y + 2}px`; }
+    el.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  closeComplete() {
+    this.ac = null;
+    const el = this.root.querySelector('.ac');
+    if (el) el.hidden = true;
+  }
+
+  acceptComplete() {
+    const { from, to, items, sel } = this.ac;
+    const ta = this.ta, v = ta.value;
+    const ls = v.lastIndexOf('\n', from - 1) + 1;
+    const indent = /^[ \t]*/.exec(v.slice(ls))[0];
+    const { text, cursor } = expand(items[sel], indent, v[to]);
+    ta.setRangeText(text, from, to, 'end');
+    ta.setSelectionRange(from + cursor, from + cursor);
+    this.closeComplete();
+    this.record('complete');
+    this.render();
+    this.onChange?.(this.value);
+  }
+
   key(e) {
     const ta = this.ta;
     const { selectionStart: s, selectionEnd: en, value: v } = ta;
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+    if (this.ac && !mod && !e.altKey) {
+      const n = this.ac.items.length;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        this.ac.sel = (this.ac.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+        this.drawComplete(s);
+        return;
+      }
+      // Enter after a word that is already complete is a new line (Tab still
+      // expands a snippet such as "loop")
+      const exact = this.ac.items[this.ac.sel].label === v.slice(this.ac.from, s);
+      if (e.key === 'Enter' && exact) this.closeComplete();
+      else if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); this.acceptComplete(); return; }
+      if (e.key === 'Escape') { e.preventDefault(); this.closeComplete(); return; }
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End' || e.key === 'PageUp' || e.key === 'PageDown') this.closeComplete();
+    }
+    if (mod && e.key === ' ') {
+      e.preventDefault();
+      this.suggest(true);
+    } else if (mod && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
       e.preventDefault();
       if (e.shiftKey) this.redo(); else this.undo();
     } else if (mod && !e.altKey && (e.key === 'y' || e.key === 'Y')) {

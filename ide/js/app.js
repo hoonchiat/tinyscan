@@ -6,6 +6,8 @@ import { VM } from './vm.js';
 import { IO, IO_NAMES, ERR, STATE_NAMES, IMAGE_VERSION, IMAGE_VERSION_MIN } from './opcodes.js';
 import { T, F, fromCells, toCells, formatValue } from './num.js';
 import { Editor } from './editor.js';
+import { complete } from './complete.js';
+import { initAI } from './aipanel.js';
 import { disassemble } from './disasm.js';
 import { SerialDevice, serialSupported, findPort } from './serial.js';
 import { VERSION } from './version.js';
@@ -14,6 +16,7 @@ const $ = (s) => document.querySelector(s);
 const STORE_KEY = 'tinyscan.source';
 const RETAIN_KEY = 'tinyscan.retain';
 const BP_KEY = 'tinyscan.breakpoints';
+const SPLIT_KEY = 'tinyscan.bottomHeight';
 const MAX_SOURCE_BYTES = 1 << 20;   // a source over 1 MB is not a TinyScan program
 
 // Saved breakpoints come from localStorage, which anything on this origin can
@@ -55,6 +58,7 @@ const editor = new Editor($('#editor'), {
     editor.setBreakpoints(S.breakpoints);
   },
   onHover: (h) => showHover(h),
+  complete: (text, pos) => complete(text, pos, S.board),
   onHistory: () => { $('#btnUndo').disabled = !editor.canUndo; $('#btnRedo').disabled = !editor.canRedo; },
 });
 editor.setBreakpoints(S.breakpoints);
@@ -823,6 +827,43 @@ function drawTrace() {
   });
 }
 
+// ------------------------------------------------------------------ editor / bottom panel splitter
+const BOTTOM_DEFAULT = 230;
+let bottomH = Number(localStorage.getItem(SPLIT_KEY)) || BOTTOM_DEFAULT;
+// keep at least 80 px of editor and 34 px of panel (the tab row)
+function setBottom(h) {
+  const left = $('.left').clientHeight || window.innerHeight;
+  bottomH = Math.round(Math.max(34, Math.min(h, left - 80)));
+  $('#bottom').style.height = `${bottomH}px`;
+  $('#split').setAttribute('aria-valuenow', String(bottomH));
+}
+function initSplit() {
+  const sp = $('#split');
+  setBottom(bottomH);
+  const save = () => { localStorage.setItem(SPLIT_KEY, String(bottomH)); drawTrace(); };
+  sp.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    sp.setPointerCapture(e.pointerId);
+    sp.classList.add('drag');
+    const y0 = e.clientY, h0 = bottomH;
+    const move = (ev) => setBottom(h0 + y0 - ev.clientY);
+    const up = () => { sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); sp.classList.remove('drag'); save(); };
+    sp.addEventListener('pointermove', move);
+    sp.addEventListener('pointerup', up);
+  });
+  sp.addEventListener('dblclick', () => { setBottom(BOTTOM_DEFAULT); save(); });
+  sp.addEventListener('keydown', (e) => {
+    const step = e.shiftKey ? 100 : 20;
+    if (e.key === 'ArrowUp') setBottom(bottomH + step);
+    else if (e.key === 'ArrowDown') setBottom(bottomH - step);
+    else if (e.key === 'Home') setBottom(10000);
+    else if (e.key === 'End') setBottom(0);
+    else return;
+    e.preventDefault();
+    save();
+  });
+}
+
 // ------------------------------------------------------------------ hover values
 function showHover(h) {
   const tip = $('#hoverTip');
@@ -985,6 +1026,18 @@ async function init() {
   examples = examples.map((e) => { if (typeof e === 'string') return e; exampleBoards[e.name] = e.board; return e.name; });
   $('#example').innerHTML = '<option value="">Examples…</option>' + examples.map((e) => `<option>${e}</option>`).join('');
   $('#example').onchange = (e) => { if (e.target.value) loadExample(e.target.value); e.target.value = ''; };
+  initAI({
+    getSource: () => editor.value,
+    setSource: (text) => { editor.value = text; localStorage.setItem(STORE_KEY, text); doCompile(); },
+    board: () => S.board,
+    examples: async () => examples,
+    example: async (name) => {
+      if (!examples.includes(name)) throw new Error(`no example ${name}`);
+      const r = await fetch(`examples/${name}.tsn`);
+      if (!r.ok) throw new Error(r.statusText);
+      return r.text();
+    },
+  });
 
   $('#board').onchange = (e) => { S.board = BOARDS[Number(e.target.value)]; S.build = null; doCompile(); };
   $('#tgtSim').onclick = () => setTarget('sim');
@@ -1047,7 +1100,8 @@ async function init() {
     else if (e.key === 'r' && (e.ctrlKey || e.metaKey) && !e.shiftKey) { e.preventDefault(); act.reset(); }
     else if (e.key === 's' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('#btnSave').click(); }
   });
-  window.addEventListener('resize', () => drawTrace());
+  window.addEventListener('resize', () => { setBottom(bottomH); drawTrace(); });
+  initSplit();
 
   const saved = localStorage.getItem(STORE_KEY);
   if (saved) { editor.value = saved; doCompile(); } else await loadExample('heater');

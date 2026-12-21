@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Only this folder's own files may run or load: no inline script, no other sites. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
 <title>TinyScan IDE</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -65,13 +65,15 @@
 <main>
   <section class="left">
     <div id="editor"></div>
-    <div class="bottom">
+    <div class="split" id="split" role="separator" aria-orientation="horizontal" aria-label="Resize the editor and the bottom panel" tabindex="0" title="Drag to resize (double-click: default size)"></div>
+    <div class="bottom" id="bottom">
       <nav class="tabs" id="bottomTabs">
         <button data-tab="problems" class="on">Problems <span id="probCount" class="badge"></span></button>
         <button data-tab="trace">Trace</button>
         <button data-tab="bytecode">Bytecode</button>
         <button data-tab="log">Device log</button>
         <button data-tab="help">Language</button>
+        <button data-tab="ai" title="AI assistant: Claude, Gemini or ChatGPT with your own API key">✦ AI</button>
       </nav>
       <div class="tab-body" id="tab-problems"><ul id="problems"></ul></div>
       <div class="tab-body" id="tab-trace" hidden>
@@ -81,6 +83,22 @@
       <div class="tab-body" id="tab-bytecode" hidden><pre id="bytecode"></pre></div>
       <div class="tab-body" id="tab-log" hidden><pre id="log"></pre></div>
       <div class="tab-body" id="tab-help" hidden><div id="help" class="help"></div></div>
+      <div class="tab-body ai" id="tab-ai" hidden>
+        <div class="ai-head">
+          <select id="aiProvider" title="AI provider"></select>
+          <input id="aiModel" list="aiModels" spellcheck="false" title="Model (type a name, or press ↻ to list the models your key can use)">
+          <datalist id="aiModels"></datalist>
+          <button id="aiListModels" title="List the models your key can use">↻</button>
+          <input id="aiKey" type="password" autocomplete="off" spellcheck="false" title="Your API key for this provider: sent only to the provider">
+          <label class="ai-remember" title="Keep the key in this browser (localStorage). Otherwise it is forgotten when the page closes."><input type="checkbox" id="aiRemember"> remember</label>
+          <button id="aiNew" title="Start a new conversation">New chat</button>
+        </div>
+        <div id="aiLog" class="ai-log" aria-live="polite"></div>
+        <div class="ai-input">
+          <textarea id="aiText" rows="2" placeholder="Ask for a program or a change, e.g. “blink LED faster while the button is held”. Enter sends, Shift+Enter is a new line."></textarea>
+          <button id="aiSend" class="primary">Send</button>
+        </div>
+      </div>
     </div>
   </section>
 
