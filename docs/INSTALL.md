@@ -33,6 +33,29 @@ Contents
 
 ## 2. Start the IDE
 
+### Easiest: the single-file IDE
+
+`tinyscan-ide.html` is the whole IDE in one file, with the examples and the
+ESP32-S3/C6 firmware inside. Save it anywhere and double-click it: it opens in
+your browser from disk, with no server, no install and no internet. For
+uploading and flashing, open it in **Chrome or Edge** (if another browser is
+your default: right-click → *Open with*).
+
+Get it in either of two ways:
+
+- From GitHub: the repository's **Actions** tab → the latest green **ci** run
+  → **Artifacts** → *tinyscan-ide* (a ZIP holding the file; needs a GitHub
+  login).
+- Build it from the code (needs Node.js): `node tools/build-single.mjs`
+  writes `dist/tinyscan-ide.html`. Add `--no-firmware` for a smaller file
+  (about 420 KB instead of 1.1 MB) without **Flash…** support.
+
+Your program is kept in the browser between visits, as with the served IDE.
+To change the IDE itself, work on the files in `ide/` with the server below,
+then build the single file again.
+
+### From the source, with a local server
+
 **Step 1. Download TinyScan.**
 
 ```bash
@@ -67,9 +90,9 @@ python3 -m http.server 8080 --directory ide
 Keep the terminal open while you use the IDE; press Ctrl+C to stop the
 server.
 
-> Why a server? Browsers won't load the IDE's modules from a `file://` page,
-> and Web Serial only works on `https://` pages or `http://localhost`.
-> Opening `ide/index.html` by double-clicking won't work.
+> Why a server? Browsers won't load the IDE's separate module files from a
+> `file://` page, so opening `ide/index.html` by double-clicking won't work.
+> The single-file IDE above has no separate files, so it doesn't need one.
 
 ## 3. Try the simulator
 

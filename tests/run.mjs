@@ -79,6 +79,16 @@ await t('bundled ESP32 firmware: manifest, image files and MD5', async () => {
   }
 });
 
+await t('single-file IDE build embeds everything', () => {
+  const out = join(tmp, 'ide.html');
+  execFileSync(process.execPath, [join(root, 'tools/build-single.mjs'), '--out', out], { stdio: 'pipe' });
+  const html = readFileSync(out, 'utf8');
+  ok(!/(?:src|href)="(?!https?:|#|data:)/.test(html), 'no external files');
+  ok(!/^\s*(?:import|export)\s/m.test(html), 'no import/export left');
+  ok((html.match(/<\/script>/g) ?? []).length === 1, 'one script element');
+  for (const f of ['examples/rgb.tsn', 'firmware/manifest.json', 'firmware/esp32s3/tinyscan_esp.bin', 'firmware/esp32c6/bootloader.bin']) ok(html.includes(JSON.stringify(f)), `embeds ${f}`);
+});
+
 await t('every program in the user guide compiles cleanly', () => {
   const md = readFileSync(join(root, 'docs/USER_GUIDE.md'), 'utf8');
   const blocks = [...md.matchAll(/```tinyscan\n([\s\S]*?)```/g)].map((m) => m[1]);

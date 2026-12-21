@@ -20,6 +20,12 @@ jobs:
           avr-gcc -mmcu=atmega328p -Os -std=c99 -Wall -Wextra -Werror -c -Iruntime/src runtime/src/tinyscan_vm.c -o vm.o
           avr-gcc -mmcu=atmega328p -Os -std=c99 -Wall -Wextra -Werror -c -Iruntime/src runtime/src/ts_runtime.c -o rt.o
           avr-size vm.o rt.o
+      - name: Single-file IDE
+        run: node tools/build-single.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tinyscan-ide
+          path: dist/tinyscan-ide.html
 
   esp-idf:
     runs-on: ubuntu-latest

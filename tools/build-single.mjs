@@ -1,0 +1,125 @@
+#!/usr/bin/env node
+// Packs the IDE into one self-contained HTML file: scripts, styles, examples,
+// esptool-js and the ESP32-S3/C6 firmware. Open it straight from disk
+// (file://) in Chrome or Edge; no server and no internet needed.
+//
+//   node tools/build-single.mjs [--out FILE] [--no-firmware]
+//
+// No bundler needed: our modules only use `import { … } from './x.js'`,
+// line-start `export`, and one dynamic import(). Each module becomes an async
+// factory; imports become lookups in a small module table. Files the IDE
+// fetches (examples, firmware) are embedded and served by a fetch() shim.
+
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync } from 'node:fs';
+import { join, dirname, relative, posix } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { execFileSync } from 'node:child_process';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const ide = join(root, 'ide');
+const args = process.argv.slice(2);
+const opt = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
+const out = opt('--out') ?? join(root, 'dist', 'tinyscan-ide.html');
+const withFirmware = !args.includes('--no-firmware');
+
+// ---------------------------------------------------------------- modules
+const modules = new Map(); // ide-relative path -> transformed source
+
+function resolve(from, spec) {
+  if (!spec.startsWith('.')) throw new Error(`${from}: only relative imports are supported (${spec})`);
+  return posix.normalize(posix.join(posix.dirname(from), spec));
+}
+
+function addModule(path) {
+  if (modules.has(path)) return;
+  modules.set(path, null);
+  let src = readFileSync(join(ide, path), 'utf8');
+  const names = [];
+  const deps = [];
+
+  if (path.startsWith('vendor/')) {
+    // A minified third-party bundle: no imports, one `export{a as B,…}` at the end.
+    const m = /export\s*\{([^}]*)\};?\s*(\/\/[^\n]*)?\s*$/.exec(src);
+    if (!m || /\bimport\s*[({]|\bimport\.meta\b/.test(src)) throw new Error(`${path}: unexpected module shape`);
+    const pairs = m[1].split(',').map((x) => x.trim()).filter(Boolean)
+      .map((x) => { const [local, , exported] = x.split(/\s+/); return `${JSON.stringify(exported ?? local)}: ${local}`; });
+    src = src.slice(0, m.index) + `\nObject.assign(exports, { ${pairs.join(', ')} });\n`;
+  } else {
+    src = src.replace(/^import\s*\{([^}]*)\}\s*from\s*'([^']+)';?$/gm, (_, list, spec) => {
+      const dep = resolve(path, spec);
+      deps.push(dep);
+      const binds = list.split(',').map((x) => x.trim()).filter(Boolean)
+        .map((x) => x.replace(/^(\w+)\s+as\s+(\w+)$/, '$1: $2'));
+      return `const { ${binds.join(', ')} } = await __req(${JSON.stringify(dep)});`;
+    });
+    if (/^import\b/m.test(src)) throw new Error(`${path}: unsupported import form`);
+    src = src.replace(/\bimport\('([^']+)'\)/g, (_, spec) => {
+      const dep = resolve(path, spec);
+      deps.push(dep);
+      return `__req(${JSON.stringify(dep)})`;
+    });
+    src = src.replace(/^export\s+(?=(?:async\s+)?(?:function\*?|class|const|let|var)\s)/gm, (m0, off) => {
+      const name = /^(?:async\s+)?(?:function\*?|class|const|let|var)\s+(\w+)/.exec(src.slice(off + m0.length))[1];
+      names.push(name);
+      return '';
+    });
+    if (/^export\b/m.test(src)) throw new Error(`${path}: unsupported export form`);
+    src += `\nObject.assign(exports, { ${names.join(', ')} });\n`;
+  }
+  modules.set(path, src);
+  for (const d of deps) addModule(d);
+}
+
+addModule('js/app.js');
+
+// ---------------------------------------------------------------- assets
+const assets = {}; // path -> { t: text } or { b: base64 }
+const walk = (dir) => readdirSync(join(ide, dir)).flatMap((f) => {
+  const p = posix.join(dir, f);
+  return statSync(join(ide, p)).isDirectory() ? walk(p) : [p];
+});
+for (const p of walk('examples')) assets[p] = { t: readFileSync(join(ide, p), 'utf8') };
+if (withFirmware) for (const p of walk('firmware')) {
+  assets[p] = p.endsWith('.json') ? { t: readFileSync(join(ide, p), 'utf8') } : { b: readFileSync(join(ide, p)).toString('base64') };
+}
+
+// ---------------------------------------------------------------- page
+const git = (...a) => { try { return execFileSync('git', a, { cwd: root, encoding: 'utf8' }).trim(); } catch { return 'unknown'; } };
+const commit = git('rev-parse', '--short', 'HEAD') + (git('status', '--porcelain', 'ide') ? '+changes' : '');
+
+const runtime = `
+const __ASSETS = ${JSON.stringify(assets)};
+const __fetch = globalThis.fetch.bind(globalThis);
+globalThis.fetch = async (url, init) => {
+  const a = typeof url === 'string' ? __ASSETS[url] : undefined;
+  if (!a) return a === undefined && typeof url === 'string' && !/^[a-z]+:/i.test(url)
+    ? new Response('not in this build', { status: 404, statusText: 'Not Found' })
+    : __fetch(url, init);
+  if (a.t !== undefined) return new Response(a.t, { headers: { 'Content-Type': url.endsWith('.json') ? 'application/json' : 'text/plain' } });
+  return new Response(Uint8Array.from(atob(a.b), (c) => c.charCodeAt(0)));
+};
+const __defs = {}, __mods = {};
+const __req = (p) => (__mods[p] ??= (async () => { const exports = {}; await __defs[p](exports); return exports; })());
+${[...modules].map(([p, s]) => `__defs[${JSON.stringify(p)}] = async (exports) => {\n${s}\n};`).join('\n')}
+await __req('js/app.js');
+`;
+
+// Inside <script>, the HTML parser only cares about "</script" and "<!--".
+const safe = (s) => s.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
+if (/<!--/.test(runtime)) throw new Error('"<!--" in a script: escape it in the source');
+
+let html = readFileSync(join(ide, 'index.html'), 'utf8');
+const css = readFileSync(join(ide, 'style.css'), 'utf8');
+const swap = (from, to) => {
+  if (!html.includes(from)) throw new Error(`index.html: "${from}" not found`);
+  html = html.replace(from, () => to);
+};
+swap('<link rel="stylesheet" href="style.css">', `<style>\n${css}</style>`);
+swap('<script type="module" src="js/app.js"></script>', `<script type="module">${safe(runtime)}</script>`);
+swap('<head>', `<head>\n<meta name="tinyscan-build" content="${commit} ${new Date().toISOString().slice(0, 10)}${withFirmware ? '' : ' no-firmware'}">`);
+const leftover = /(?:src|href)="(?!https?:|#|data:)[^"]+"/.exec(html);
+if (leftover) throw new Error(`index.html still loads a file: ${leftover[0]}`);
+
+mkdirSync(dirname(out), { recursive: true });
+writeFileSync(out, html);
+console.log(`wrote ${relative(process.cwd(), out)}: ${(html.length / 1024).toFixed(0)} KB, ${modules.size} modules, ${Object.keys(assets).length} embedded files${withFirmware ? '' : ' (no firmware)'}`);

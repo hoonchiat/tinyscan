@@ -53,6 +53,13 @@ end
 node tools/serve.mjs            # then open http://localhost:8080/
 ```
 
+Or build the IDE as one self-contained HTML file (scripts, examples and
+ESP32-S3/C6 firmware inside) that opens from disk with a double-click:
+
+```bash
+node tools/build-single.mjs     # writes dist/tinyscan-ide.html
+```
+
 Use Chrome or Edge to upload to a board (the Web Serial API needs `https://`
 or `http://localhost`). The simulator works in any modern browser.
 
