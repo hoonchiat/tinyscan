@@ -27,7 +27,7 @@ export function initAI(ctx) {
   const editBar = $('#aiEditing'), histSel = $('#aiHistory');
   // prompts sent before, newest last (kept in this browser)
   let history = [];
-  try { history = JSON.parse(get('history') ?? '[]').filter((x) => typeof x === 'string'); } catch { /* bad entry */ }
+  try { history = JSON.parse(get('history') ?? '[]').filter((x) => typeof x === 'string' && x.length <= 8000).slice(-50); } catch { /* bad entry */ }
   let histPos = history.length, draft = '';
 
   prov.innerHTML = '';

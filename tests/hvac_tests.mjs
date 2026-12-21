@@ -182,6 +182,8 @@ export async function hvacTests({ t, eq, ok }) {
     ok(!r.ok && /argument 2 \(tau\) of lag/.test(r.errors[0].msg), r.errors[0]?.msg);
     r = compile('var y : float[2]\nloop\n for i = 0 to 1\n  y[i] = lag(y[i], 1s)\n end\nend');
     ok(r.ok && r.warnings.some((w) => /lag\(\) inside a for loop/.test(w.msg)), 'warned in a for loop');
+    r = compile('var y : float\nfunc f(x: float): float\n  return lag(x, 1s)\nend\nloop\n y = f(1.0) + f(2.0)\nend');
+    ok(r.ok && r.warnings.some((w) => /lag\(\) in func f, which is called from 2 places/.test(w.msg) && w.line === 3), 'warned in a shared func');
     // the library brings no warnings, and its state is not in the watch list
     r = compile(`cycle 100ms\nvar y : float\nloop\n y = ${Object.keys(BLOCKS).map((b) => ({
       pid: 'pid(true, 1.0, 2.0, 1.0, 1s, 1s, 0.0, 1.0)', hyst: 'float(int(hyst(1.0, 2.0, 0.0)))', ramp: 'ramp(1.0, 1.0, 1s)', lag: 'lag(1.0, 1s)',
@@ -193,5 +195,43 @@ export async function hvacTests({ t, eq, ok }) {
     eq(r.warnings.filter((w) => !/'y' is never read/.test(w.msg)), [], 'no warnings from the library');
     eq(r.symbols.filter((s) => !s.lib).map((s) => s.name), ['y']);
     eq(Object.keys(LIBRARY).length, Object.keys(BLOCKS).length + Object.keys(FUNCS).length);
+  });
+
+  await t('HVAC: a NaN input (failed sensor) does not stick in a block', () => {
+    const p = prog('var x = 20.0\nvar pv = 20.0\nvar y, l, r, s : float',
+      'y = pid(true, 21.0, pv, 10.0, 10s, 1s, 0.0, 100.0)\n l = lag(x, 1s)\n r = ramp(x, 1.0, 1s)\n s = trim_respond(true, 0, 5.0, 0.0, 10.0, x, 1.0, 1.0, 0, 1s)');
+    p.step(20);
+    const before = ['y', 'l', 'r'].map(p.get);
+    p.set('x', NaN); p.set('pv', NaN); p.step(20);
+    eq(['l', 'r'].map(p.get), before.slice(1), 'lag and ramp hold');
+    const held = p.get('y'); p.step(5);
+    ok(held > 0 && held < before[0] && p.get('y') === held, `pid gives its integral part, unchanged: ${held}`);
+    ok(p.get('s') === p.get('s'), 'trim_respond keeps a number');
+    p.set('x', 25.0); p.set('pv', 21.0); p.step(10);
+    ok([p.get('y'), p.get('l'), p.get('r'), p.get('s')].every((v) => Number.isFinite(v)) && p.get('l') > 20, `recovers: ${['y', 'l', 'r', 's'].map(p.get)}`);
+  });
+
+  await t('HVAC: blocks share code and a clock; another call costs only its state', () => {
+    const slots = (body) => compile(`var y : float\nloop\n${body}\nend`).stats.vars - 1;
+    const pid = 'y = pid(true, 1.0, y, 1.0, 1s, 0, 0.0, 1.0)\n';
+    ok(slots(pid) <= 18, `one pid: ${slots(pid)} slots`);
+    eq(slots(pid.repeat(3)) - slots(pid.repeat(2)), 3, 'a third pid: its 3 state values');
+    const img = (body) => compile(`var y : float\nloop\n${body}\nend`).stats.imageBytes;
+    ok(img(pid.repeat(3)) - img(pid.repeat(2)) < 40, 'and a few bytes of code');
+    // functions that never run at once share their parameters and locals
+    eq(slots('y = wetbulb(20.0, 50.0) + enthalpy(20.0, 50.0) + dewpoint(20.0, 50.0)'), slots('y = wetbulb(20.0, 50.0)'));
+  });
+
+  await t('frames: functions share memory only when they never run at once', () => {
+    const funcs = [
+      'func inner(x: int): int', '  var t = x * 2', '  return t + 1', 'end',
+      'func outer(x: int): int', '  var u = x + 100', '  var v = inner(x)', '  return u + v + inner(u)', 'end',
+      'func side(x: int): int', '  var w = x - 1', '  timer tt', '  if ton(tt, true, 1s) then', '    w = w + 1000', '  end', '  return w', 'end',
+      'func one(x: int): int', '  var w = side(x) + 1', '  return w', 'end'].join('\n');
+    const p = prog(`var a, b, c, d : int\n${funcs}`, 'a = outer(5)\n b = side(7)\n c = outer(b)\n d = one(1)');
+    p.step();
+    eq(['a', 'b', 'c', 'd'].map(p.get), [105 + 11 + 211, 6, 106 + 13 + 213, 1]);
+    p.step(10);
+    eq(['b', 'd'].map(p.get), [1006, 1001], "a function's timer keeps running between calls");
   });
 }

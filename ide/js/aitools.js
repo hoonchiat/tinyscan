@@ -146,7 +146,8 @@ function compileText(r, board) {
 function watchList(r, names) {
   const all = [];
   for (const s of r.symbols) {
-    if (s.lib || s.kind === 'const' || s.kind === 'timer') continue;
+    // a function's parameters and locals share slots with other functions': no value between scans
+    if (s.lib || s.kind === 'const' || s.kind === 'timer' || s.fn) continue;
     if (!s.arr) { all.push(s); continue; }
     const w = s.cells / s.arr;
     for (let i = 0; i < Math.min(s.arr, 16); i++) all.push({ ...s, name: `${s.name}[${i}]`, slot: s.slot + i * w, arr: undefined });
@@ -154,6 +155,7 @@ function watchList(r, names) {
   if (!names?.length) return all;
   return names.map((n) => {
     const s = all.find((x) => x.name === n) ?? r.symbols.find((x) => x.name === n && x.kind === 'timer');
+    if (!s && r.symbols.some((x) => x.name === n && x.fn)) throw new ToolError(`'${n}' belongs to a function and only has a value while it runs: watch a global it writes`);
     if (!s) throw new ToolError(`'${n}' is not a variable of this program`);
     return s;
   });

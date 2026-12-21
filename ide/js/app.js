@@ -188,6 +188,16 @@ function stmtPcs() {
   return S.bpPcs;
 }
 // the function the paused VM is in, or null
+// A function's parameters and locals share memory with other functions'
+// (the compiler overlaps frames of functions that never run at once): their
+// values mean something only while it, or a function it called, is running.
+function liveFns() {
+  const a = S.paused ? S.vm?.active : null;
+  if (!a || !S.build) return new Set();
+  return new Set([a.sec, ...a.frames.map((f) => f.sec)].filter((x) => x?.startsWith('f')).map((x) => S.build.functions[Number(x.slice(1))]?.name));
+}
+const isLive = (s, fns = liveFns()) => !s.fn || s.kind === 'timer' || fns.has(s.fn);
+
 function pausedIn() {
   const sec = S.paused ? S.vm?.active?.sec : null;
   return sec?.startsWith('f') ? S.build.functions[Number(sec.slice(1))]?.name ?? null : null;
@@ -661,17 +671,19 @@ const kindText = (s) => [s.retain ? 'retain' : '', s.kind === 'var' ? '' : s.kin
 function buildWatch() {
   const tb = $('#watch tbody');
   tb.innerHTML = '';
+  // rows by number, not slot: functions that never run at once share slots
   S.watch = new Map();
-  for (const s of watchSyms()) {
-    S.watch.set(s.slot, s);
+  for (const [i, s] of watchSyms().entries()) {
+    S.watch.set(i, s);
     const tr = document.createElement('tr');
-    tr.dataset.slot = s.slot;
+    tr.dataset.row = i;
     const more = s.of && s.of.arr > WATCH_ELEMS && s.name === `${s.of.name}[${WATCH_ELEMS - 1}]` ? ` (of ${s.of.arr})` : '';
     tr.innerHTML = `<td title="slot ${s.slot}">${s.name}${more}</td><td class="k">${kindText(s)} ${s.io === IO.PWM ? 'pwm' : s.type}</td><td class="v" title="click to change"></td>` +
       '<td><input type="checkbox" class="fc" title="force"> <input type="text" class="fv" placeholder="value"></td><td><input type="checkbox" class="pl"></td>';
     const vcell = tr.querySelector('.v');
     vcell.onclick = () => {
       if (s.kind === 'input' && S.target === 'sim') return; // inputs come from the IO panel
+      if (!isLive(s)) return; // a function's value, while it is not running
       const vals = currentVals();
       const cur = vals ? fmt(s, symVal(s, vals)) : '';
       const nv = prompt(`New value for ${s.name} (${s.type})`, cur);
@@ -680,6 +692,8 @@ function buildWatch() {
       if (v !== null) writeVar(s, v);
     };
     const fc = tr.querySelector('.fc'), fv = tr.querySelector('.fv');
+    // a function's parameters and locals share slots with other functions': not forceable
+    if (s.fn && s.kind !== 'timer') { fc.disabled = fv.disabled = true; fc.title = 'a function\'s own values cannot be forced'; }
     fc.onchange = () => {
       const vals = currentVals();
       const txt = fv.value || (vals ? fmt(s, symVal(s, vals)) : '0');
@@ -740,12 +754,14 @@ function renderAll() {
     rgb.querySelector('.val').textContent = c.some((x) => x) ? `#${c.map((x) => x.toString(16).padStart(2, '0')).join('')}` : 'off';
   }
   // watch
+  const fns = liveFns();
   for (const tr of document.querySelectorAll('#watch tbody tr')) {
-    const slot = Number(tr.dataset.slot);
-    const s = S.watch?.get(slot);
-    if (!s || !syms.length) continue; // the build failed (e.g. after a board change): keep the old row
+    const s = S.watch?.get(Number(tr.dataset.row));
+    if (!s || !syms.length) continue;
+    const slot = s.slot; // the build failed (e.g. after a board change): keep the old row
     const cell = tr.querySelector('.v');
-    cell.textContent = vals ? fmt(s, symVal(s, vals)) : '–';
+    cell.textContent = vals && isLive(s, fns) ? fmt(s, symVal(s, vals)) : '–';
+    cell.title = isLive(s, fns) ? 'click to change' : `only while ${s.fn} runs`;
     let changed = false;
     for (let k = 0; k < nCells(s); k++) if (S.prevVals && vals && S.prevVals[slot + k] !== vals[slot + k]) changed = true;
     cell.classList.toggle('changed', changed);
@@ -882,7 +898,7 @@ function showHover(h) {
       const w = s.cells / s.arr, n = Math.min(s.arr, 16);
       const items = vals ? Array.from({ length: n }, (_, i) => fmt(s, symVal({ ...s, slot: s.slot + i * w }, vals))) : ['–'];
       text = `${kindText(s) || 'var'} ${s.name} : ${s.type}[${s.arr}] = [${items.join(', ')}${s.arr > n ? ', …' : ''}]`;
-    } else text = `${kindText(s) || 'var'} ${s.name} : ${s.io === IO.PWM ? 'pwm' : s.type}${s.slotName ? ' @ ' + s.slotName : ''} = ${vals ? fmt(s, symVal(s, vals)) : '–'}`;
+    } else text = `${kindText(s) || 'var'} ${s.name} : ${s.io === IO.PWM ? 'pwm' : s.type}${s.slotName ? ' @ ' + s.slotName : ''} = ${vals && isLive(s) ? fmt(s, symVal(s, vals)) : isLive(s) ? '–' : `– (only while ${s.fn} runs)`}`;
   } else if (bi) text = bi.doc;
   if (!text) { tip.hidden = true; return; }
   tip.textContent = text;

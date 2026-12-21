@@ -226,6 +226,9 @@ end
   global. A `timer` inside a function is local too, but keeps running
   between calls like any timer. Locals and parameters may reuse a global
   name; inside the function the local one is meant.
+- Two functions that never run at the same time (neither calls the other,
+  directly or through others) share the memory of their parameters and
+  locals, so many small functions cost little RAM.
 - Functions read and write global variables and IO.
 - A function may call any other function, but not itself, directly or
   through others: recursion is an error, so every scan is sure to finish.
@@ -304,9 +307,12 @@ are in °C unless the function says otherwise.
 **Control blocks** remember things between scans. Like `rise`/`fall`, each
 call in the program has its own memory, so two `pid(…)` calls are two
 controllers. Call a block on every scan (at the top level of `loop`, not
-inside an `if`, and not in a `for` loop: the compiler warns), and use its
-enable or limits to turn it off. Their timing uses the real time between
-scans.
+inside an `if`, and not in a `for` loop or a `func` called from several
+places: the compiler warns), and use its enable or limits to turn it off.
+Their timing uses the real time between scans; a block stands still in a
+scan that doesn't call it. A block's input that is NaN (a failed sensor)
+doesn't spoil its memory: it holds its output (`pid` gives its integral
+part) until the input is a number again.
 
 | Block | Result |
 |---|---|
@@ -390,9 +396,12 @@ chilled water reset, low-flow cut-out) use most of them.
 
 A program's own `func` with one of these names replaces the library's, and a
 variable may have such a name, so programs written before the library still
-compile. Each block call uses 4 to 25 variable slots (16 to 100 bytes of
-RAM) for its arguments and memory; `pid` about 17. The `ahu` and `chiller`
-examples need about 110 slots and 1.5 KB: more than an Arduino Uno has.
+compile. All calls of a block share its code, and all blocks one clock, so
+the first call of a block costs 5 to 20 variable slots and 120 to 320
+bytes, and each further call only its memory: 1 to 3 slots (4 to 12 bytes
+of RAM; `pid` 3) and a few bytes of code. The `ahu` and `chiller` examples
+need about 60 slots and 1.1 to 1.3 KB: fine on the ESP32 and STM32/GD32
+boards, still too much for an Arduino Uno.
 
 ## What the device must support
 

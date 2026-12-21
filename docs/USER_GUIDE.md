@@ -608,7 +608,9 @@ end
   Calls can nest 8 deep.
 - In the simulator you can set breakpoints inside functions; the status bar
   shows *paused in celsius()*. The watch list shows parameters and locals as
-  `celsius.raw`, `celsius.r` …
+  `celsius.raw`, `celsius.r` … They have a value only while the function
+  (or one it called) runs, so they show `–` otherwise and cannot be forced:
+  functions that never run at once share that memory.
 
 ## 13. PWM outputs
 
@@ -784,7 +786,9 @@ Two kinds of function:
   `trim_respond`, `econ`) remember things between scans, like a timer. Each
   call is its own block: two `pid(…)` lines are two controllers. Call them on
   every scan, at the top level of `loop`, and switch them off with their
-  enable or limits, not by putting them in an `if`.
+  enable or limits, not by putting them in an `if` (a block stands still in
+  a scan that doesn't call it). A failed sensor (NaN) doesn't spoil them:
+  they hold their output until it reads again.
 - **Functions** (`reset_sched`, `dewpoint`, `enthalpy`, `seq_on`, `chw_kw`, …)
   only calculate, and can go anywhere.
 
@@ -816,9 +820,11 @@ loop
 end
 ```
 
-Each block call takes a few variable slots (a `pid` about 17), so a full air
-handler or chiller plant needs about 110 variables and 1.5 KB of program:
-fine on the ESP32 and STM32/GD32 boards, too much for an Arduino Uno.
+The first call of a block brings its code (a `pid` 18 slots and about
+300 bytes); each further call adds only its memory (a `pid` 3 slots). A
+full air handler or chiller plant needs about 60 variables and 1.1 to 1.3 KB
+of program: fine on the ESP32 and STM32/GD32 boards, too much for an
+Arduino Uno.
 
 ### A supply air temperature loop
 
@@ -1200,7 +1206,7 @@ Problems that don't produce an error:
 | Instructions per scan | 1 000 000 (the compiler checks the worst case) |
 | IO variables | 255 per program; slot numbers depend on the board |
 | Program size | set by the firmware: 384 bytes on an Arduino Uno, 4 KB on other Arduino boards and the STM32F103, 8 KB with the ESP32 IDF port and on the GD32F303 (all configurable) |
-| Variable slots | 48 on Uno, 512 on other Arduino boards and the STM32F103, 1024 on ESP32 and GD32F303 (configurable). Each `var`/IO uses 1 slot (`int64`, `uint64`, `double` and `pwm` outputs 2), each `timer` 2, each `rise`/`fall` call 1. Function parameters and locals use slots too. |
+| Variable slots | 48 on Uno, 512 on other Arduino boards and the STM32F103, 1024 on ESP32 and GD32F303 (configurable). Each `var`/IO uses 1 slot (`int64`, `uint64`, `double` and `pwm` outputs 2), each `timer` 2, each `rise`/`fall` call 1. Function parameters and locals use slots too, shared by functions that never run at the same time. |
 | Expression depth | set by the firmware's stack: 16 (Arduino), 32 (ESP32, STM32F103) or 64 (GD32F303) |
 | Forced variables | 8 at a time |
 | Arrays | 1 – 65 535 elements, each using variable slots like a `var` |

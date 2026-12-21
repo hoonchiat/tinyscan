@@ -1,191 +1,216 @@
 // HVAC library: air side, chiller plant and general control blocks.
 //
 // All of it is TinyScan source, compiled into a program only when it is used,
-// so it needs no firmware support beyond float and the math library.
+// so it needs no firmware support beyond float, the math library and (for the
+// blocks) arrays.
 //
-// Blocks (BLOCKS) keep state from scan to scan. Every call of a block in the
-// program gets its own copy of the block, like rise() and fall(): in the
-// templates, names starting with _S_ are renamed per call site ('_S_' is the
-// function, '_S_x' its state variable x). The others (FUNCS) are plain
-// functions.
+// Blocks (BLOCKS) keep state from scan to scan, separately for every call in
+// the program, like rise() and fall(). Each block is one function, shared by
+// all its calls; the compiler numbers the calls and passes the number as the
+// hidden first argument k, which picks the call's state from arrays of N
+// elements. In the templates '_S_' is the function, '_S_x' a state array,
+// '_N_' the number of calls and '_DT_' the time since the last scan in ms,
+// from one clock (CLOCK) the compiler calls at the start of init and loop.
+// No program can write those names: they become 'pid', 'pid#x', a number and
+// '#dt'.
 //
-// Times are int milliseconds, like timers (write 30s, 5m). Temperatures are in
-// degrees C unless a function says otherwise; any unit works for the blocks.
+// A block holds its state when an input is NaN (a failed sensor) rather than
+// keep NaN for ever. Times are int milliseconds, like timers (write 30s, 5m).
 
-// time since the last call, in ms, from a timer of the block's own
-// (lost: the first call, and two scans every 11 days when the timer restarts)
-const DT = `
-  var dt = 0
-  if not ton(_S_t, _S_last < 1000000000, 2000000000) then
-    dt = max(elapsed(_S_t) - _S_last, 0)
+// ms since the last scan (0 in init and on the first scan; at most 1e9 so
+// the blocks' counters can't overflow). The timer restarts every 11 days.
+export const CLOCK = `
+var _C_last : int
+var _DT_ : int
+timer _C_t
+func _C_()
+  if not ton(_C_t, _C_last < 1000000000, 2000000000) then
+    _DT_ = clamp(elapsed(_C_t) - _C_last, 0, 1000000000)
   end
-  _S_last = elapsed(_S_t)`;
-const CLOCK = `
-var _S_last : int
-timer _S_t`;
+  _C_last = elapsed(_C_t)
+end`;
 
 export const BLOCKS = {
   pid: {
     doc: 'pid(en, sp, pv, kp, ti, td, lo, hi): PID controller output lo..hi; kp > 0 raises the output when pv is below sp (heating), kp < 0 when above (cooling); ti, td in ms (0 = off); starts from 0 (or the nearer limit); en false gives lo and resets it',
-    src: `${CLOCK}
-var _S_i : float
-var _S_pv : float
-var _S_on : bool
-func _S_(en: bool, sp: float, pv: float, kp: float, ti: int, td: int, lo: float, hi: float): float
-${DT}
+    src: `
+var _S_i : float[_N_]
+var _S_pv : float[_N_]
+var _S_on : bool[_N_]
+func _S_(k: int, en: bool, sp: float, pv: float, kp: float, ti: int, td: int, lo: float, hi: float): float
   if not en then
-    _S_on = false
+    _S_on[k] = false
     return lo
   end
-  if not _S_on then
-    _S_on = true
-    _S_i = clamp(0.0, lo, hi)
-    _S_pv = pv
-  end
   var err = sp - pv
+  if not _S_on[k] or _S_i[k] != _S_i[k] then
+    _S_on[k] = true
+    _S_i[k] = clamp(0.0, lo, hi)
+    _S_pv[k] = pv
+  end
+  if err != err then
+    return clamp(_S_i[k], lo, hi)
+  end
   if ti > 0 then
-    _S_i = clamp(_S_i + kp * err * float(dt) / float(ti), lo, hi)
+    var i = clamp(_S_i[k] + kp * err * float(_DT_) / float(ti), lo, hi)
+    if i == i then
+      _S_i[k] = i
+    end
   end
   var d = 0.0
-  if td > 0 and dt > 0 then
-    d = -kp * float(td) * (pv - _S_pv) / float(dt)
+  if td > 0 and _DT_ > 0 and _S_pv[k] == _S_pv[k] then
+    d = -kp * float(td) * (pv - _S_pv[k]) / float(_DT_)
   end
-  _S_pv = pv
-  return clamp(kp * err + _S_i + d, lo, hi)
+  _S_pv[k] = pv
+  return clamp(kp * err + _S_i[k] + d, lo, hi)
 end`,
   },
   hyst: {
     doc: 'hyst(x, on, off): switch with a dead band: true from x >= on until x <= off (on > off, e.g. cooling), or from x <= on until x >= off (on < off, e.g. heating)',
     src: `
-var _S_q : bool
-func _S_(x: float, on: float, off: float): bool
+var _S_q : bool[_N_]
+func _S_(k: int, x: float, on: float, off: float): bool
+  var q = _S_q[k]
   if on >= off then
     if x >= on then
-      _S_q = true
+      q = true
     elsif x <= off then
-      _S_q = false
+      q = false
     end
   elsif x <= on then
-    _S_q = true
+    q = true
   elsif x >= off then
-    _S_q = false
+    q = false
   end
-  return _S_q
+  _S_q[k] = q
+  return q
 end`,
   },
   ramp: {
     doc: 'ramp(x, step, time): follows x, changing by at most step per time (ms), e.g. ramp(sp, 1.0, 1m) for 1 degree a minute',
-    src: `${CLOCK}
-var _S_y : float
-var _S_on : bool
-func _S_(x: float, step: float, time: int): float
-${DT}
-  if not _S_on or time <= 0 then
-    _S_on = true
-    _S_y = x
+    src: `
+var _S_y : float[_N_]
+var _S_on : bool[_N_]
+func _S_(k: int, x: float, step: float, time: int): float
+  if x != x then
+    return _S_y[k]
+  end
+  if not _S_on[k] or time <= 0 then
+    _S_on[k] = true
+    _S_y[k] = x
     return x
   end
-  var m = abs(step) * float(dt) / float(time)
-  _S_y = clamp(x, _S_y - m, _S_y + m)
-  return _S_y
+  var m = abs(step) * float(_DT_) / float(time)
+  var y = clamp(x, _S_y[k] - m, _S_y[k] + m)
+  if y == y then
+    _S_y[k] = y
+  end
+  return _S_y[k]
 end`,
   },
   lag: {
     doc: 'lag(x, tau): first-order filter of x with time constant tau (ms), to smooth a noisy sensor',
-    src: `${CLOCK}
-var _S_y : float
-var _S_on : bool
-func _S_(x: float, tau: int): float
-${DT}
-  if not _S_on or tau <= 0 then
-    _S_on = true
-    _S_y = x
+    src: `
+var _S_y : float[_N_]
+var _S_on : bool[_N_]
+func _S_(k: int, x: float, tau: int): float
+  if x != x then
+    return _S_y[k]
+  end
+  if not _S_on[k] or tau <= 0 then
+    _S_on[k] = true
+    _S_y[k] = x
     return x
   end
-  _S_y = _S_y + (x - _S_y) * float(dt) / float(tau + dt)
-  return _S_y
+  _S_y[k] = _S_y[k] + (x - _S_y[k]) * float(_DT_) / (float(tau) + float(_DT_))
+  return _S_y[k]
 end`,
   },
   minrun: {
     doc: 'minrun(req, min_on, min_off): follows req, but once on stays on for min_on and once off stays off for min_off (ms); anti-short-cycle for compressors and chillers (also min_off after power-up)',
-    src: `${CLOCK}
-var _S_q : bool
-var _S_in : int
-func _S_(req: bool, min_on: int, min_off: int): bool
-${DT}
-  if _S_in < 1000000000 then
-    _S_in = _S_in + dt
+    src: `
+var _S_q : bool[_N_]
+var _S_t : int[_N_]
+func _S_(k: int, req: bool, min_on: int, min_off: int): bool
+  var t = _S_t[k]
+  if t < 1000000000 then
+    t = t + _DT_
   end
-  if _S_q then
-    if not req and _S_in >= min_on then
-      _S_q = false
-      _S_in = 0
+  var q = _S_q[k]
+  if q then
+    if not req and t >= min_on then
+      q = false
+      t = 0
     end
-  elsif req and _S_in >= min_off then
-    _S_q = true
-    _S_in = 0
+  elsif req and t >= min_off then
+    q = true
+    t = 0
   end
-  return _S_q
+  _S_q[k] = q
+  _S_t[k] = t
+  return q
 end`,
   },
   stage: {
     doc: 'stage(demand, n, up, down, delay): how many of n stages run (0..n): one more after demand > up for delay (ms), one fewer after demand < down for delay; n = 0 stops all',
-    src: `${CLOCK}
-var _S_n : int
-var _S_up : int
-var _S_dn : int
-func _S_(demand: float, n: int, up: float, down: float, delay: int): int
-${DT}
-  if _S_n > n then
-    _S_n = max(n, 0)
-  end
-  if demand > up and _S_n < n then
-    _S_dn = 0
-    if _S_up < 1000000000 then
-      _S_up = _S_up + dt
+    src: `
+var _S_n : int[_N_]
+var _S_up : int[_N_]
+var _S_dn : int[_N_]
+func _S_(k: int, demand: float, n: int, up: float, down: float, delay: int): int
+  var c = min(_S_n[k], max(n, 0))
+  var tu = _S_up[k]
+  var td = _S_dn[k]
+  if demand > up and c < n then
+    td = 0
+    if tu < 1000000000 then
+      tu = tu + _DT_
     end
-    if _S_up >= delay then
-      _S_n = _S_n + 1
-      _S_up = 0
+    if tu >= delay then
+      c = c + 1
+      tu = 0
     end
-  elsif demand < down and _S_n > 0 then
-    _S_up = 0
-    if _S_dn < 1000000000 then
-      _S_dn = _S_dn + dt
+  elsif demand < down and c > 0 then
+    tu = 0
+    if td < 1000000000 then
+      td = td + _DT_
     end
-    if _S_dn >= delay then
-      _S_n = _S_n - 1
-      _S_dn = 0
+    if td >= delay then
+      c = c - 1
+      td = 0
     end
   else
-    _S_up = 0
-    _S_dn = 0
+    tu = 0
+    td = 0
   end
-  return _S_n
+  _S_n[k] = c
+  _S_up[k] = tu
+  _S_dn[k] = td
+  return c
 end`,
   },
   trim_respond: {
     doc: 'trim_respond(en, requests, sp0, spmin, spmax, trim, respond, maxresp, ignore, period): ASHRAE Guideline 36 trim and respond setpoint reset; every period (ms) adds trim, or (requests - ignore) * respond up to maxresp; sp0 while en is false',
-    src: `${CLOCK}
-var _S_sp : float
-var _S_on : bool
-var _S_in : int
-func _S_(en: bool, requests: int, sp0: float, spmin: float, spmax: float, trim: float, respond: float, maxresp: float, ignore: int, period: int): float
-${DT}
+    src: `
+var _S_sp : float[_N_]
+var _S_on : bool[_N_]
+var _S_t : int[_N_]
+func _S_(k: int, en: bool, requests: int, sp0: float, spmin: float, spmax: float, trim: float, respond: float, maxresp: float, ignore: int, period: int): float
   if not en then
-    _S_on = false
+    _S_on[k] = false
     return sp0
   end
-  if not _S_on then
-    _S_on = true
-    _S_sp = sp0
-    _S_in = 0
+  if not _S_on[k] then
+    _S_on[k] = true
+    _S_sp[k] = sp0
+    _S_t[k] = 0
   end
-  if _S_in < 1000000000 then
-    _S_in = _S_in + dt
+  var t = _S_t[k]
+  if t < 1000000000 then
+    t = t + _DT_
   end
-  if _S_in >= period then
-    _S_in = 0
+  if t >= period then
+    t = 0
     var ch = trim
     if requests > ignore then
       ch = float(requests - ignore) * respond
@@ -193,25 +218,31 @@ ${DT}
         ch = maxresp
       end
     end
-    _S_sp = clamp(_S_sp + ch, min(spmin, spmax), max(spmin, spmax))
+    var sp = clamp(_S_sp[k] + ch, min(spmin, spmax), max(spmin, spmax))
+    if sp == sp then
+      _S_sp[k] = sp
+    end
   end
-  return _S_sp
+  _S_t[k] = t
+  return _S_sp[k]
 end`,
   },
   econ: {
     doc: 'econ(toa, tra, limit, band): economizer enable: true while outdoor air is below return air and below the high limit; back on band below them (dry bulb, or enthalpy values)',
     src: `
-var _S_q : bool
-func _S_(toa: float, tra: float, limit: float, band: float): bool
+var _S_q : bool[_N_]
+func _S_(k: int, toa: float, tra: float, limit: float, band: float): bool
   var hi = min(tra, limit)
-  if _S_q then
+  var q = _S_q[k]
+  if q then
     if toa > hi then
-      _S_q = false
+      q = false
     end
   elsif toa < hi - abs(band) then
-    _S_q = true
+    q = true
   end
-  return _S_q
+  _S_q[k] = q
+  return q
 end`,
   },
 };
@@ -272,59 +303,67 @@ export const FUNCS = {
   ...Object.fromEntries(Object.entries(CONV).map(([k, [doc]]) => [k, { doc: `${k}(x): ${doc}`, group: 'conv' }])),
 };
 
-// Helpers start with __: not listed, and a program may use such a name for a
-// variable. 'ip' picks the unit system.
-const PSY_SRC = `
-func __lnpws(t: float, ip: bool): float
-  var k = t + 273.15
-  if ip then
-    k = t + 459.67
-    if t >= 32.018 then
-      return -1.0440397e4 / k - 1.1294650e1 - 2.7022355e-2 * k + 1.2890360e-5 * k * k - 2.4780681e-9 * k * k * k + 6.5459673 * ln(k)
-    end
-    return -1.0214165e4 / k - 4.8932428 - 5.3765794e-3 * k + 1.9202377e-7 * k * k + 3.5575832e-10 * k * k * k - 9.0344688e-14 * k * k * k * k + 4.1635019 * ln(k)
+// Helpers start with __ and end in the unit system (__pws_si, __pws_ip), so
+// a program only gets the formulas of the units it uses; a program may use
+// such a name for a variable.
+const UNITS = {
+  si: {
+    patm: '101325.0', tp: '0.01', lo: '-100.0', hi: '200.0', k0: '273.15',
+    water: '-5.8002206e3 / k + 1.3914993 - 4.8640239e-2 * k + 4.1764768e-5 * k * k - 1.4452093e-8 * k * k * k + 6.5459673 * ln(k)',
+    ice: '-5.6745359e3 / k + 6.3925247 - 9.677843e-3 * k + 6.2215701e-7 * k * k + 2.0747825e-9 * k * k * k - 9.484024e-13 * k * k * k * k + 4.1635019 * ln(k)',
+    wbWater: '((2501.0 - 2.326 * wb) * ws - 1.006 * (t - wb)) / (2501.0 + 1.86 * t - 4.186 * wb)',
+    wbIce: '((2830.0 - 0.24 * wb) * ws - 1.006 * (t - wb)) / (2830.0 + 1.86 * t - 2.1 * wb)',
+    h: '1.006 * t + w * (2501.0 + 1.86 * t)',
+    v: '0.287042 * (t + 273.15) * (1.0 + 1.607858 * w) / 101.325',
+    wunit: '1000.0',
+  },
+  ip: {
+    patm: '14.696', tp: '32.018', lo: '-148.0', hi: '392.0', k0: '459.67',
+    water: '-1.0440397e4 / k - 1.1294650e1 - 2.7022355e-2 * k + 1.2890360e-5 * k * k - 2.4780681e-9 * k * k * k + 6.5459673 * ln(k)',
+    ice: '-1.0214165e4 / k - 4.8932428 - 5.3765794e-3 * k + 1.9202377e-7 * k * k + 3.5575832e-10 * k * k * k - 9.0344688e-14 * k * k * k * k + 4.1635019 * ln(k)',
+    wbWater: '((1093.0 - 0.556 * wb) * ws - 0.24 * (t - wb)) / (1093.0 + 0.444 * t - wb)',
+    wbIce: '((1220.0 - 0.04 * wb) * ws - 0.24 * (t - wb)) / (1220.0 + 0.444 * t - 0.48 * wb)',
+    h: '0.24 * t + w * (1061.0 + 0.444 * t)',
+    v: '0.370486 * (t + 459.67) * (1.0 + 1.607858 * w) / 14.696',
+    wunit: '7000.0',
+  },
+};
+const PSY_SRC = Object.entries(UNITS).map(([u, c]) => {
+  const s = u === 'ip' ? '_ip' : '';
+  return `
+func __lnpws_${u}(t: float): float
+  var k = t + ${c.k0}
+  if t >= ${c.tp} then
+    return ${c.water}
   end
-  if t >= 0.01 then
-    return -5.8002206e3 / k + 1.3914993 - 4.8640239e-2 * k + 4.1764768e-5 * k * k - 1.4452093e-8 * k * k * k + 6.5459673 * ln(k)
-  end
-  return -5.6745359e3 / k + 6.3925247 - 9.677843e-3 * k + 6.2215701e-7 * k * k + 2.0747825e-9 * k * k * k - 9.484024e-13 * k * k * k * k + 4.1635019 * ln(k)
+  return ${c.ice}
 end
-func __pws(t: float, ip: bool): float
-  return exp(__lnpws(t, ip))
+func __pws_${u}(t: float): float
+  return exp(__lnpws_${u}(t))
 end
-func __patm(ip: bool): float
-  if ip then
-    return 14.696
-  end
-  return 101325.0
+func __w_${u}(pw: float): float
+  return 0.621945 * pw / (${c.patm} - pw)
 end
-func __w(pw: float, ip: bool): float
-  return 0.621945 * pw / (__patm(ip) - pw)
+func __pw_${u}(w: float): float
+  return ${c.patm} * w / (0.621945 + w)
 end
-func __pw(w: float, ip: bool): float
-  return __patm(ip) * w / (0.621945 + w)
+func __wrh_${u}(t: float, rh: float): float
+  return __w_${u}(clamp(rh, 0.0, 100.0) / 100.0 * __pws_${u}(t))
 end
-func __wrh(t: float, rh: float, ip: bool): float
-  return __w(clamp(rh, 0.0, 100.0) / 100.0 * __pws(t, ip), ip)
+func __rhw_${u}(t: float, w: float): float
+  return clamp(100.0 * __pw_${u}(max(w, 0.0)) / __pws_${u}(t), 0.0, 100.0)
 end
-func __rhw(t: float, w: float, ip: bool): float
-  return clamp(100.0 * __pw(max(w, 0.0), ip) / __pws(t, ip), 0.0, 100.0)
-end
-func __dew(pw: float, ip: bool): float
-  var lo = -100.0
-  var hi = 200.0
-  if ip then
-    lo = -148.0
-    hi = 392.0
-  end
-  if pw <= 0.0 then
+func __dew_${u}(pw: float): float
+  var lo = ${c.lo}
+  var hi = ${c.hi}
+  if not (pw > 0.0) then
     return lo
   end
   var lp = ln(pw)
   var mid = 0.0
   for i = 1 to 24
     mid = (lo + hi) / 2.0
-    if __lnpws(mid, ip) < lp then
+    if __lnpws_${u}(mid) < lp then
       lo = mid
     else
       hi = mid
@@ -332,29 +371,20 @@ func __dew(pw: float, ip: bool): float
   end
   return (lo + hi) / 2.0
 end
-func __wwb(t: float, wb: float, ip: bool): float
-  var ws = __w(__pws(wb, ip), ip)
-  if ip then
-    if wb >= 32.018 then
-      return ((1093.0 - 0.556 * wb) * ws - 0.24 * (t - wb)) / (1093.0 + 0.444 * t - wb)
-    end
-    return ((1220.0 - 0.04 * wb) * ws - 0.24 * (t - wb)) / (1220.0 + 0.444 * t - 0.48 * wb)
+func __wwb_${u}(t: float, wb: float): float
+  var ws = __w_${u}(__pws_${u}(wb))
+  if wb >= ${c.tp} then
+    return ${c.wbWater}
   end
-  if wb >= 0.01 then
-    return ((2501.0 - 2.326 * wb) * ws - 1.006 * (t - wb)) / (2501.0 + 1.86 * t - 4.186 * wb)
-  end
-  return ((2830.0 - 0.24 * wb) * ws - 1.006 * (t - wb)) / (2830.0 + 1.86 * t - 2.1 * wb)
+  return ${c.wbIce}
 end
-func __wb(t: float, w: float, ip: bool): float
-  var lo = -100.0
-  if ip then
-    lo = -148.0
-  end
+func __wb_${u}(t: float, w: float): float
+  var lo = ${c.lo}
   var hi = max(t, lo)
   var mid = 0.0
   for i = 1 to 24
     mid = (lo + hi) / 2.0
-    if __wwb(t, mid, ip) < w then
+    if __wwb_${u}(t, mid) < w then
       lo = mid
     else
       hi = mid
@@ -362,50 +392,36 @@ func __wb(t: float, w: float, ip: bool): float
   end
   return (lo + hi) / 2.0
 end
-func __h(t: float, w: float, ip: bool): float
-  if ip then
-    return 0.24 * t + w * (1061.0 + 0.444 * t)
-  end
-  return 1.006 * t + w * (2501.0 + 1.86 * t)
-end
-func __v(t: float, w: float, ip: bool): float
-  if ip then
-    return 0.370486 * (t + 459.67) * (1.0 + 1.607858 * w) / 14.696
-  end
-  return 0.287042 * (t + 273.15) * (1.0 + 1.607858 * w) / 101.325
-end
-${['', '_ip'].map((s) => {
-  const ip = s ? 'true' : 'false';
-  return `
 func psat${s}(t: float): float
-  return __pws(t, ${ip})
+  return __pws_${u}(t)
 end
 func dewpoint${s}(t: float, rh: float): float
-  return __dew(clamp(rh, 0.0, 100.0) / 100.0 * __pws(t, ${ip}), ${ip})
+  return __dew_${u}(clamp(rh, 0.0, 100.0) / 100.0 * __pws_${u}(t))
 end
 func wetbulb${s}(t: float, rh: float): float
-  return __wb(t, __wrh(t, rh, ${ip}), ${ip})
+  return __wb_${u}(t, __wrh_${u}(t, rh))
 end
 func humratio${s}(t: float, rh: float): float
-  return ${s ? '7000.0' : '1000.0'} * __wrh(t, rh, ${ip})
+  return ${c.wunit} * __wrh_${u}(t, rh)
 end
 func enthalpy${s}(t: float, rh: float): float
-  return __h(t, __wrh(t, rh, ${ip}), ${ip})
+  var w = __wrh_${u}(t, rh)
+  return ${c.h}
 end
 func specvol${s}(t: float, rh: float): float
-  return __v(t, __wrh(t, rh, ${ip}), ${ip})
+  var w = __wrh_${u}(t, rh)
+  return ${c.v}
 end
 func rh_dp${s}(t: float, dp: float): float
-  return clamp(100.0 * __pws(dp, ${ip}) / __pws(t, ${ip}), 0.0, 100.0)
+  return clamp(100.0 * __pws_${u}(dp) / __pws_${u}(t), 0.0, 100.0)
 end
 func rh_wb${s}(t: float, wb: float): float
-  return __rhw(t, __wwb(t, wb, ${ip}), ${ip})
+  return __rhw_${u}(t, __wwb_${u}(t, wb))
 end
 func rh_w${s}(t: float, w: float): float
-  return __rhw(t, w / ${s ? '7000.0' : '1000.0'}, ${ip})
+  return __rhw_${u}(t, w / ${c.wunit})
 end`;
-}).join('')}
-`;
+}).join('\n');
 
 export const FUNCS_SRC = `${PSY_SRC}
 func reset_sched(x: float, x1: float, x2: float, y1: float, y2: float): float
@@ -424,7 +440,7 @@ func seq_on(unit: int, count: int, lead: int, n: int): bool
   if n <= 0 or unit < 0 or unit >= n then
     return false
   end
-  return ((unit - lead) % n + n) % n < count
+  return ((unit - lead % n) % n + n) % n < count
 end
 func chw_kw(flow: float, t_ret: float, t_sup: float): float
   return flow * 4.18 * (t_ret - t_sup)

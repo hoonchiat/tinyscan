@@ -287,9 +287,11 @@ export class Chat {
 }
 
 // The prompts the person sent, newest last: a repeat moves to the end.
-export const HISTORY_MAX = 50;
+// A very long prompt (a pasted file) is not kept: 50 of them could fill the
+// browser's storage, and a full storage also stops keys being remembered.
+export const HISTORY_MAX = 50, HISTORY_TEXT_MAX = 8000;
 export function addHistory(list, text, max = HISTORY_MAX) {
   const t = text.trim();
-  if (!t) return list;
+  if (!t || t.length > HISTORY_TEXT_MAX) return list;
   return [...list.filter((x) => x !== t), t].slice(-max);
 }

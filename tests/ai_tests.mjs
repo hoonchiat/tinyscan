@@ -208,6 +208,7 @@ export async function aiTests({ t, eq, ok, root }) {
     for (const x of ['a', ' b ', '', 'a', 'c']) h = addHistory(h, x);
     eq(h, ['b', 'a', 'c'], 'a repeat moves to the end; blank is not kept');
     eq(addHistory(['1', '2', '3'], '4', 3), ['2', '3', '4'], 'only the newest are kept');
+    eq(addHistory(['1'], 'x'.repeat(8001)), ['1'], 'a huge prompt is not kept');
   });
 
   await t('the IDE may reach only the three AI APIs (CSP), in the folder and the single file', () => {

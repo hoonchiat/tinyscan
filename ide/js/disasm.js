@@ -10,7 +10,9 @@ const U_NAMES = Object.fromEntries(Object.entries(UO).map(([k, v]) => [v, k.toLo
 
 export function disassemble(img, symbols = [], lineMap = [], functions = []) {
   const h = parseImage(img);
-  const names = new Map(symbols.filter((s) => s.slot !== undefined).map((s) => [s.slot, s.name]));
+  // functions that never run at once share slots: a slot can have several names
+  const names = new Map();
+  for (const s of symbols) if (s.slot !== undefined) names.set(s.slot, names.has(s.slot) ? `${names.get(s.slot)}|${s.name}` : s.name);
   const lines = [];
   lines.push(`; cycle ${h.cycleMs}ms, ${h.nVars} slots, stack ${h.stack}, ${h.nFuncs} functions, ${img.length} bytes`);
   if (h.retainN) lines.push(`; retain [${h.retainBase}..${h.retainBase + h.retainN - 1}], init skips ${h.retainSkip} bytes when restored, key ${h.retainKey.toString(16).padStart(8, '0')}`);

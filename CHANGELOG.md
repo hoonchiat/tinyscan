@@ -16,6 +16,10 @@ In development; not released yet. The latest release is 1.0.0.
   variables.
 - New warnings: a `for` loop that never runs, and `rise`/`fall`/timers
   inside a `for` loop.
+- Functions that never run at the same time share the memory of their
+  parameters and locals (13 % fewer variable slots on average in programs
+  with functions). The watch list shows a function's values only while it
+  runs.
 
 **HVAC library**
 - Control blocks with their own memory per call: `pid`, `hyst`, `ramp`,
@@ -36,6 +40,18 @@ In development; not released yet. The latest release is 1.0.0.
   so older programs still compile.
 - New examples `ahu` (air handler) and `chiller` (chiller plant), checked
   against the C VM through power cuts.
+- Small: all calls of a block share one function and its memory is an
+  array element per call, all blocks share one clock, and a program only
+  gets the psychrometric formulas of the units it uses. The `ahu` example
+  went from 110 to 62 variable slots (480 to 288 bytes of RAM) and 1444 to
+  1302 bytes, `chiller` from 111 to 61 slots and 1508 to 1093 bytes; a
+  further `pid` costs 3 slots instead of 17, `wetbulb` 601 bytes instead of
+  1012.
+- Hardened: a NaN input (failed sensor) no longer sticks in `pid`, `lag`,
+  `ramp` or `trim_respond`; `lag` with a long time constant can't overflow;
+  `trim_respond` accepts its limits either way round; `seq_on` with a huge
+  lead count. Warning for a block in a `func` called from several places
+  (one memory for all of them).
 
 **Runtime**
 - Image version 3 (programs using the new features) and instructions JBACK,

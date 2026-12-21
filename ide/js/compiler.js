@@ -7,7 +7,7 @@ import {
 import {
   T, T_CELLS, X, UO, F, xbin as nxbin, xun as nxun, cvt as ncvt, toCells, typeFeature, xbinFeature, xunFeature,
 } from './num.js';
-import { BLOCKS, FUNCS_SRC, LIBRARY } from './hvac.js';
+import { BLOCKS, CLOCK, FUNCS_SRC, LIBRARY } from './hvac.js';
 
 
 export const NUM_TYPES = ['int', 'uint', 'int64', 'uint64', 'float', 'double'];
@@ -81,15 +81,33 @@ func mapf(x: float, in_lo: float, in_hi: float, out_lo: float, out_hi: float): f
 end
 ${FUNCS_SRC}`;
 
-// One copy of an HVAC block (hvac.js) for one call: its function and state
-// variables get names no program can write ('pid#2', 'pid#2.i'), and every
-// token the place of the call, so a message about it points there.
-function instantiate(name, n, at) {
-  const toks = lex(BLOCKS[name].src).map((t) => ({ ...t, line: at.line, col: at.col }));
-  for (const t of toks) if (t.t === 'id' && t.v.startsWith('_S_')) t.v = `${name}#${n}${t.v.length > 3 ? `.${t.v.slice(3)}` : ''}`;
+// An HVAC block (hvac.js) for a program that calls it n times: the shared
+// function is named after the block, its state arrays get names no program
+// can write ('pid#i'), with n elements, and every token the place of the
+// first call, so a message about it points there.
+function instantiate(src, name, n, at) {
+  let toks = lex(src).map((t) => ({ ...t, line: at.line, col: at.col }));
+  if (n === 1) {
+    // called once: plain variables, and no call number
+    const out = [];
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i], w = (j, v) => toks[i + j]?.v === v;
+      if (t.v === '[' && (w(1, 'k') || w(1, '_N_')) && w(2, ']')) { i += 2; continue; }
+      if (t.v === '(' && w(1, 'k') && w(2, ':') && w(3, 'int')) { out.push(t); i += w(4, ',') ? 4 : 3; continue; }
+      out.push(t);
+    }
+    toks = out;
+  }
+  for (const t of toks) {
+    if (t.t !== 'id') continue;
+    if (t.v === '_N_') Object.assign(t, { t: 'num', v: BigInt(n), float: false, hex: false, time: false });
+    else if (t.v === '_DT_') t.v = '#dt';
+    else if (t.v.startsWith('_S_')) t.v = t.v.length > 3 ? `${name}#${t.v.slice(3)}` : name;
+    else if (t.v.startsWith('_C_')) t.v = t.v.length > 3 ? `#clock.${t.v.slice(3)}` : '#clock';
+  }
   const p = parse(toks, { prelude: true });
   for (const d of p.decls) d.lib = true;
-  for (const f of p.funcs) { f.block = name; f.shown = name; }
+  for (const f of p.funcs) if (name) { f.block = name; f.numbered = n > 1; }
   return p;
 }
 
@@ -529,10 +547,10 @@ class Emitter {
     this.raw(OP.CVT, T_CELLS[t] - T_CELLS[f], (f << 4) | t);
   }
   drop(n) { if (n) this.raw(OP.DROP, -n, n); }
+  // the stack a call needs is known once its callee is compiled: see stackOf
   call(fn) {
-    this.max = Math.max(this.max, this.depth - fn.argCells + fn.maxStack);
+    this.calls.push({ fn, mult: this.mult, depth: this.depth });
     this.raw(OP.CALL, fn.retCells - fn.argCells, fn.idx);
-    this.calls.push({ fn, mult: this.mult });
   }
   // array element access: u16 base slot, u16 element count
   arr(o, base, n) { this.v3 = true; this.op(o, base & 0xff, base >> 8, n & 0xff, n >> 8); }
@@ -632,22 +650,33 @@ function generate(prog, board, warn) {
   // variable may also have an HVAC library function's name
   const own = new Set(prog.funcs.map((f) => f.name));
   for (const f of preludeFns) if (!funcs.has(f.name)) funcs.set(f.name, f);
-  // every call of an HVAC block gets a copy of its own (like rise/fall)
-  const blockN = {};
-  const findBlocks = (node) => {
+  // HVAC blocks: one function per block, every call numbered (k) for its own
+  // state (like rise/fall); a clock at the start of init and loop times them
+  const blockCalls = {}, sites = {}, inFunc = [];
+  const findBlocks = (node, fn) => {
     if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) { for (const x of node) findBlocks(x); return; }
+    if (Array.isArray(node)) { for (const x of node) findBlocks(x, fn); return; }
+    if (node.k === 'call') sites[node.name] = (sites[node.name] ?? 0) + 1;
     if (node.k === 'call' && BLOCKS[node.name] && !own.has(node.name)) {
-      const n = (blockN[node.name] = (blockN[node.name] ?? 0) + 1);
-      const inst = instantiate(node.name, n, node);
-      prog.decls.push(...inst.decls);
-      for (const f of inst.funcs) funcs.set(f.name, f);
-      node.shown = node.name;
-      node.name = inst.funcs[0].name;
+      (blockCalls[node.name] ??= []).push(node);
+      node.blockK = blockCalls[node.name].length - 1;
+      if (fn) inFunc.push([node, fn]);
     }
-    for (const key of Object.keys(node)) if (key !== 'tok' && typeof node[key] === 'object') findBlocks(node[key]);
+    for (const key of Object.keys(node)) if (key !== 'tok' && typeof node[key] === 'object') findBlocks(node[key], fn);
   };
-  findBlocks([prog.init, prog.loop, ...prog.funcs.map((f) => f.body)]);
+  findBlocks([prog.init, prog.loop]);
+  for (const f of prog.funcs) findBlocks(f.body, f.name);
+  for (const [node, fn] of inFunc) {
+    if ((sites[fn] ?? 0) > 1) warn(`${node.name}() in func ${fn}, which is called from ${sites[fn]} places, has one memory for all of them; call ${node.name}() where ${fn} is called, once for each`, node);
+  }
+  const addLib = ({ decls, funcs: fs }) => { prog.decls.push(...decls); for (const f of fs) funcs.set(f.name, f); };
+  for (const [name, calls] of Object.entries(blockCalls)) addLib(instantiate(BLOCKS[name].src, name, calls.length, calls[0]));
+  if (Object.keys(blockCalls).some((b) => BLOCKS[b].src.includes('_DT_'))) {
+    addLib(instantiate(CLOCK, null, 0, { line: 1, col: 1 }));
+    const tick = () => ({ k: 'callstmt', lib: true, call: { k: 'call', name: '#clock', args: [], line: 1, col: 1 }, line: 1, col: 1 });
+    prog.loop.unshift(tick());
+    if (prog.init) prog.init.unshift(tick());
+  }
 
   // symbol lookup: the current function's scope first
   let scope = null; // Map of locals while compiling a func
@@ -893,9 +922,13 @@ function generate(prog, board, warn) {
     const bi = BUILTINS[e.name];
     const fn = funcs.get(e.name);
     if (fn && !(bi && !fn.prelude)) {
-      const fname = e.shown ?? e.name;
-      if (e.args.length !== fn.params.length) err(`${fname} takes ${fn.params.length} argument(s)${LIBRARY[fname] ? `: ${LIBRARY[fname].doc}` : ''}`, e);
-      e.args = e.args.map((a, i) => { infer(a); return coerce(a, fn.params[i].ty, `argument ${i + 1} (${fn.params[i].name}) of ${fname}`); });
+      if (e.kAdded) return e.ty; // typed already
+      const fname = e.name;
+      // a block's first parameter is the call's number, given by the compiler
+      const ps = fn.numbered ? fn.params.slice(1) : fn.params;
+      if (e.args.length !== ps.length) err(`${fname} takes ${ps.length} argument(s)${LIBRARY[fname] ? `: ${LIBRARY[fname].doc}` : ''}`, e);
+      e.args = e.args.map((a, i) => { infer(a); return coerce(a, ps[i].ty, `argument ${i + 1} (${ps[i].name}) of ${fname}`); });
+      if (fn.numbered) { e.args.unshift({ k: 'num', v: BigInt(e.blockK), ty: 'int', cv: e.blockK, line: e.line, col: e.col }); e.kAdded = true; }
       e.fn = fn;
       e.ty = fn.ret;
       return e.ty;
@@ -989,7 +1022,14 @@ function generate(prog, board, warn) {
     symList.push(sym);
     return sym;
   };
-  const alloc = (ty, count = 1) => { const s = nslots; nslots += count * cellsOf(ty); features |= isNum(ty) ? typeFeature(TCODE[ty]) : 0; return s; };
+  // While a function is compiled, its parameters and locals go in its frame
+  // (see 'frames' below); everything else gets slots of its own.
+  let frame = null;
+  const alloc = (ty, count = 1) => {
+    features |= isNum(ty) ? typeFeature(TCODE[ty]) : 0;
+    if (frame) { const s = frame.next; frame.next += count * cellsOf(ty); return s; }
+    const s = nslots; nslots += count * cellsOf(ty); return s;
+  };
 
   const initVals = []; // [symbol, cell offset, ty, value]
   for (const d of prog.decls) {
@@ -1233,7 +1273,7 @@ function generate(prog, board, warn) {
 
   const genBlock = (em, body) => {
     for (const st of body) {
-      const here = () => { if (!ctx.fn?.prelude) lineMap.push({ sec: ctx.sec, pc: em.pc, line: st.line }); };
+      const here = () => { if (!ctx.fn?.prelude && !st.lib) lineMap.push({ sec: ctx.sec, pc: em.pc, line: st.line }); };
       switch (st.k) {
         case 'assign': {
           here();
@@ -1283,10 +1323,8 @@ function generate(prog, board, warn) {
           break;
         }
         case 'ltimer':
-          for (const n of st.names) {
-            declare({ name: n.v, tok: n }, { kind: 'timer', ty: 'timer', slot: nslots, calls: 0, fn: ctx.fn.name }, scope);
-            nslots += 2;
-          }
+          // a function's timer keeps running between calls: slots of its own, given before the frames
+          st.names.forEach((n, i) => declare({ name: n.v, tok: n }, { kind: 'timer', ty: 'timer', slot: st.slots[i], calls: 0, fn: ctx.fn.name }, scope));
           break;
         case 'if': {
           const ends = [];
@@ -1476,8 +1514,24 @@ function generate(prog, board, warn) {
     f.argCells = f.params.reduce((n, p) => n + cellsOf(p.ty), 0);
     f.retCells = cellsOf(f.ret);
   }
-  // compile each function (callees first)
-  for (const f of emitted) {
+  // Frames: a function's parameters and locals only matter while it runs, so
+  // two functions that are never running at the same time share memory. A
+  // function's frame starts after the frames of all its callers; functions
+  // are compiled callers first (the reverse of 'order') so those are known.
+  const ltimers = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(ltimers); return; }
+    if (node.k === 'ltimer') node.slots = node.names.map(() => { const s = nslots; nslots += 2; return s; });
+    for (const key of ['body', 'arms', 'elseBody', 'cases']) if (node[key]) ltimers(node[key]);
+  };
+  for (const f of emitted) ltimers(f.body);
+  const callers = new Map(emitted.map((f) => [f, []]));
+  for (const f of emitted) for (const c of f.callees) callers.get(funcs.get(c)).push(f);
+  const frameStart = nslots;
+  let frameTop = nslots;
+  for (const f of [...emitted].reverse()) {
+    f.frame = Math.max(frameStart, ...callers.get(f).map((c) => c.frame + c.frameSize));
+    frame = { next: f.frame };
     const em = new Emitter(f.argCells);
     scope = new Map();
     ctx = { sec: `f${f.idx}`, fn: f, returns: [], em };
@@ -1500,10 +1554,13 @@ function generate(prog, board, warn) {
     for (const at of ctx.returns) em.patch(at, end);
     if (f.ret !== 'void') em.depth = f.retCells;
     f.em = em;
-    f.maxStack = em.max;
+    f.frameSize = frame.next - f.frame;
+    frameTop = Math.max(frameTop, frame.next);
+    frame = null;
     for (const s of params) if (!s.reads) warn(`parameter '${s.name}' of ${f.name} is never read`, { line: s.line, col: 1 });
     scope = null;
   }
+  nslots = frameTop;
 
   const initEm = new Emitter();
   // initial values: the retained variables' first, skipped when the device restored them
@@ -1520,6 +1577,12 @@ function generate(prog, board, warn) {
   genSection(initEm, 'init', prog.init);
   const loopEm = new Emitter();
   genSection(loopEm, 'loop', prog.loop);
+
+  // stack: a section or function needs its own depth, plus at each call the
+  // callee's need on top of what is left below its arguments (callees first)
+  const stackOf = (em) => Math.max(em.max, ...em.calls.map((c) => c.depth - c.fn.argCells + c.fn.maxStack));
+  for (const f of emitted) f.maxStack = f.em.max = stackOf(f.em);
+  for (const em of [initEm, loopEm]) em.max = stackOf(em);
 
   // hidden slots (edge detectors)
   for (const h of hidden) {

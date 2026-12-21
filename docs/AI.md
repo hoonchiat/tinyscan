@@ -63,7 +63,7 @@ To use a prompt again:
 
 - **↑ / ↓** in the input box step through the prompts you sent before, as
   in a terminal (on a box of several lines, from its first or last line).
-- **Recent** lists your last 50 prompts; pick one to put it in the box.
+- **Recent** lists your last 50 prompts (not ones over 8000 characters, such as a pasted file); pick one to put it in the box.
   They are kept in this browser (`tinyscan.ai.history`), not sent anywhere
   until you send one.
 - Each message you sent has **Edit** and **Resend**. **Edit** puts it in the
