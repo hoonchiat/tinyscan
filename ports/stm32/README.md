@@ -11,7 +11,7 @@ newlib) and `make`.
 | Target | Chip | Clock | Program buffer | Variables | Flash used | RAM used |
 |---|---|---|---|---|---|---|
 | `stm32f103` | STM32F103x8/xB (64/128 KB flash, 20 KB RAM) | 64 MHz, internal oscillator | 4 KB | 512 | 45 KB | 6.7 KB + stack |
-| `gd32f303` | GD32F303xC and up (256 KB flash, 48 KB RAM or more) | 64 MHz, internal oscillator | 8 KB | 1024 | 44 KB | 12.9 KB + stack |
+| `gd32f303` | GD32F303xC and up (256 KB flash, 48 KB RAM or more) | 64 MHz, internal oscillator | 8 KB | 1024 | 43 KB | 12.9 KB + stack |
 | `qemu` | QEMU's `stm32vldiscovery` (for the automated test) | 24 MHz | 2 KB | 256 | | |
 
 Every build has every language feature (64-bit integers, `float`, `double`,

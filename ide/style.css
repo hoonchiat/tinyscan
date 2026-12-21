@@ -19,6 +19,7 @@ button.primary { background: #1f5f99; border-color: #2a77bd; }
 .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 7px 10px; background: var(--panel); border-bottom: 1px solid var(--line); }
 .brand { font-size: 16px; letter-spacing: .5px; margin-right: 6px; }
 .brand b { color: var(--accent); }
+.brand .ver { font-size: 11px; color: var(--muted); letter-spacing: 0; }
 .group { display: flex; gap: 5px; align-items: center; }
 #board { max-width: 150px; }
 .group label { display: flex; gap: 6px; align-items: center; color: var(--muted); }

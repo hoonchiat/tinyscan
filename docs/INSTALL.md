@@ -1,5 +1,7 @@
 # TinyScan installation guide
 
+For TinyScan 1.0.0.
+
 Step by step: get the IDE running on your computer, then put the TinyScan
 firmware on a board so you can upload programs to it.
 
@@ -28,6 +30,7 @@ Contents
 | | **Git** to download the code, or download a ZIP from GitHub |
 | A board | A USB cable that carries data (some cables only charge) |
 | | **ESP32-S3 / ESP32-C6:** nothing more, the IDE installs the firmware |
+| | **STM32F103 / GD32F303:** a 3.3 V USB-serial adapter; the IDE installs the firmware through it |
 | | **Path A:** the [Arduino IDE 2](https://www.arduino.cc/en/software) |
 | | **Path B:** [ESP-IDF 5.x](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/index.html) (tested with v5.3) |
 
@@ -52,7 +55,7 @@ Get it in any of these ways:
   page has `tinyscan-ide.html` as an asset of each release.
 - Build it from the code (needs Node.js): `node tools/build-single.mjs`
   writes `dist/tinyscan-ide.html`. Add `--no-firmware` for a smaller file
-  (about 420 KB instead of 1.4 MB) without **Flash…** support.
+  (about 500 KB instead of 1.4 MB) without **Flash…** support.
 
 The copy in the repository is rebuilt with each change to the IDE; it is the
 same as `dist/tinyscan-ide.html` built from that commit.
@@ -206,14 +209,18 @@ The result should be `.../libraries/TinyScan/library.properties` and
 **Step 3. Open the firmware sketch:** *File → Examples → TinyScan →
 tinyscan_basic*. Save a copy when the Arduino IDE asks (*File → Save As*).
 
-**Step 4. Set your pins.** Near the top of the sketch:
+**Step 4. Set your pins.** Near the top of the sketch. The tables for the
+Uno and most boards:
 
 ```c
-static const uint8_t DI_PINS[] = { 2, 3, 4, 5 };    // DI0..DI3
-static const uint8_t DO_PINS[] = { 13, 12, 8, 7 };  // DO0..DO3
-static const uint8_t AI_PINS[] = { A0, A1 };        // AI0, AI1
-static const uint8_t AO_PINS[] = { 9, 10 };         // AO0, AO1 (must be PWM pins)
+static const uint8_t DI_PINS[] = { 2, 3, 4, 5 };          // DI0..DI3
+static const uint8_t DO_PINS[] = { 13, 12, 8, 7 };        // DO0..DO3 (DO0 = LED on pin 13)
+static const uint8_t AI_PINS[] = { A0, A1, A2, A3 };      // AI0..AI3
+static const uint8_t AO_PINS[] = { 9, 10, 6, 11 };        // AO0..AO3 (must be PWM pins)
 ```
+
+(The RP2040 Pico has its own tables just above, under
+`#if defined(ARDUINO_ARCH_RP2040)`.)
 
 List the pins in slot order. Add or remove entries to change how many slots
 the board has; the IDE learns the counts when it connects.
@@ -278,6 +285,7 @@ idf.py set-target esp32
 | AI0.. | 36, 39, 34, 35 | 1, 2 | 0, 1, 3 | 0, 1, 2, 3 |
 | AO0.. | 18, 19 | 39, 40 | 4 | 6, 7 |
 | then `LED_R/G/B` | – | AO2..AO4: RGB LED, GPIO38 and GPIO48 | AO1..AO3: RGB LED, GPIO8 | AO2..AO4: RGB LED, GPIO8 |
+| PWM0.. | 21, 22 | 10, 11 | – | 4, 5 |
 
 **Step 5. (Optional) Settings:** run `idf.py menuconfig`, then open
 **TinyScan**:
@@ -306,11 +314,13 @@ The program is stored in the ESP32's flash (NVS) and survives power-off.
 2. Click **Device** (next to *Simulator*), then **Connect**.
 3. Choose the board's port in the browser's list and click **Connect**.
    The **Device log** tab shows a line such as
-   `connected: protocol 1, max program 8192 B, ... state empty`.
+   `connected: protocol 2, max program 8192 B, 1024 vars, stack 32, IO DI5 DO4 AI4 AO5 PWM2, state empty`.
    Boards that restart when the port opens (Uno, ESP32) can take a second or
    two; the IDE retries automatically.
-4. The **Board** list switches to *Connected device*, so the editor now checks
-   your slots against the real board.
+4. The **Board** list switches to the board's profile (for example
+   *ESP32-C6 (IDF port)*), or to *Connected device* if no profile has the
+   same slot counts, so the editor now checks your slots against the real
+   board.
 5. Press **Upload**. The log shows `upload OK, verified by the device,
    running`.
 6. The **Watch** list and **IO** panel now show live values from the board.
@@ -335,11 +345,11 @@ board in.
 
 | Slot kind | Wiring (default firmware) |
 |---|---|
-| DI (digital in) | Switch or button between the pin and **GND**. Pressed = `true`. Don't apply more than the board's logic voltage (3.3 V on ESP32/RP2040, 5 V on Uno). |
+| DI (digital in) | Switch or button between the pin and **GND**. Pressed = `true`. Don't apply more than the board's logic voltage (3.3 V on ESP32, RP2040, STM32 and GD32; 5 V on Uno). |
 | DO (digital out) | LED through a resistor (220–1 kΩ) to GND, or a relay **module** or transistor driver. Don't drive a relay coil or motor straight from a pin. |
-| AI (analog in) | 0 V to the board's ADC range: 0–5 V on Uno, 0–3.3 V on Pico, about 0–3.1 V on ESP32. The program reads 0..1000 on every board. Wire a potentiometer as a voltage divider. |
+| AI (analog in) | 0 V to the board's ADC range: 0–5 V on Uno, 0–3.3 V on Pico, STM32 and GD32, about 0–3.1 V on ESP32. The program reads 0..1000 on every board. Wire a potentiometer as a voltage divider. |
 | AO (analog out) | PWM signal: an LED through a resistor, or a MOSFET driver for motors and lamps. 0..1000 in the program = 0..100 % duty. |
-| PWM (PWM out) | Like AO, with a frequency the program sets: a 4-pin fan's PWM wire, a buzzer through a transistor, a servo. ESP32 boards only. |
+| PWM (PWM out) | Like AO, with a frequency the program sets: a 4-pin fan's PWM wire, a buzzer through a transistor, a servo. ESP32 (not C3), STM32F103 and GD32F303 boards. |
 
 Which pin each slot is on every board: [IO map](IO_MAP.md).
 
@@ -401,5 +411,6 @@ make -C host                                       # build tsrun and tsdev
 npm test                                           # full test suite
 ```
 
-The ESP-IDF port also has a no-hardware smoke test in QEMU: see
-[ports/esp-idf/README.md](../ports/esp-idf/README.md#testing-without-a-board).
+The ESP-IDF and STM32 ports also have no-hardware tests in QEMU: see
+[ports/esp-idf/README.md](../ports/esp-idf/README.md#testing-without-a-board)
+and [ports/stm32/README.md](../ports/stm32/README.md#test-in-qemu).

@@ -16,7 +16,7 @@
  * The default pin tables are for an Arduino Uno/Nano and a Raspberry Pi Pico;
  * if you change them, change the board profile in ide/js/boards.js too.
  */
-#include <TinyScan.h>
+#include <TinyScanArduino.h>
 #include <EEPROM.h>
 
 /* ---- IO map: slot number -> Arduino pin ---- */

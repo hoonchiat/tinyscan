@@ -85,7 +85,7 @@ The plain ops (10–33) work on `int`. XBIN, XUN and CVT carry a value type:
   9 shr, 10 eq, 11 ne, 12 lt, 13 le, 14 gt, 15 ge (these give a one-cell
   bool), 16 min, 17 max, 18 pow, 19 atan2. Bit ops are for integer types,
   pow and atan2 for float types.
-- XUN ops: 0 neg, 1 abs, 2 not (integers), 3 sqrt, 4 sin, 5 cos, 6 tan,
+- XUN ops: 0 neg, 1 abs, 2 bitwise not (integers), 3 sqrt, 4 sin, 5 cos, 6 tan,
   7 asin, 8 acos, 9 atan, 10 exp, 11 ln, 12 log10, 13 floor, 14 ceil,
   15 round (halves away from zero), 16 trunc (float types).
 - CVT between integer types keeps the low bits (sign- or zero-extending);
@@ -123,4 +123,6 @@ other values as in `tinyscan.h`).
 | 0B | SETVAR | slot u16, value i32 | – (one-time write) |
 | 0C | RESET | – | – (clear variables, run init) |
 
-States: 0 empty, 1 stopped, 2 running, 3 fault.
+States: 0 empty, 1 stopped, 2 running, 3 fault. INFO flags: bit 0 = the
+device has a write-protect input, bit 1 = it is locked now. While locked,
+every command except INFO, STATUS and READ is answered with status 12.

@@ -3,6 +3,8 @@
 A small, non-object-oriented scripting language for microcontrollers, plus a
 browser IDE to write, simulate, debug and download programs.
 
+**Version 1.0.0** · [what's in it](CHANGELOG.md)
+
 Programs work like a PLC **scan cycle**. You choose a fixed interval
 (`cycle 50ms`), and every interval the device:
 
@@ -110,7 +112,7 @@ Leave out what you don't need with the `TS_CFG_*` build options: see
 
 A program uses 4 bytes of RAM per variable (timers use 2 slots, each
 `rise`/`fall` call uses 1) plus 4 bytes per stack level. The compiler shows
-these numbers as you type. The example programs compile to 44–146 bytes.
+these numbers as you type. The example programs compile to 44–335 bytes.
 
 ## Design choices
 
@@ -119,8 +121,9 @@ these numbers as you type. The example programs compile to 44–146 bytes.
   earlier functions only, and caps each scan at 1,000,000 instructions. A
   runaway loop can't happen.
 - **Untrusted bytecode is checked before it runs**: CRC, sizes, opcodes,
-  operands, variable indexes and jump targets. At run time only the stack
-  depth is checked. A fault drives every output to 0/false.
+  operands, variable indexes, jump and call targets, and the stack depth. At
+  run time the VM still counts instructions and call depth. A fault drives
+  every output to 0/false.
 - **Same VM everywhere.** The simulator is a line-for-line port of the C VM,
   and the test suite compares them bit for bit on 600 random programs
   (including floats, 64-bit values, functions and `switch`).
@@ -134,5 +137,5 @@ these numbers as you type. The example programs compile to 44–146 bytes.
 **New here?** Start with the [installation guide](docs/INSTALL.md), then the
 [user guide](docs/USER_GUIDE.md).
 
-Further reading: [language reference](docs/LANGUAGE.md) ·
+Further reading: [changelog](CHANGELOG.md) · [language reference](docs/LANGUAGE.md) ·
 [IO map](docs/IO_MAP.md) · [bytecode and link protocol](docs/INTERNALS.md) · [porting to a new board](docs/PORTING.md) · [security](SECURITY.md).

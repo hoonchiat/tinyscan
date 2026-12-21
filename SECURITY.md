@@ -15,10 +15,10 @@ fixed, and how to harden a board you deploy.
 |---|---|---|
 | A script author (by mistake or on purpose) | Upload any bytecode | The on-device **verifier** checks every image before it runs: CRC32, header, IO map against the board, every opcode, operand, type code, slot, jump and call target, and the features the program needs. Jumps only go forward and a function can only call earlier ones (no recursion, at most 8 deep), and a scan is cut off as a fault after 1,000,000 instructions, so every scan ends; the stack depth is proven at load time. A bad image is refused and the old one keeps running. |
 | Anyone with the board's USB/serial port | Stop the program, upload another, force outputs, change variables | **Nothing by default**: the link has no password. Turn on the **write-protect input** (below) so changes need a physical switch. Reading values (INFO, STATUS, READ) is always allowed. |
-| The same person, with the ROM bootloader | Flash any firmware, read the flash | Only eFuse hardening stops this (see *Deploying*). |
+| The same person, with the ROM bootloader | Flash any firmware, read the flash | ESP32: only eFuse hardening stops this. STM32/GD32: read protection stops reading the flash, but anyone can still erase the chip and flash it again (see *Deploying*). |
 | A malicious or faulty device on the IDE's serial port | Send the IDE any bytes | The IDE checks frame CRC, length and reply size, and only ever shows device data as text. |
 | A web page you visit | Reach the IDE or your serial ports | Web Serial only opens a port the user picks in the browser's own dialog, for the page that asked. The IDE's Content-Security-Policy stops it loading or sending anything to other sites. |
-| Someone who can change the IDE files you use | Anything the IDE can do, including flashing | Get the IDE from this repository or its CI artifact. The SHA-256 checks catch damaged or swapped firmware files, but not a changed manifest; ESP32 Secure Boot is the real defence. |
+| Someone who can change the IDE files you use | Anything the IDE can do, including flashing | Get the IDE from this repository (`tinyscan-ide.html`, or a release). The SHA-256 checks catch damaged or swapped firmware files, but not a changed manifest; ESP32 Secure Boot is the real defence. |
 
 ## The write-protect input
 
@@ -35,6 +35,8 @@ connects.
   resistor). Pick a pin that isn't in `board.h` and isn't a strapping pin.
 - **Arduino sketch:** set `PROTECT_PIN` at the top of `tinyscan_basic.ino`;
   the pin uses `INPUT_PULLUP` and unlocks when pulled LOW.
+- **STM32/GD32 port:** set `PROTECT_PIN` in `ports/stm32/board.h` (for
+  example `PB(10)`); the pin gets a pull-up and unlocks when pulled to GND.
 - **Your own port:** set `cfg.unlocked` to a function that returns 1 when
   changes are allowed (see [PORTING.md](docs/PORTING.md)). Zero the whole
   `ts_rt_config_t` first so unused hooks are NULL.
@@ -59,6 +61,12 @@ For a board that leaves your desk, in rising order of effort:
      the [security features guide](https://docs.espressif.com/projects/esp-idf/en/v5.3.2/esp32s3/security/security.html)).
      After this the IDE's **Flash…** button can't reach the chip any more;
      firmware updates need OTA, which TinyScan doesn't have yet.
+4. STM32/GD32: turn on read protection (level 1), for example
+   `stm32flash -j /dev/ttyUSB0` with BOOT0 at 1. The firmware and the stored
+   script can't be read out any more. Anyone can still remove the protection,
+   which erases the chip, so it hides your script but doesn't stop someone
+   replacing it. The IDE's **Flash…** then needs *Erase the whole flash
+   first*. Don't use level 2: it is permanent.
 
 The ESP-IDF build already turns on stack canaries
 (`CONFIG_COMPILER_STACK_CHECK_MODE_NORM`). It also reboots, instead of only
@@ -68,7 +76,7 @@ bug, and a reboot is the safe answer.
 
 ## Running the IDE safely
 
-- Use the single-file IDE (`tinyscan-ide.html` from CI) or `node tools/serve.mjs`,
+- Use the single-file IDE (`tinyscan-ide.html` from this repository or a release) or `node tools/serve.mjs`,
   which listens on 127.0.0.1 only. Don't put the IDE folder on a shared web server
   next to other pages: the editor's autosave lives in the browser's storage
   for that site.
@@ -104,8 +112,13 @@ Methods:
 | 10 | IDE flasher | Firmware images were checked only by size; the manifest's paths and offsets were not checked. | SHA-256 per image; paths, offsets and hashes validated before anything is written. |
 | 11 | IDE link client | A short reply was read as zeros. | Replies shorter than the command needs are refused. |
 | 12 | `serve.mjs` | A request for `/%` crashed the server. Requests to any `Host` were answered, so a web page using DNS rebinding could read the IDE's files. No security headers. | Bad URLs give 400; only `localhost`/`127.0.0.1` are answered; path check after resolving; `nosniff`, `no-referrer`, `DENY` framing, GET/HEAD only. |
-| 13 | CI | Third-party actions used movable tags; the job token had default permissions. | Actions pinned to commit SHAs; `permissions: contents: read`; fuzz job added. |
+| 13 | CI | Third-party actions used movable tags; the job token had default permissions. | Actions pinned to commit SHAs; `permissions: contents: read`; fuzz job added. (Added later: `release.yml`, which may write, only to attach the IDE to a published release.) |
 | 14 | Vendored esptool-js | — | Verified byte-identical to npm `esptool-js@0.7.1`; the hash is in its README and tested. |
+
+Since the review, the STM32/GD32 port and its flasher were added. They use
+the same runtime, which the fuzzing covers; the flasher's protocol code is
+tested against a model of the bootloader, which CI checks against
+`stm32flash`.
 
 Known limits, by design:
 - The link is not encrypted or authenticated. The write-protect input is a

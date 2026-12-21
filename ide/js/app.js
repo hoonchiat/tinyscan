@@ -8,6 +8,7 @@ import { T, F, fromCells, toCells, formatValue } from './num.js';
 import { Editor } from './editor.js';
 import { disassemble } from './disasm.js';
 import { SerialDevice, serialSupported, findPort } from './serial.js';
+import { VERSION } from './version.js';
 
 const $ = (s) => document.querySelector(s);
 const STORE_KEY = 'tinyscan.source';
@@ -830,12 +831,13 @@ function fillBoards(sel = 0) {
 }
 
 const HELP = `
+<p class="muted">TinyScan ${VERSION} · full guides in the repository's docs/ folder (USER_GUIDE.md, LANGUAGE.md, IO_MAP.md).</p>
 <h3>Program structure</h3>
 <pre>program name          // optional
 cycle 50ms            // scan interval (1ms … 65535ms)
 
 input  btn  : bool @ DI0     // inputs are read from the pin at the start of each cycle
-input  boot : bool @ BOOT    // named slot of the board: BOOT, LED_R/G/B (ESP32), LED (Uno)
+input  boot : bool @ BOOT    // named slot: BOOT, LED_R/G/B (ESP32), LED (Uno, Pico, STM32F103, GD32F303)
 input  pot  : int  @ AI0     // analog in: 0..1000 on every board
 output led  : bool @ DO0     // outputs are written to the pin at the end of each cycle
 output dim  : int  @ AO0     // analog out: 0..1000 = 0..100 %
@@ -879,7 +881,7 @@ Functions can call functions declared above them, not themselves (no recursion);
 </table>
 Numbers: <code>42</code>, <code>0x2A</code>, <code>0b1010</code>, <code>1_000</code>, <code>1.5</code>, <code>2.5e-3</code>, constants <code>PI</code>, <code>E</code>.
 Times are ints in ms: <code>250ms</code>, <code>2s</code>, <code>1.5s</code>, <code>5m</code>, <code>1h</code>.
-Types mix only where nothing is lost (int → int64 or double, float → double). Otherwise convert:
+Types mix only where nothing is lost (int → int64 or double; uint → int64, uint64 or double; float → double). Otherwise convert:
 <code>int(x)</code>, <code>uint(x)</code>, <code>int64(x)</code>, <code>uint64(x)</code>, <code>float(x)</code>, <code>double(x)</code>, <code>bool(x)</code>.
 Float → int truncates and saturates (NaN → 0).
 <h3>Operators (low → high)</h3>
@@ -915,6 +917,8 @@ async function loadExample(name) {
 async function init() {
   fillBoards();
   $('#help').innerHTML = HELP;
+  $('#ver').textContent = `v${VERSION}`;
+  $('#ver').title = `TinyScan ${VERSION}`;
   let examples = ['blink', 'heater', 'conveyor'];
   try { examples = await (await fetch('examples/index.json')).json(); } catch { /* defaults */ }
   // Entries are names, or { name, board } for examples that need a board's named slots.

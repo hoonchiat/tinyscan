@@ -1,5 +1,7 @@
 # TinyScan user guide
 
+For TinyScan 1.0.0.
+
 This guide teaches the TinyScan language step by step, then shows how to test
 and debug programs in the IDE. For exact rules, see the
 [language reference](LANGUAGE.md). To set up the IDE and a board, see the
@@ -144,7 +146,7 @@ end
 |---|---|---|
 | `BOOT` | the BOOT button (`true` while pressed) | ESP32, ESP32-S3, ESP32-C3, ESP32-C6 |
 | `LED_R`, `LED_G`, `LED_B` | the RGB LED, 0..1000 per colour | ESP32-S3, ESP32-C3, ESP32-C6 |
-| `LED` | the LED on pin 13 | Arduino Uno |
+| `LED` | the on-board LED | Arduino Uno (pin 13), RP2040 Pico (GP25), STM32F103 Blue Pill and GD32F303 (PC13) |
 
 Choose the board in the IDE's **Board** list first: on *Generic* the names
 don't exist. The RGB LED is very bright: 200–300 is plenty indoors. The
@@ -889,8 +891,10 @@ see the [installation guide](INSTALL.md). Then:
 
 1. Select **Device** and press **Connect**, then choose the board's serial
    port.
-2. The **Board** list switches to *Connected device*, and the program is
-   checked against the board's real slots and memory.
+2. The **Board** list switches to the profile that matches the board's slot
+   counts (keeping its named slots, such as `BOOT` or `LED`), or to
+   *Connected device* if none does. The program is now checked against the
+   board's real slots and memory.
 3. Press **Upload**. The board checks the program, stores it permanently and
    starts it. The Device log says *upload OK*.
 4. The Watch list and IO panel now show live values from the board, updated
@@ -945,10 +949,10 @@ Problems that don't produce an error:
 | Function calls | 8 deep; no recursion |
 | Instructions per scan | 1 000 000 (the compiler checks the worst case) |
 | IO variables | 255 per program; slot numbers depend on the board |
-| Program size | set by the firmware: 384 bytes on an Arduino Uno, 4 KB on other Arduino boards, 8 KB with the ESP32 IDF port (all configurable) |
-| Variable slots | 48 on Uno, 512 on other Arduino boards, 1024 on ESP32 (configurable). Each `var`/IO uses 1 slot (`int64`, `uint64`, `double` and `pwm` outputs 2), each `timer` 2, each `rise`/`fall` call 1. Function parameters and locals use slots too. |
-| Expression depth | set by the firmware's stack: 16 (Arduino) or 32 (ESP32) |
+| Program size | set by the firmware: 384 bytes on an Arduino Uno, 4 KB on other Arduino boards and the STM32F103, 8 KB with the ESP32 IDF port and on the GD32F303 (all configurable) |
+| Variable slots | 48 on Uno, 512 on other Arduino boards and the STM32F103, 1024 on ESP32 and GD32F303 (configurable). Each `var`/IO uses 1 slot (`int64`, `uint64`, `double` and `pwm` outputs 2), each `timer` 2, each `rise`/`fall` call 1. Function parameters and locals use slots too. |
+| Expression depth | set by the firmware's stack: 16 (Arduino), 32 (ESP32, STM32F103) or 64 (GD32F303) |
 | Forced variables | 8 at a time |
 
-The examples that come with the IDE compile to 44–146 bytes, so even an Uno
+The examples that come with the IDE compile to 44–335 bytes, so even an Uno
 has room for real programs.

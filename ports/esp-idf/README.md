@@ -100,7 +100,7 @@ anything is written.
 Rebuild the bundled firmware after changing the port (ESP-IDF must be on PATH):
 
 ```bash
-node tools/build-firmware.mjs                # esp32s3 and esp32c6 into ide/firmware/
+node tools/build-firmware.mjs esp32s3 esp32c6   # into ide/firmware/
 node tools/build-firmware.mjs --out /tmp/fw esp32   # another chip, elsewhere
 ```
 
@@ -132,7 +132,6 @@ python $IDF_PATH/tools/idf_tools.py install qemu-xtensa && . $IDF_PATH/export.sh
 idf.py set-target esp32 build
 (cd build && esptool.py --chip esp32 merge_bin --fill-flash-size 4MB -o flash.bin @flash_args)
 node qemu_test.mjs build/flash.bin
-```
 ```
 
 `qemu_flash_test.mjs` runs the IDE's flasher (`ide/js/flasher.js` with
