@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { complete, expand, declared } from '../ide/js/complete.js';
 import { makeTools, ToolError } from '../ide/js/aitools.js';
-import { Chat, listModels, API_HOSTS } from '../ide/js/ai.js';
+import { Chat, listModels, API_HOSTS, modelRefused, pickModel } from '../ide/js/ai.js';
 import { boardByName } from '../ide/js/boards.js';
 
 export async function aiTests({ t, eq, ok, root }) {
@@ -128,6 +128,20 @@ export async function aiTests({ t, eq, ok, root }) {
       openai: { data: [{ id: 'gpt-c' }, { id: 'whisper-1' }, { id: 'gpt-4o-realtime' }] },
     };
     for (const [p, body] of Object.entries(lists)) eq(await listModels(p, 'K', async () => new Response(JSON.stringify(body))), [{ anthropic: 'claude-a', gemini: 'gemini-b', openai: 'gpt-c' }[p]]);
+  });
+
+  await t('AI providers: a refused model is recognised and replaced', () => {
+    const e = (status, message) => Object.assign(new Error(`${status}: ${message}`), { status });
+    // Gemini's own reply for a retired model, December 2026
+    eq(modelRefused(e(404, 'This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).')), { suggested: 'gemini-3.5-flash-lite' });
+    eq(modelRefused(e(404, 'model: claude-x')), { suggested: null });
+    eq(modelRefused(e(400, 'The model `gpt-9` does not exist or you do not have access to it.')), { suggested: null });
+    eq([modelRefused(e(401, 'invalid x-api-key')), modelRefused(e(429, 'Resource exhausted')), modelRefused(e(404, 'Not Found'))], [null, null, null]);
+    eq(pickModel('gemini', ['gemini-2.0-flash', 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.5-pro', 'gemini-3.6-flash-preview-09-2026', 'gemini-embedding-001']), 'gemini-3.5-flash');
+    eq(pickModel('gemini', ['gemini-3.5-flash-lite', 'gemini-3.5-flash'], ['gemini-3.5-flash']), 'gemini-3.5-flash-lite');
+    eq(pickModel('anthropic', ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-sonnet-4-5-20250929']), 'claude-sonnet-5-5');
+    eq(pickModel('openai', ['gpt-5.2', 'gpt-5', 'gpt-5-mini', 'gpt-4o-2024-05-13', 'o3']), 'gpt-5.2');
+    eq(pickModel('openai', []), null);
   });
 
   await t('the IDE may reach only the three AI APIs (CSP), in the folder and the single file', () => {

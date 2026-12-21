@@ -8,6 +8,9 @@
 // onEvent({ type: 'text', text }) | ({ type: 'tool', name, args, result, error })
 // The conversation is kept in the provider's own message format, so a chat
 // stays with one provider; switching provider starts a new one.
+//
+// Providers retire models often. The defaults below are only a start: when a
+// model is refused, the panel picks another (modelRefused, pickModel).
 
 export const PROVIDERS = {
   anthropic: {
@@ -18,7 +21,7 @@ export const PROVIDERS = {
   },
   gemini: {
     label: 'Gemini (Google)',
-    model: 'gemini-2.5-flash',
+    model: 'gemini-3.5-flash-lite',
     keyHint: 'AIza…',
     keyUrl: 'aistudio.google.com → Get API key',
   },
@@ -44,7 +47,9 @@ async function answer(r) {
   try { j = await r.json(); } catch { /* not JSON */ }
   if (!r.ok) {
     const m = j?.error?.message ?? j?.error?.status ?? j?.message ?? r.statusText;
-    throw new Error(`${r.status}${m ? ': ' + m : ''}`);
+    const e = new Error(`${r.status}${m ? ': ' + m : ''}`);
+    e.status = r.status;
+    throw e;
   }
   if (!j) throw new Error('the reply was not JSON');
   return j;
@@ -74,6 +79,38 @@ export async function listModels(provider, key, f = fetch) {
       .sort().reverse();
   }
   throw new Error(`unknown provider ${provider}`);
+}
+
+// Was the request refused because of the model (retired, unknown, not for
+// this key)? Returns { suggested } (a model the message names, or null),
+// or null when the error is something else.
+export function modelRefused(e) {
+  const m = String(e?.message ?? '');
+  const aboutModel = /\bmodel\b/i.test(m) && (e.status === 404 || /not (found|available|supported)|no longer|does not exist|deprecated|retired|do not have access/i.test(m));
+  if (!aboutModel) return null;
+  const s = /(?:use|try|switch to|migrate to)\s+(?:the\s+)?(?:model\s+)?[`'"]?(?:models\/)?([A-Za-z0-9][\w.-]*[A-Za-z0-9])/i.exec(m);
+  return { suggested: s && /\d/.test(s[1]) ? s[1] : null };
+}
+
+// The model to fall back on, from the ones a key can use: the newest
+// general model of the provider's middle tier, then any.
+export function pickModel(provider, list, skip = []) {
+  const ok = list.filter((m) => !skip.includes(m));
+  const ver = (m) => (/(\d+(?:[.-]\d+)?)/.exec(m)?.[1] ?? '0').replace('-', '.');
+  const newest = (xs) => xs.sort((a, b) => parseFloat(ver(b)) - parseFloat(ver(a)) || a.length - b.length)[0];
+  const tiers = {
+    gemini: [/^gemini-[\d.]+-flash$/, /^gemini-[\d.]+-flash-lite$/, /^gemini-[\d.]+-pro$/, /^gemini-/],
+    anthropic: [/^claude-sonnet-[\d-]+$/, /^claude-sonnet/, /^claude-opus/, /^claude-/],
+    openai: [/^gpt-[\d.]+$/, /^gpt-[\d.]+-mini$/, /^gpt-/, /^o\d/],
+  }[provider] ?? [/./];
+  for (const re of tiers) {
+    // skip previews and dated snapshots when a plain name exists
+    const xs = ok.filter((m) => re.test(m));
+    const plain = xs.filter((m) => !/(preview|exp|latest|\d{4}-?\d{2}-?\d{2}|\d{3,})$/.test(m));
+    const pick = newest(plain.length ? plain : xs);
+    if (pick) return pick;
+  }
+  return ok[0] ?? null;
 }
 
 // ------------------------------------------------------------------ one model turn per provider

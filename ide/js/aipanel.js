@@ -4,7 +4,7 @@
 // Keys are sent only to the chosen provider. They stay in memory unless the
 // person ticks "remember" (then localStorage, per provider).
 
-import { Chat, PROVIDERS, listModels } from './ai.js';
+import { Chat, PROVIDERS, listModels, modelRefused, pickModel } from './ai.js';
 import { makeTools, INSTRUCTIONS } from './aitools.js';
 
 const K = (s) => `tinyscan.ai.${s}`;
@@ -131,11 +131,29 @@ export function initAI(ctx) {
     busy = new AbortController();
     send.textContent = 'Stop';
     const system = `${INSTRUCTIONS}\n\nThe person is using the TinyScan IDE; the selected board is "${ctx.board().name}". When they speak of "my program" or "this", read it with read_editor. To change their program, call write_editor with the whole new program (they can undo it), after it compiles. Show code in \`\`\`tinyscan blocks.`;
+    const onEvent = (ev) => { if (ev.type === 'text') addBot(ev.text); else if (ev.type === 'tool') addTool(ev); else note(ev.text); };
+    const tried = [];
     try {
-      await chat.send({
-        key: keys[prov.value], model: model.value.trim(), text: q, tools, system, signal: busy.signal,
-        onEvent: (ev) => { if (ev.type === 'text') addBot(ev.text); else if (ev.type === 'tool') addTool(ev); else note(ev.text); },
-      });
+      // a refused model (retired, or not for this key): change to another one and ask again
+      for (;;) {
+        try {
+          await chat.send({ key: keys[prov.value], model: model.value.trim(), text: q, tools, system, signal: busy.signal, onEvent });
+          break;
+        } catch (e) {
+          const refused = modelRefused(e);
+          if (!refused || tried.length >= 3) throw e;
+          tried.push(model.value.trim());
+          let next = refused.suggested && !tried.includes(refused.suggested) ? refused.suggested : null;
+          if (!next) {
+            const list = await listModels(prov.value, keys[prov.value]).catch(() => []);
+            next = pickModel(prov.value, list, tried);
+          }
+          if (!next) throw e;
+          note(`The model ${tried.at(-1)} was refused (${e.message.slice(0, 160)}). Trying ${next} instead; it is kept for next time.`);
+          model.value = next;
+          set(`model.${prov.value}`, next);
+        }
+      }
     } catch (e) {
       add('m err', why(e));
     } finally {

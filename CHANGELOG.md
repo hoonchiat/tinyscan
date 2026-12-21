@@ -52,6 +52,9 @@ In development; not released yet. The latest release is 1.0.0.
   own API key. The model reads the language reference and examples,
   compiles, simulates and can replace the editor's program (undoable); it
   cannot upload. The IDE's network access is limited to those three APIs.
+  When a provider refuses a model (retired, or not for your key), the IDE
+  moves to the model the error suggests, or a current one from your key's
+  list, and asks again.
 - **⟲ Cold** button; the watch list opens arrays into their elements; the
   simulator keeps retained values in the browser.
 - The IDE tells you when a board's firmware is too old for a program.
