@@ -1,0 +1,13 @@
+{
+  "name": "tinyscan",
+  "version": "0.1.0",
+  "description": "A tiny scan-cycle scripting language for microcontrollers, with a browser IDE",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build:host": "make -C host",
+    "test": "make -C host && node tests/run.mjs",
+    "serve": "node tools/serve.mjs"
+  },
+  "engines": { "node": ">=18" }
+}

@@ -1,0 +1,22 @@
+name: ci
+on:
+  push:
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build host runtime (warnings are errors)
+        run: make -C host
+      - name: Tests (compiler, simulator, C/JS cross-check, serial link)
+        run: node tests/run.mjs
+      - name: AVR size check (ATmega328P)
+        run: |
+          sudo apt-get install -y -q gcc-avr avr-libc binutils-avr
+          avr-gcc -mmcu=atmega328p -Os -std=c99 -Wall -Wextra -Werror -c -Iruntime/src runtime/src/tinyscan_vm.c -o vm.o
+          avr-gcc -mmcu=atmega328p -Os -std=c99 -Wall -Wextra -Werror -c -Iruntime/src runtime/src/ts_runtime.c -o rt.o
+          avr-size vm.o rt.o

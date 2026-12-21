@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinyScan IDE</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">Tiny<b>Scan</b></div>
+
+  <div class="group">
+    <select id="example" title="Load an example"></select>
+    <button id="btnNew" title="New program">New</button>
+    <button id="btnOpen" title="Open a .tsn file">Open</button>
+    <button id="btnSave" title="Download the source (.tsn)">Save</button>
+    <div class="menu">
+      <button id="btnExport" title="Export the compiled program">Export ▾</button>
+      <div class="menu-list" id="exportMenu" hidden>
+        <button data-export="tsb">Bytecode (.tsb)</button>
+        <button data-export="h">C header (.h)</button>
+      </div>
+    </div>
+    <input type="file" id="fileInput" accept=".tsn,.txt" hidden>
+  </div>
+
+  <div class="group">
+    <select id="board" title="Board (sets how many DI/DO/AI/AO slots exist)"></select>
+  </div>
+
+  <div class="group target" role="radiogroup" aria-label="Target">
+    <button id="tgtSim" class="seg on" role="radio" aria-checked="true">Simulator</button>
+    <button id="tgtDev" class="seg" role="radio" aria-checked="false">Device</button>
+  </div>
+
+  <div class="group run">
+    <button id="btnRun" class="primary" title="Run (F5)">▶ Run</button>
+    <button id="btnPause" title="Pause (F6)">❚❚ Pause</button>
+    <button id="btnStepCycle" title="Run one scan cycle (F10)">Step cycle</button>
+    <button id="btnStepLine" title="Run to the next statement (F11), simulator only">Step line</button>
+    <button id="btnReset" title="Reset: clear variables and run init (Ctrl+R)">⟲ Reset</button>
+    <select id="speed" title="Simulation speed">
+      <option value="0.1">×0.1</option>
+      <option value="0.25">×0.25</option>
+      <option value="1" selected>×1</option>
+      <option value="4">×4</option>
+      <option value="20">×20</option>
+      <option value="100">×100</option>
+    </select>
+  </div>
+
+  <div class="group device">
+    <button id="btnConnect">Connect</button>
+    <button id="btnUpload" class="primary" disabled>Upload</button>
+  </div>
+</header>
+
+<main>
+  <section class="left">
+    <div id="editor"></div>
+    <div class="bottom">
+      <nav class="tabs" id="bottomTabs">
+        <button data-tab="problems" class="on">Problems <span id="probCount" class="badge"></span></button>
+        <button data-tab="trace">Trace</button>
+        <button data-tab="bytecode">Bytecode</button>
+        <button data-tab="log">Device log</button>
+        <button data-tab="help">Language</button>
+      </nav>
+      <div class="tab-body" id="tab-problems"><ul id="problems"></ul></div>
+      <div class="tab-body" id="tab-trace" hidden>
+        <div class="trace-head">Plotted: tick 📈 in the watch list. <button id="btnClearTrace">Clear</button></div>
+        <canvas id="trace"></canvas>
+      </div>
+      <div class="tab-body" id="tab-bytecode" hidden><pre id="bytecode"></pre></div>
+      <div class="tab-body" id="tab-log" hidden><pre id="log"></pre></div>
+      <div class="tab-body" id="tab-help" hidden><div id="help" class="help"></div></div>
+    </div>
+  </section>
+
+  <aside class="right">
+    <div class="panel">
+      <h2>IO <span id="ioTarget" class="muted"></span></h2>
+      <div id="io"></div>
+    </div>
+    <div class="panel grow">
+      <h2>Watch</h2>
+      <table id="watch">
+        <thead><tr><th>Name</th><th>Kind</th><th>Value</th><th title="Force: hold this value every cycle">Force</th><th title="Plot in Trace">📈</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </aside>
+</main>
+
+<footer class="status">
+  <span id="stState" class="pill">stopped</span>
+  <span id="stCycle"></span>
+  <span id="stTime"></span>
+  <span id="stBuild"></span>
+  <span class="spacer"></span>
+  <span id="stDevice" class="muted">no device</span>
+</footer>
+
+<div id="hoverTip" class="tip" hidden></div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+host/tsrun
+host/tsdev
+*.tsb
+*.o
+node_modules/
+.DS_Store

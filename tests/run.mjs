@@ -1,0 +1,360 @@
+// TinyScan test suite: node tests/run.mjs   (build host tools first: make -C host)
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdtempSync, existsSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compile } from '../ide/js/compiler.js';
+import { VM, VMError } from '../ide/js/vm.js';
+import { crc32, IO } from '../ide/js/opcodes.js';
+import { Link } from '../ide/js/protocol.js';
+import { disassemble } from '../ide/js/disasm.js';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const tmp = mkdtempSync(join(tmpdir(), 'tinyscan-'));
+const TSRUN = join(root, 'host', 'tsrun');
+const TSDEV = join(root, 'host', 'tsdev');
+let passed = 0, failed = 0;
+const t = async (name, fn) => {
+  try { await fn(); passed++; console.log(`ok   ${name}`); }
+  catch (e) { failed++; console.log(`FAIL ${name}\n     ${e.stack ?? e}`); }
+};
+const eq = (a, b, msg = '') => {
+  const sa = JSON.stringify(a), sb = JSON.stringify(b);
+  if (sa !== sb) throw new Error(`${msg}\n     expected ${sb}\n     got      ${sa}`);
+};
+const ok = (c, msg) => { if (!c) throw new Error(msg); };
+
+const build = (src) => {
+  const r = compile(src);
+  if (!r.ok) throw new Error(r.errors.map((e) => `${e.line}:${e.col} ${e.msg}`).join('\n'));
+  return r;
+};
+const errOf = (src) => { const r = compile(src); ok(!r.ok, 'expected a compile error'); return r.errors[0]; };
+
+// Simple IO model for the JS VM
+const mkIO = () => {
+  const io = { di: new Int32Array(256), ai: new Int32Array(256), out: {} };
+  io.read = (k, c) => (k === IO.DI ? io.di[c] : io.ai[c]);
+  io.write = (k, c, v) => { io.out[`${k}:${c}`] = v; };
+  return io;
+};
+const sym = (r, name) => r.symbols.find((s) => s.name === name).slot;
+
+// ---------------------------------------------------------------- compiler
+await t('compiles all examples', () => {
+  for (const f of readdirSync(join(root, 'ide/examples')).filter((f) => f.endsWith('.tsn'))) {
+    const r = compile(readFileSync(join(root, 'ide/examples', f), 'utf8'));
+    ok(r.ok, `${f}: ${JSON.stringify(r.errors)}`);
+    disassemble(r.image, r.symbols, r.lineMap);
+  }
+});
+
+await t('compile errors point at the right place', () => {
+  eq(errOf('loop\n  x = 1\nend'), { severity: 'error', msg: "'x' is not declared", line: 2, col: 3 });
+  ok(/read-only/.test(errOf('input a : bool @ DI0\nloop\n a = true\nend').msg), 'input write');
+  ok(/'=='/.test(errOf('var x = 1\nloop\n if x = 1 then\n end\nend').msg), '= vs ==');
+  ok(/needs a bool/.test(errOf('var x = 1\nloop\n if x then\n end\nend').msg), 'int condition');
+  ok(/must use a DO slot/.test(errOf('output a : bool @ AO0\nloop\n a = true\nend').msg), 'slot kind');
+  ok(/does not exist/.test(errOf('input a : bool @ DI9\nloop\nend').msg), 'slot range');
+  ok(/already used/.test(errOf('input a : bool @ DI0\ninput b : bool @ DI0\nloop\nend').msg), 'slot reuse');
+  ok(/already declared/.test(errOf('var a = 1\nvar a = 2\nloop\nend').msg), 'duplicate');
+  ok(/timer/.test(errOf('var a = 1\nloop\n a = ton(a, true, 1s)\nend').msg), 'timer arg');
+  ok(/chained/.test(errOf('var a = 1\nvar b = false\nloop\n b = 1 < a < 3\nend').msg), 'chained compare');
+  ok(/no 'loop/.test(errOf('var a = 1').msg), 'no loop');
+  ok(/missing 'end'/.test(errOf('loop\n if true then\nend').msg), 'missing end');
+});
+
+await t('warnings', () => {
+  const r = build('output o : bool @ DO0\nvar unused = 3\ntimer t\nloop\nend');
+  const w = r.warnings.map((x) => x.msg).join('|');
+  ok(/never assigned/.test(w) && /never read/.test(w) && /never used/.test(w) && /no cycle/.test(w), w);
+});
+
+await t('constant folding and literals', () => {
+  const r = build('cycle 1s / 4\nconst K = (3 + 4) * 2\nvar x = 0\noutput o : int @ AO0\nloop\n o = K + 0x10 + 0b11 + 1_000 + 2m\nend');
+  eq(r.cycleMs, 250);
+  const vm = new VM(r.image, mkIO());
+  vm.reset(); vm.cycle();
+  eq(vm.vars[sym(r, 'o')], 14 + 16 + 3 + 1000 + 120000);
+});
+
+// ---------------------------------------------------------------- semantics
+await t('int arithmetic wraps like C', () => {
+  const r = build(`var a = 2147483647
+var b = 0
+var c = 0
+var d = 0
+var e = 0
+var f = 0
+var g = 0
+loop
+  b = a + 1
+  c = (0 - 7) / 2
+  d = (0 - 7) % 3
+  e = 5 / 0
+  f = (0 - 16) >> 2
+  g = abs(b)
+end`);
+  const vm = new VM(r.image, mkIO());
+  vm.reset(); vm.cycle();
+  const v = (n) => vm.vars[sym(r, n)];
+  eq([v('b'), v('c'), v('d'), v('e'), v('f'), v('g')], [-2147483648, -3, -1, 0, -4, -2147483648]);
+});
+
+await t('if / elsif / else', () => {
+  const r = build(`input x : int @ AI0
+output o : int @ AO0
+loop
+  if x < 10 then
+    o = 1
+  elsif x < 20 then
+    o = 2
+  elsif x < 30 then
+    o = 3
+  else
+    o = 4
+  end
+end`);
+  const io = mkIO();
+  const vm = new VM(r.image, io);
+  vm.reset();
+  const got = [5, 15, 25, 35].map((x) => { io.ai[0] = x; vm.cycle(); return io.out[`${IO.AO}:0`]; });
+  eq(got, [1, 2, 3, 4]);
+});
+
+await t('rise / fall edge detection', () => {
+  const r = build('input b : bool @ DI0\nvar r = false\nvar f = false\nloop\n r = rise(b)\n f = fall(b)\nend');
+  const io = mkIO();
+  const vm = new VM(r.image, io);
+  vm.reset();
+  const seq = [0, 1, 1, 0, 0, 1].map((x) => { io.di[0] = x; vm.cycle(); return [vm.vars[sym(r, 'r')], vm.vars[sym(r, 'f')]]; });
+  eq(seq, [[0, 0], [1, 0], [0, 0], [0, 1], [0, 0], [1, 0]]);
+});
+
+await t('ton / tof / blink timing', () => {
+  const r = build(`cycle 10ms
+input i : bool @ DI0
+var a = false
+var b = false
+var c = false
+var e = 0
+timer t1, t2, t3
+loop
+  a = ton(t1, i, 30ms)
+  b = tof(t2, i, 30ms)
+  c = blink(t3, 20ms)
+  e = elapsed(t1)
+end`);
+  const io = mkIO();
+  const vm = new VM(r.image, io);
+  vm.reset();
+  const ins = [1, 1, 1, 1, 1, 0, 0, 0, 0, 0];
+  const rows = ins.map((x) => { io.di[0] = x; vm.cycle(10); return [vm.vars[sym(r, 'a')], vm.vars[sym(r, 'b')], vm.vars[sym(r, 'c')]]; });
+  eq(rows.map((x) => x[0]), [0, 0, 0, 1, 1, 0, 0, 0, 0, 0], 'ton');
+  eq(rows.map((x) => x[1]), [1, 1, 1, 1, 1, 1, 1, 1, 0, 0], 'tof');
+  eq(rows.map((x) => x[2]), [1, 1, 0, 0, 1, 1, 0, 0, 1, 1], 'blink');
+});
+
+await t('forcing overrides inputs and outputs', () => {
+  const r = build('input b : bool @ DI0\noutput o : bool @ DO0\nloop\n o = b\nend');
+  const io = mkIO();
+  const vm = new VM(r.image, io);
+  vm.reset();
+  vm.force(sym(r, 'b'), 1); vm.cycle();
+  eq(io.out[`${IO.DO}:0`], 1, 'forced input');
+  vm.unforce(); vm.force(sym(r, 'o'), 1); io.di[0] = 0; vm.cycle();
+  eq(io.out[`${IO.DO}:0`], 1, 'forced output');
+});
+
+await t('JS verifier rejects bad images', () => {
+  const r = build('var x = 1\nloop\n x = x + 1\nend');
+  const bad = Uint8Array.from(r.image); bad[bad.length - 6] ^= 0xff;
+  let code = 0;
+  try { new VM(bad, mkIO()); } catch (e) { code = e.code; }
+  eq(code, 4, 'crc');
+  const img = Uint8Array.from(r.image);
+  img[r.sections.loopOff] = 0xee; // unknown opcode
+  const c = crc32(img, img.length - 4);
+  img.set([c & 0xff, (c >>> 8) & 0xff, (c >>> 16) & 0xff, c >>> 24], img.length - 4);
+  code = 0;
+  try { new VM(img, mkIO()); } catch (e) { ok(e instanceof VMError, 'VMError'); code = e.code; }
+  eq(code, 7, 'bad opcode');
+});
+
+// ---------------------------------------------------------------- C <-> JS cross check
+const haveHost = existsSync(TSRUN) && existsSync(TSDEV);
+if (!haveHost) console.log('skip C cross-check: run `make -C host` first');
+
+function rng(seed) { return () => { seed = (Math.imul(seed, 1103515245) + 12345) | 0; return ((seed >>> 8) & 0xffffff) / 0x1000000; }; }
+
+function jsTrace(r, stim, n) {
+  const io = mkIO();
+  const vm = new VM(r.image, io);
+  const lines = [];
+  for (let i = 0; i <= n; i++) {
+    for (const s of stim) if (s.cyc === i) (s.kind === 'DI' ? io.di : io.ai)[s.chan] = s.val;
+    const res = i === 0 ? vm.reset() : vm.cycle();
+    lines.push(`${i} ${res === 'fault' ? 9 : 0} ${Array.from(vm.vars).join(' ')}`);
+  }
+  return lines.join('\n');
+}
+function cTrace(r, stim, n, tag) {
+  const img = join(tmp, `${tag}.tsb`), st = join(tmp, `${tag}.stim`);
+  writeFileSync(img, r.image);
+  writeFileSync(st, stim.map((s) => `${s.cyc} ${s.kind} ${s.chan} ${s.val}`).join('\n'));
+  return execFileSync(TSRUN, [img, '-n', String(n), '-s', st], { encoding: 'utf8' }).trim();
+}
+function randomStim(r, n, rand) {
+  const stim = [];
+  for (const s of r.symbols.filter((s) => s.kind === 'input')) {
+    for (let i = 0; i <= n; i++) {
+      if (rand() < 0.15) {
+        const val = s.type === 'bool' ? (rand() < 0.5 ? 1 : 0) : Math.floor(rand() * 8192) - 2048;
+        stim.push({ cyc: i, kind: s.io === IO.DI ? 'DI' : 'AI', chan: s.chan, val });
+      }
+    }
+  }
+  return stim;
+}
+
+// random program generator for differential testing
+function randomProgram(rand) {
+  const pick = (a) => a[Math.floor(rand() * a.length)];
+  const ints = ['a', 'b', 'c', 'x0', 'x1'], bools = ['p', 'q', 'd0', 'd1'];
+  const intE = (d) => {
+    if (d <= 0 || rand() < 0.3) return rand() < 0.5 ? pick(ints) : String(Math.floor(rand() * 200000) - 100000);
+    const r = rand();
+    if (r < 0.6) return `(${intE(d - 1)} ${pick(['+', '-', '*', '/', '%', '&', '|', '^', '<<', '>>'])} ${intE(d - 1)})`;
+    if (r < 0.7) return `-${intE(d - 1)}`;
+    if (r < 0.8) return `~${intE(d - 1)}`;
+    if (r < 0.9) return `${pick(['min', 'max'])}(${intE(d - 1)}, ${intE(d - 1)})`;
+    if (r < 0.95) return `clamp(${intE(d - 1)}, ${intE(d - 1)}, ${intE(d - 1)})`;
+    return `abs(${intE(d - 1)})`;
+  };
+  const boolE = (d) => {
+    if (d <= 0 || rand() < 0.25) return pick([...bools, 'true', 'false']);
+    const r = rand();
+    if (r < 0.4) return `(${intE(d - 1)} ${pick(['<', '<=', '>', '>=', '==', '!='])} ${intE(d - 1)})`;
+    if (r < 0.6) return `(${boolE(d - 1)} ${pick(['and', 'or', '==', '!='])} ${boolE(d - 1)})`;
+    if (r < 0.7) return `not ${boolE(d - 1)}`;
+    if (r < 0.8) return `${pick(['rise', 'fall'])}(${boolE(d - 1)})`;
+    if (r < 0.87) return `ton(${pick(['t0', 't1'])}, ${boolE(d - 1)}, ${Math.floor(rand() * 80)})`;
+    if (r < 0.94) return `tof(${pick(['t0', 't1'])}, ${boolE(d - 1)}, ${Math.floor(rand() * 80)})`;
+    return `blink(${pick(['t2', 't3'])}, ${intE(d - 1)})`;
+  };
+  const stmts = (d, n) => {
+    let s = '';
+    for (let i = 0; i < n; i++) {
+      const r = rand();
+      if (d > 0 && r < 0.25) {
+        s += `if ${boolE(2)} then\n${stmts(d - 1, 2)}`;
+        if (rand() < 0.4) s += `elsif ${boolE(2)} then\n${stmts(d - 1, 2)}`;
+        if (rand() < 0.5) s += `else\n${stmts(d - 1, 2)}`;
+        s += 'end\n';
+      } else if (r < 0.6) s += `${pick(['a', 'b', 'c'])} = ${intE(3)}\n`;
+      else s += `${pick(['p', 'q'])} = ${boolE(3)}\n`;
+    }
+    return s;
+  };
+  return `cycle 10ms
+input x0 : int @ AI0
+input x1 : int @ AI1
+input d0 : bool @ DI0
+input d1 : bool @ DI1
+output a : int @ AO0
+output p : bool @ DO0
+var b = 7
+var c = 0
+var q = false
+timer t0, t1, t2, t3
+init
+${stmts(1, 3)}end
+loop
+${stmts(3, 8)}end
+`;
+}
+
+if (haveHost) {
+  await t('C VM == JS VM on the examples', () => {
+    const rand = rng(42);
+    for (const f of ['blink', 'heater', 'conveyor']) {
+      const r = build(readFileSync(join(root, 'ide/examples', `${f}.tsn`), 'utf8'));
+      const stim = randomStim(r, 400, rand);
+      eq(cTrace(r, stim, 400, f), jsTrace(r, stim, 400), f);
+    }
+  });
+
+  await t('C VM == JS VM on 300 random programs', () => {
+    const rand = rng(1234);
+    for (let k = 0; k < 300; k++) {
+      const src = randomProgram(rand);
+      const r = compile(src);
+      if (!r.ok) throw new Error(`generator made a bad program: ${r.errors[0].msg}\n${src}`);
+      const stim = randomStim(r, 60, rand);
+      const c = cTrace(r, stim, 60, 'rand');
+      const j = jsTrace(r, stim, 60);
+      if (c !== j) { writeFileSync(join(tmp, 'fail.tsn'), src); throw new Error(`mismatch on program ${k} (saved ${join(tmp, 'fail.tsn')})`); }
+    }
+  });
+
+  await t('C verifier agrees with JS verifier on corrupted images', () => {
+    const rand = rng(7);
+    const base = build(readFileSync(join(root, 'ide/examples/conveyor.tsn'), 'utf8'));
+    for (let k = 0; k < 300; k++) {
+      const img = Uint8Array.from(base.image);
+      const at = HEADER_OR_CODE(base, rand);
+      img[at] = Math.floor(rand() * 256);
+      const c = crc32(img, img.length - 4);
+      img.set([c & 0xff, (c >>> 8) & 0xff, (c >>> 16) & 0xff, c >>> 24], img.length - 4);
+      let js = 0;
+      try { new VM(img, mkIO(), { vars: 4096, stack: 255, ch: [255, 255, 255, 255] }); } catch (e) { js = e.code; }
+      const p = join(tmp, 'bad.tsb');
+      writeFileSync(p, img);
+      const out = spawnSync(TSRUN, [p, '-n', '0'], { encoding: 'utf8' }).stdout;
+      const cc = /load error (\d+)/.exec(out);
+      eq(cc ? Number(cc[1]) : 0, js, `corrupt byte ${at}`);
+    }
+    function HEADER_OR_CODE(r, rand) { return 2 + Math.floor(rand() * (r.image.length - 6)); }
+  });
+
+  await t('serial link end to end (upload, run, read, force)', async () => {
+    const dev = spawn(TSDEV, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const link = new Link({ write: (b) => new Promise((res) => dev.stdin.write(b, res)) });
+    dev.stdout.on('data', (d) => link.receive(d));
+    try {
+      const info = await link.info();
+      eq([info.proto, info.progMax, info.varsMax, info.stackMax, info.ch, info.state], [1, 4096, 256, 32, [8, 8, 4, 4], 0]);
+      const r = build(readFileSync(join(root, 'ide/examples/conveyor.tsn'), 'utf8'));
+      await link.upload(r.image, { run: false });
+      eq((await link.status()).state, 1, 'stopped after upload');
+      const running = sym(r, 'running'), parts = sym(r, 'parts');
+      await link.setVar(parts, 41);
+      await link.force(sym(r, 'sensor'), 1);
+      await link.step();
+      eq((await link.readVars(parts, 1))[0], 42, 'rise(sensor) counted');
+      await link.unforce();
+      await link.force(sym(r, 'start'), 1);
+      await link.step();
+      eq((await link.readVars(running, 1))[0], 1, 'start latched');
+      await link.run();
+      await new Promise((res) => setTimeout(res, 120));
+      const st = await link.status();
+      ok(st.state === 2 && st.cycles >= 3, `running: ${JSON.stringify(st)}`);
+      const all = await link.readVars(0, r.stats.vars);
+      eq(all.length, r.stats.vars);
+      let code = 0;
+      await link.request(0x07, [0, 1, 200]).catch((e) => { code = e.code; });
+      eq(code, 11, 'bad READ rejected');
+      // corrupt upload is refused
+      const bad = Uint8Array.from(r.image); bad[20] ^= 1;
+      code = 0;
+      await link.upload(bad).catch((e) => { code = e.code; });
+      eq(code, 4, 'bad CRC refused');
+      eq((await link.status()).state, 0);
+    } finally { dev.kill(); }
+  });
+}
+
+console.log(`\n${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

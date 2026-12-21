@@ -1,0 +1,31 @@
+// Thermostat with hysteresis, a minimum relay off-time and a mode button.
+program heater
+cycle 100ms
+
+input  temp    : int  @ AI0      // tenths of a degree, e.g. 215 = 21.5 C
+input  modeBtn : bool @ DI0
+output relay   : bool @ DO0
+output modeLed : bool @ DO1
+
+const  BAND = 5                  // +/- 0.5 C
+var    setp    = 215
+var    enabled = true
+var    demand  = false
+timer  rest
+
+loop
+  if rise(modeBtn) then
+    enabled = not enabled
+  end
+
+  if temp < setp - BAND then
+    demand = true
+  elsif temp > setp + BAND then
+    demand = false
+  end
+
+  // The relay may only switch back on after it has been off for 30 s
+  // (protects the boiler/compressor from short cycling).
+  relay   = enabled and demand and (relay or ton(rest, not relay, 30s))
+  modeLed = enabled
+end

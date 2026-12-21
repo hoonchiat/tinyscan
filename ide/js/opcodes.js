@@ -1,0 +1,72 @@
+// Opcodes, IO kinds and error codes. Mirrors runtime/src/tinyscan.h.
+
+export const IMAGE_VERSION = 1;
+export const HEADER_SIZE = 16;
+
+export const IO = { DI: 0, DO: 1, AI: 2, AO: 3 };
+export const IO_NAMES = ['DI', 'DO', 'AI', 'AO'];
+
+export const OP = {
+  END: 0x00, PUSH0: 0x01, PUSH1: 0x02, PUSH8: 0x03, PUSH16: 0x04, PUSH32: 0x05,
+  LOAD: 0x06, LOADW: 0x07, STORE: 0x08, STOREW: 0x09,
+  ADD: 0x10, SUB: 0x11, MUL: 0x12, DIV: 0x13, MOD: 0x14, NEG: 0x15,
+  BAND: 0x16, BOR: 0x17, BXOR: 0x18, BNOT: 0x19, SHL: 0x1a, SHR: 0x1b, NOT: 0x1c,
+  EQ: 0x20, NE: 0x21, LT: 0x22, LE: 0x23, GT: 0x24, GE: 0x25,
+  JMP: 0x28, JZ: 0x29,
+  MIN: 0x30, MAX: 0x31, ABS: 0x32, CLAMP: 0x33,
+  RISE: 0x38, FALL: 0x39, TON: 0x3a, TOF: 0x3b, BLINK: 0x3c,
+};
+
+export const OP_NAME = Object.fromEntries(Object.entries(OP).map(([k, v]) => [v, k]));
+
+// Operand bytes for each opcode.
+export const OP_SIZE = {};
+for (const v of Object.values(OP)) OP_SIZE[v] = 0;
+for (const k of ['PUSH8', 'LOAD', 'STORE']) OP_SIZE[OP[k]] = 1;
+for (const k of ['PUSH16', 'LOADW', 'STOREW', 'JMP', 'JZ', 'RISE', 'FALL', 'TON', 'TOF', 'BLINK']) OP_SIZE[OP[k]] = 2;
+OP_SIZE[OP.PUSH32] = 4;
+
+// Net stack effect of each opcode (used by the compiler to size the stack).
+export const OP_STACK = {};
+for (const v of Object.values(OP)) OP_STACK[v] = -1; // binary ops
+for (const k of ['PUSH0', 'PUSH1', 'PUSH8', 'PUSH16', 'PUSH32', 'LOAD', 'LOADW']) OP_STACK[OP[k]] = 1;
+for (const k of ['END', 'NEG', 'BNOT', 'NOT', 'ABS', 'RISE', 'FALL', 'BLINK', 'JMP']) OP_STACK[OP[k]] = 0;
+OP_STACK[OP.CLAMP] = -2;
+
+export const ERR = {
+  0: 'OK', 1: 'bad magic', 2: 'unsupported image version', 3: 'size error', 4: 'CRC mismatch',
+  5: 'too many variables for this device', 6: 'needs more stack than the device has',
+  7: 'bytecode verification failed', 8: 'IO map not valid for this board', 9: 'runtime fault (stack)',
+  10: 'no program', 11: 'bad argument',
+};
+
+export const STATE_NAMES = ['empty', 'stopped', 'running', 'fault'];
+
+export function crc32(bytes, n = bytes.length) {
+  let c = 0xffffffff;
+  for (let i = 0; i < n; i++) {
+    c ^= bytes[i];
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (~c) >>> 0;
+}
+
+// 32-bit integer semantics identical to the C VM.
+export const I = {
+  add: (a, b) => (a + b) | 0,
+  sub: (a, b) => (a - b) | 0,
+  mul: (a, b) => Math.imul(a, b),
+  div: (a, b) => (b === 0 ? 0 : b === -1 ? (-a) | 0 : (a / b) | 0),
+  mod: (a, b) => (b === 0 || b === -1 ? 0 : (a % b) | 0),
+  neg: (a) => (-a) | 0,
+  band: (a, b) => a & b,
+  bor: (a, b) => a | b,
+  bxor: (a, b) => a ^ b,
+  bnot: (a) => ~a,
+  shl: (a, b) => a << (b & 31),
+  shr: (a, b) => a >> (b & 31),
+  abs: (a) => (a < 0 ? (-a) | 0 : a),
+  min: (a, b) => (a < b ? a : b),
+  max: (a, b) => (a > b ? a : b),
+  clamp: (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x),
+};

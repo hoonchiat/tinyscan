@@ -1,0 +1,14 @@
+// Blink an LED, and light a second one while the button is held.
+program blink
+cycle 10ms
+
+input  button : bool @ DI0
+output led    : bool @ DO0
+output busy   : bool @ DO1
+
+timer  flash
+
+loop
+  led  = blink(flash, 500ms)   // on 500 ms, off 500 ms
+  busy = button
+end
