@@ -50,6 +50,26 @@ await t('compiles all examples', () => {
   }
 });
 
+await t('bundled ESP32 firmware: manifest, image files and MD5', async () => {
+  const { md5Hex } = await import('../ide/js/flasher.js');
+  const { createHash } = await import('node:crypto');
+  for (const n of [0, 1, 55, 56, 63, 64, 65, 1000, 4097]) {
+    const b = Uint8Array.from({ length: n }, (_, i) => (i * 131 + n) & 255);
+    eq(md5Hex(b), createHash('md5').update(b).digest('hex'), `md5 of ${n} bytes`);
+  }
+  const fw = join(root, 'ide', 'firmware');
+  const m = JSON.parse(readFileSync(join(fw, 'manifest.json'), 'utf8'));
+  eq(Object.values(m.targets).map((x) => x.chip).sort(), ['ESP32-C6', 'ESP32-S3']);
+  for (const [name, tg] of Object.entries(m.targets)) {
+    eq(tg.files.map((f) => f.offset), [0, 0x8000, 0x10000], `${name} offsets`);
+    for (const f of tg.files) {
+      const d = readFileSync(join(fw, f.path));
+      eq(d.length, f.size, `${f.path} size`);
+      if (f.offset !== 0x8000) eq(d[0], 0xe9, `${f.path} is an ESP image`);
+    }
+  }
+});
+
 await t('every program in the user guide compiles cleanly', () => {
   const md = readFileSync(join(root, 'docs/USER_GUIDE.md'), 'utf8');
   const blocks = [...md.matchAll(/```tinyscan\n([\s\S]*?)```/g)].map((m) => m[1]);

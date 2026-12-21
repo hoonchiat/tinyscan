@@ -5,7 +5,7 @@ import { VM } from './vm.js';
 import { IO, IO_NAMES, ERR, STATE_NAMES } from './opcodes.js';
 import { Editor } from './editor.js';
 import { disassemble } from './disasm.js';
-import { SerialDevice, serialSupported } from './serial.js';
+import { SerialDevice, serialSupported, findPort } from './serial.js';
 
 const $ = (s) => document.querySelector(s);
 const BOARDS = [
@@ -14,6 +14,7 @@ const BOARDS = [
   { name: 'ESP32 (IDF port)', DI: 4, DO: 4, AI: 4, AO: 2 },
   { name: 'ESP32-S3 (IDF port)', DI: 4, DO: 4, AI: 2, AO: 2 },
   { name: 'ESP32-C3 (IDF port)', DI: 2, DO: 2, AI: 3, AO: 1 },
+  { name: 'ESP32-C6 (IDF port)', DI: 4, DO: 4, AI: 4, AO: 2 },
   { name: 'RP2040 Pico', DI: 8, DO: 8, AI: 3, AO: 4 },
   { name: 'Tiny (ATtiny85)', DI: 2, DO: 2, AI: 1, AO: 1 },
 ];
@@ -211,13 +212,13 @@ function simFrame(now) {
 }
 
 // ------------------------------------------------------------------ device
-async function devConnect() {
+async function devConnect(port = null) {
   if (S.dev) { await S.dev.disconnect(); devGone(); return; }
   if (!serialSupported()) { alert('Web Serial is not available. Use Chrome or Edge, from https:// or http://localhost.'); return; }
   try {
     S.dev = new SerialDevice();
     S.dev.onDisconnect = () => devGone();
-    S.link = await S.dev.connect(115200);
+    S.link = await S.dev.connect(115200, port);
     // Boards that reset when the port opens (ESP32, Uno) need a moment to boot.
     for (let attempt = 1; ; attempt++) {
       try { S.devInfo = await S.link.info(); break; } catch (e) {
@@ -228,8 +229,9 @@ async function devConnect() {
     const i = S.devInfo;
     log(`connected: protocol ${i.proto}, max program ${i.progMax} B, ${i.varsMax} vars, stack ${i.stackMax}, IO DI${i.ch[0]} DO${i.ch[1]} AI${i.ch[2]} AO${i.ch[3]}, state ${STATE_NAMES[i.state]}`);
     const devBoard = { name: 'Connected device', DI: i.ch[0], DO: i.ch[1], AI: i.ch[2], AO: i.ch[3] };
-    BOARDS.push(devBoard);
-    fillBoards(BOARDS.length - 1);
+    const k = BOARDS.findIndex((b) => b.name === devBoard.name);
+    if (k >= 0) BOARDS[k] = devBoard; else BOARDS.push(devBoard);
+    fillBoards(BOARDS.indexOf(devBoard));
     S.board = devBoard;
     S.devSynced = false;
     setTarget('dev');
@@ -239,6 +241,76 @@ async function devConnect() {
     log(`connect failed: ${e.message}`);
     await S.dev?.disconnect();
     devGone();
+  }
+}
+
+// ------------------------------------------------------------------ firmware flashing
+let flasher = null;   // the esptool-js bundle is large: load it only when needed
+let manifest = null;
+let flashing = false;
+
+async function flashOpen() {
+  const dlg = $('#flashDlg');
+  if (!dlg.open) dlg.showModal();
+  if (!serialSupported()) { flashStep('Web Serial is not available. Use Chrome or Edge, from https:// or http://localhost.', 'bad'); $('#flashGo').disabled = true; return; }
+  try {
+    flasher ??= await import('./flasher.js');
+    manifest ??= await flasher.loadManifest();
+    const v = manifest.baseCommit ? ` · firmware built from commit ${manifest.baseCommit}${manifest.built ? ` on ${manifest.built.slice(0, 10)}` : ''}` : '';
+    $('#flashChips').textContent = `Supported chips: ${flasher.supportedChips(manifest).join(', ')}${v}`;
+  } catch (e) {
+    $('#flashChips').textContent = `No firmware available: ${e.message}`;
+    $('#flashGo').disabled = true;
+  }
+}
+
+function flashStep(text, cls) {
+  $('#flashStep').textContent = text;
+  if (cls) $('#flashBar').className = cls;
+}
+
+function flashLog(text) {
+  const el = $('#flashLog');
+  el.textContent += text.endsWith('\n') ? text : text + '\n';
+  el.scrollTop = el.scrollHeight;
+}
+
+async function flashGo() {
+  if (flashing || !manifest) return;
+  let port;
+  try { port = await navigator.serial.requestPort(); } catch { return; } // user cancelled the picker
+  flashing = true;
+  $('#flashGo').disabled = true; $('#flashClose').disabled = true;
+  $('#flashLog').textContent = '';
+  $('#flashBar').style.width = '0';
+  flashStep('Starting…', '');
+  // The port can't be shared: drop the debug link while flashing.
+  const wasConnected = !!S.dev;
+  if (S.dev) { await S.dev.disconnect(); devGone(); }
+  try {
+    const r = await flasher.flashFirmware(port, manifest, {
+      log: flashLog,
+      eraseAll: $('#flashErase').checked,
+      onProgress: (f, label) => { $('#flashBar').style.width = `${Math.round(f * 100)}%`; if (label) flashStep(label); },
+    });
+    flashStep(`Done: TinyScan firmware installed on the ${r.chip}. Reconnecting…`, 'ok');
+    log(`firmware flashed (${r.chip}: ${r.description})`);
+    // The board restarts; a native-USB board re-enumerates and gets a new port object.
+    await new Promise((res) => setTimeout(res, 1500));
+    const again = await findPort(port);
+    if (again) {
+      await devConnect(again);
+      flashStep(S.dev ? `Done: TinyScan firmware installed on the ${r.chip}, and the IDE is connected.` : `Done. Click Connect to talk to the board.`, 'ok');
+    } else {
+      flashStep(`Done: TinyScan firmware installed on the ${r.chip}. Click Connect and pick the board's port.`, 'ok');
+    }
+  } catch (e) {
+    flashLog(`error: ${e.message ?? e}`);
+    flashStep(`Flashing failed: ${e.message ?? e}. Put the board in download mode (hold BOOT, tap RESET, release BOOT) and try again.`, 'bad');
+    if (wasConnected) log('the device link was closed for flashing; click Connect to reconnect');
+  } finally {
+    flashing = false;
+    $('#flashGo').disabled = false; $('#flashClose').disabled = false;
   }
 }
 
@@ -704,7 +776,11 @@ async function init() {
   $('#btnStepLine').onclick = act.stepLine;
   $('#btnReset').onclick = act.reset;
   $('#speed').onchange = (e) => { S.speed = Number(e.target.value); };
-  $('#btnConnect').onclick = devConnect;
+  $('#btnConnect').onclick = () => devConnect();
+  $('#btnFlash').onclick = flashOpen;
+  $('#flashGo').onclick = flashGo;
+  $('#flashClose').onclick = () => $('#flashDlg').close();
+  $('#flashDlg').addEventListener('cancel', (e) => { if (flashing) e.preventDefault(); });
   $('#btnUpload').onclick = devUpload;
   $('#btnClearTrace').onclick = () => { S.history = []; drawTrace(); };
   $('#btnNew').onclick = () => {

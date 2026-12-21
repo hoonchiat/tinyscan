@@ -1,12 +1,17 @@
 # TinyScan on ESP32 (ESP-IDF)
 
 A native ESP-IDF 5.x app that runs TinyScan programs uploaded from the IDE.
-Builds for ESP32, ESP32-S3 and ESP32-C3. For another chip, add a pin map to
-`main/board.h`.
+Builds for ESP32, ESP32-S3, ESP32-C3 and ESP32-C6. For another chip, add a pin
+map to `main/board.h`.
+
+**ESP32-S3 and ESP32-C6 need no toolchain:** the IDE carries prebuilt firmware
+for them and installs it over USB with **Flash…** (see
+[Flashing from the IDE](#flashing-from-the-ide)). Build it yourself for the other
+chips, or to change settings:
 
 ```bash
 cd ports/esp-idf
-idf.py set-target esp32          # or esp32s3, esp32c3
+idf.py set-target esp32          # or esp32s3, esp32c3, esp32c6
 idf.py menuconfig                # optional: TinyScan -> link, buffer sizes
 idf.py -p /dev/ttyUSB0 flash
 ```
@@ -17,12 +22,12 @@ power-up.
 
 ## Default IO map (`main/board.h`)
 
-| Slot | ESP32 DevKitC | ESP32-S3 DevKitC-1 | ESP32-C3 DevKitM-1 |
-|---|---|---|---|
-| DI0..   | 13, 14, 27, 26 | 4, 5, 6, 7 | 5, 6 |
-| DO0..   | 2, 4, 16, 17 | 15, 16, 17, 18 | 7, 10 |
-| AI0..   | 36, 39, 34, 35 | 1, 2 | 0, 1, 3 |
-| AO0..   | 18, 19 | 38, 39 | 4 |
+| Slot | ESP32 DevKitC | ESP32-S3 DevKitC-1 | ESP32-C3 DevKitM-1 | ESP32-C6 DevKitC-1 |
+|---|---|---|---|---|
+| DI0..   | 13, 14, 27, 26 | 4, 5, 6, 7 | 5, 6 | 18, 19, 20, 21 |
+| DO0..   | 2, 4, 16, 17 | 15, 16, 17, 18 | 7, 10 | 22, 23, 10, 11 |
+| AI0..   | 36, 39, 34, 35 | 1, 2 | 0, 1, 3 | 0, 1, 2, 3 |
+| AO0..   | 18, 19 | 38, 39 | 4 | 6, 7 |
 
 - **DI**: internal pull-up, active low: a button to GND reads `true`. Change
   `DI_ACTIVE_LEVEL` to 1 for active-high sensors (pull-down is used then).
@@ -38,13 +43,32 @@ board is connected, the IDE uses the channel counts the device reports.
 
 `menuconfig → TinyScan → Host link`:
 
-- **UART** (default): UART0 at 115200 baud, the USB port wired to the board's
-  USB-to-UART chip. UART0 is also the console, so `sdkconfig.defaults` turns
+- **Both** (default on chips with a built-in USB port: S3, C3, C6): the IDE can
+  use either USB port of the board. Replies go back on the port the request
+  came in on.
+- **UART** (default on the ESP32): UART0 at 115200 baud, the USB port wired to
+  the board's USB-to-UART chip. UART0 is also the console, so `sdkconfig.defaults` turns
   application logging off. Otherwise a log line could land in the middle of a
   link frame. The bootloader's start-up text is harmless: the IDE ignores
   bytes outside frames.
-- **USB Serial/JTAG**: the chip's built-in USB port (S3, C3, C6 …). Use this
-  on boards with only that port.
+- **USB Serial/JTAG**: only the chip's built-in USB port.
+
+## Flashing from the IDE
+
+The IDE's **Flash…** button installs the firmware in `ide/firmware/` with
+Espressif's [esptool-js](https://github.com/espressif/esptool-js) over Web
+Serial (Chrome or Edge). It reads the chip type and picks the matching images
+from `ide/firmware/manifest.json`. Flash settings stay as the bootloader has
+them (`dio`, 80 MHz, 2 MB, so the image fits any S3 or C6 module). The stored
+TinyScan program survives a firmware update unless **Erase the whole flash**
+is ticked.
+
+Rebuild the bundled firmware after changing the port (ESP-IDF must be on PATH):
+
+```bash
+node tools/build-firmware.mjs                # esp32s3 and esp32c6 into ide/firmware/
+node tools/build-firmware.mjs --out /tmp/fw esp32   # another chip, elsewhere
+```
 
 ## Timing
 
@@ -60,6 +84,9 @@ of RAM in all). Change these in menuconfig.
 
 ## Testing without a board
 
+QEMU has no ESP32-C6 model, and Espressif's QEMU doesn't answer in S3 download
+mode, so both tests use the original ESP32 as a stand-in.
+
 `qemu_test.mjs` boots the ESP32 firmware in Espressif's QEMU and drives it
 over UART0 with the IDE's own link code. It checks that the board answers,
 accepts an upload, runs at the programmed cycle, and reloads the program from
@@ -71,4 +98,18 @@ python $IDF_PATH/tools/idf_tools.py install qemu-xtensa && . $IDF_PATH/export.sh
 idf.py set-target esp32 build
 (cd build && esptool.py --chip esp32 merge_bin --fill-flash-size 4MB -o flash.bin @flash_args)
 node qemu_test.mjs build/flash.bin
+```
+```
+
+`qemu_flash_test.mjs` runs the IDE's flasher (`ide/js/flasher.js` with
+esptool-js) against a blank ESP32 in QEMU download mode through a fake Web
+Serial port. It flashes all three images, checks their MD5, boots the result,
+uploads a program and checks it runs. Under QEMU, esptool-js's flasher stub
+doesn't start, so the test talks to the ROM loader directly, patching three
+ROM-mode quirks of esptool-js for the ESP32. On a real board the stub is used,
+so that part is only tested on hardware.
+
+```bash
+node ../../tools/build-firmware.mjs --out /tmp/fw-esp32 esp32
+node qemu_flash_test.mjs /tmp/fw-esp32      # QEMU from idf_tools, or set QEMU=
 ```

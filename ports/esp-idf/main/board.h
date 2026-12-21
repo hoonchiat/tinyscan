@@ -32,6 +32,14 @@ static const int DO_PINS[] = { 7, 10 };
 static const int AI_PINS[] = { 0, 1, 3 };           /* ADC1 CH0, CH1, CH3 */
 static const int AO_PINS[] = { 4 };
 
+#elif CONFIG_IDF_TARGET_ESP32C6
+/* ESP32-C6-DevKitC-1: GPIO12/13 are the USB pins, 4/5/8/9/15 are strapping
+ * pins (GPIO8 drives the RGB LED), 16/17 are UART0. */
+static const int DI_PINS[] = { 18, 19, 20, 21 };
+static const int DO_PINS[] = { 22, 23, 10, 11 };
+static const int AI_PINS[] = { 0, 1, 2, 3 };        /* ADC1 CH0..CH3 */
+static const int AO_PINS[] = { 6, 7 };
+
 #else
 #error "No default pin map for this target: add one to main/board.h"
 #endif

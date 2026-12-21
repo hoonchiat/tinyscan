@@ -2,16 +2,22 @@ menu "TinyScan"
 
     choice TINYSCAN_LINK
         prompt "Host link (to the TinyScan IDE)"
+        default TINYSCAN_LINK_BOTH if SOC_USB_SERIAL_JTAG_SUPPORTED
         default TINYSCAN_LINK_UART
         help
             UART works on every board with a USB-to-UART chip (the usual
             "UART" or "COM" USB port). USB Serial/JTAG is the chip's own USB
-            port on ESP32-S3, ESP32-C3, ESP32-C6 and newer.
+            port on ESP32-S3, ESP32-C3, ESP32-C6 and newer. "Both" listens on
+            both and answers on the one the host used, so the board works
+            whichever USB connector is plugged in.
 
         config TINYSCAN_LINK_UART
             bool "UART"
         config TINYSCAN_LINK_USB_SERIAL_JTAG
             bool "USB Serial/JTAG (built-in USB)"
+            depends on SOC_USB_SERIAL_JTAG_SUPPORTED
+        config TINYSCAN_LINK_BOTH
+            bool "Both UART and USB Serial/JTAG"
             depends on SOC_USB_SERIAL_JTAG_SUPPORTED
     endchoice
 
@@ -19,12 +25,12 @@ menu "TinyScan"
         int "UART port"
         default 0
         range 0 2
-        depends on TINYSCAN_LINK_UART
+        depends on TINYSCAN_LINK_UART || TINYSCAN_LINK_BOTH
 
     config TINYSCAN_UART_BAUD
         int "UART baud rate"
         default 115200
-        depends on TINYSCAN_LINK_UART
+        depends on TINYSCAN_LINK_UART || TINYSCAN_LINK_BOTH
 
     config TINYSCAN_PROG_MAX
         int "Largest program accepted (bytes)"

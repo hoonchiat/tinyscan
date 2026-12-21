@@ -8,3 +8,4 @@ ports/esp-idf/build/
 ports/esp-idf/sdkconfig
 ports/esp-idf/sdkconfig.old
 ports/esp-idf/dependencies.lock
+ports/esp-idf/build-*/

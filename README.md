@@ -43,8 +43,8 @@ end
 | Runtime (device) | `runtime/src` | C99 bytecode VM + scan scheduler + serial link. No heap, no recursion, no floating point. Also an Arduino library (`runtime/`). |
 | Compiler | `ide/js/compiler.js` | Source → bytecode image, in the browser (and in Node for the CLI). |
 | Simulator | `ide/js/vm.js` | The same VM in JavaScript, step by step. A test checks it gives exactly the same results as the C VM. |
-| IDE | `ide/` | Editor with syntax highlighting and live errors, simulated IO panel, watch/force, breakpoints, trace plot, bytecode view, Web Serial upload and live debugging. Plain static files, no build step. |
-| ESP32 port | `ports/esp-idf` | Native ESP-IDF 5.x app for ESP32 / S3 / C3: GPIO, ADC, PWM, program kept in NVS, link over UART or built-in USB. |
+| IDE | `ide/` | Editor with syntax highlighting and live errors, simulated IO panel, watch/force, breakpoints, trace plot, bytecode view, Web Serial upload and live debugging, firmware flashing for ESP32-S3/C6. Plain static files, no build step. |
+| ESP32 port | `ports/esp-idf` | Native ESP-IDF 5.x app for ESP32 / S3 / C3 / C6: GPIO, ADC, PWM, program kept in NVS, link over UART or built-in USB. |
 | Host tools | `host/`, `tools/` | `tsrun` (run an image on the PC), `tsdev` (a fake device on stdin/stdout), `tsc` (CLI compiler). |
 
 ## Quick start
@@ -56,7 +56,9 @@ node tools/serve.mjs            # then open http://localhost:8080/
 Use Chrome or Edge to upload to a board (the Web Serial API needs `https://`
 or `http://localhost`). The simulator works in any modern browser.
 
-For ESP32 boards, build and flash the ESP-IDF port: see
+For ESP32-S3 and ESP32-C6 boards, click **Flash…** in the IDE: it carries
+prebuilt firmware (`ide/firmware/`) and installs it over USB with Espressif's
+esptool-js. For other ESP32 chips, build and flash the ESP-IDF port: see
 [ports/esp-idf](ports/esp-idf/README.md).
 
 For Arduino-compatible boards, flash `runtime/examples/tinyscan_basic/tinyscan_basic.ino`

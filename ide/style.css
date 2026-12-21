@@ -20,7 +20,7 @@ button.primary { background: #1f5f99; border-color: #2a77bd; }
 .brand { font-size: 16px; letter-spacing: .5px; margin-right: 6px; }
 .brand b { color: var(--accent); }
 .group { display: flex; gap: 5px; align-items: center; }
-#board { max-width: 170px; }
+#board { max-width: 150px; }
 .group label { display: flex; gap: 6px; align-items: center; color: var(--muted); }
 .target .seg { border-radius: 0; }
 .target .seg:first-child { border-radius: 5px 0 0 5px; }
@@ -133,3 +133,16 @@ main { flex: 1; display: flex; min-height: 0; }
   main { flex-direction: column; }
   .right { width: auto; border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* firmware flashing dialog */
+dialog#flashDlg { width: min(620px, 92vw); background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 14px 18px; }
+dialog#flashDlg::backdrop { background: rgba(0,0,0,.55); }
+#flashDlg h3 { margin: 0 0 8px; color: var(--accent); }
+#flashDlg p { margin: 6px 0; line-height: 1.45; }
+#flashDlg .steps { margin: 6px 0 10px; padding-left: 20px; line-height: 1.5; }
+#flashDlg .chk { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
+#flashDlg .progress { height: 8px; background: #12151a; border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
+#flashBar { height: 100%; width: 0; background: var(--accent); transition: width .15s; }
+#flashBar.ok { background: var(--ok); } #flashBar.bad { background: var(--err); }
+#flashLog { height: 140px; overflow: auto; margin: 8px 0; padding: 6px 8px; background: #12151a; border-radius: 4px; font: 11.5px/1.4 var(--mono); color: #b8c2d0; white-space: pre-wrap; }
+#flashDlg .dlg-buttons { display: flex; gap: 8px; justify-content: flex-end; }

@@ -8,9 +8,9 @@ Contents
 1. [What you need](#1-what-you-need)
 2. [Start the IDE](#2-start-the-ide)
 3. [Try the simulator](#3-try-the-simulator)
-4. [Prepare a board: choose a path](#4-prepare-a-board-choose-a-path)
+4. [Prepare a board: choose a path](#4-prepare-a-board-choose-a-path) (ESP32-S3 / C6: [flash from the IDE](#esp32-s3-or-esp32-c6-flash-from-the-ide))
 5. [Path A: Arduino boards (Uno, Nano, Mega, ESP32, RP2040 …)](#5-path-a-arduino-boards)
-6. [Path B: ESP32 / ESP32-S3 / ESP32-C3 with ESP-IDF](#6-path-b-esp32-with-esp-idf)
+6. [Path B: ESP32 / ESP32-S3 / ESP32-C3 / ESP32-C6 with ESP-IDF](#6-path-b-esp32-with-esp-idf)
 7. [Connect the IDE to the board and upload](#7-connect-the-ide-to-the-board-and-upload)
 8. [Wiring the IO](#8-wiring-the-io)
 9. [Troubleshooting](#9-troubleshooting)
@@ -27,6 +27,7 @@ Contents
 | | **Google Chrome or Microsoft Edge** (desktop). Uploading uses the Web Serial API, which Firefox and Safari don't have. The simulator works in any modern browser. |
 | | **Git** to download the code, or download a ZIP from GitHub |
 | A board | A USB cable that carries data (some cables only charge) |
+| | **ESP32-S3 / ESP32-C6:** nothing more, the IDE installs the firmware |
 | | **Path A:** the [Arduino IDE 2](https://www.arduino.cc/en/software) |
 | | **Path B:** [ESP-IDF 5.x](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/index.html) (tested with v5.3) |
 
@@ -93,9 +94,35 @@ are uploaded from the IDE, with no more compiling or flashing.
 | Your board | Use |
 |---|---|
 | Arduino Uno, Nano, Mega, Leonardo | Path A |
-| ESP32 / ESP32-S3 / ESP32-C3 | Path B (recommended), or Path A with the ESP32 Arduino core |
+| ESP32-S3, ESP32-C6 | [Flash from the IDE](#esp32-s3-or-esp32-c6-flash-from-the-ide) (easiest, no tools), or Path B |
+| ESP32, ESP32-C3 | Path B (recommended), or Path A with the ESP32 Arduino core |
 | Raspberry Pi Pico (RP2040), SAMD and other Arduino-compatible boards | Path A |
 | Something else | Port the runtime yourself: see [PORTING.md](PORTING.md) |
+
+### ESP32-S3 or ESP32-C6: flash from the IDE
+
+The IDE carries ready-made TinyScan firmware for these two chips and installs
+it over USB. No compiler or Espressif tools are needed.
+
+1. Start the IDE ([section 2](#2-start-the-ide)) and open it in **Chrome or
+   Edge**.
+2. Plug the board in with a data USB cable. Either USB port works: the one
+   marked *USB* (the chip's own port) or the one marked *UART* / *COM*.
+3. Click **Flash…** at the right of the toolbar, then **Flash**, and pick the
+   board's port in the browser's list.
+4. The IDE detects the chip, writes the firmware (about 30 s), checks it, and
+   restarts the board. It then connects to the board, and **Upload** is ready.
+
+If it says it can't connect, put the chip into download mode by hand: hold
+**BOOT**, press and release **RESET** (*RST* / *EN*), release **BOOT**, then
+click **Flash** again. After flashing in this mode, press **RESET** once to
+start the firmware.
+
+Leave *Erase the whole flash first* unticked to keep the program stored on the
+board. Tick it if the board ran other firmware that misbehaves after flashing.
+
+The default pins are in the [Path B pin table](#6-path-b-esp32-with-esp-idf)
+(step 4). To change pins or sizes, build the firmware yourself with Path B.
 
 ## 5. Path A: Arduino boards
 
@@ -166,7 +193,7 @@ git clone -b v5.3.2 --recursive https://github.com/espressif/esp-idf.git ~/esp/e
 ```
 
 ```bash
-~/esp/esp-idf/install.sh esp32,esp32s3,esp32c3
+~/esp/esp-idf/install.sh esp32,esp32s3,esp32c3,esp32c6
 ```
 
 **Step 2. Open a terminal with ESP-IDF loaded.** On Windows, use the
@@ -176,8 +203,8 @@ git clone -b v5.3.2 --recursive https://github.com/espressif/esp-idf.git ~/esp/e
 . ~/esp/esp-idf/export.sh
 ```
 
-**Step 3. Go to the port and select your chip** (`esp32`, `esp32s3` or
-`esp32c3`):
+**Step 3. Go to the port and select your chip** (`esp32`, `esp32s3`,
+`esp32c3` or `esp32c6`):
 
 ```bash
 cd tinyscan/ports/esp-idf
@@ -189,19 +216,19 @@ idf.py set-target esp32
 
 **Step 4. (Optional) Check the pins** in `main/board.h`. The defaults:
 
-| Slot | ESP32 DevKitC | ESP32-S3 DevKitC-1 | ESP32-C3 DevKitM-1 |
-|---|---|---|---|
-| DI0.. | 13, 14, 27, 26 | 4, 5, 6, 7 | 5, 6 |
-| DO0.. | 2, 4, 16, 17 | 15, 16, 17, 18 | 7, 10 |
-| AI0.. | 36, 39, 34, 35 | 1, 2 | 0, 1, 3 |
-| AO0.. | 18, 19 | 38, 39 | 4 |
+| Slot | ESP32 DevKitC | ESP32-S3 DevKitC-1 | ESP32-C3 DevKitM-1 | ESP32-C6 DevKitC-1 |
+|---|---|---|---|---|
+| DI0.. | 13, 14, 27, 26 | 4, 5, 6, 7 | 5, 6 | 18, 19, 20, 21 |
+| DO0.. | 2, 4, 16, 17 | 15, 16, 17, 18 | 7, 10 | 22, 23, 10, 11 |
+| AI0.. | 36, 39, 34, 35 | 1, 2 | 0, 1, 3 | 0, 1, 2, 3 |
+| AO0.. | 18, 19 | 38, 39 | 4 | 6, 7 |
 
 **Step 5. (Optional) Settings:** run `idf.py menuconfig`, then open
 **TinyScan**:
 
-- *Host link*: **UART** (default) for boards whose USB port goes through a
-  USB-to-UART chip, which covers most devkits. Choose **USB Serial/JTAG** if
-  you plug into the chip's own USB port (S3/C3 boards labelled "USB").
+- *Host link*: on chips with their own USB port (S3, C3, C6) the default
+  **Both** answers on either of the board's USB ports. On the ESP32 the
+  default is **UART**, the USB-to-UART chip on the devkit.
 - Program size, variable slots and stack depth.
 
 **Step 6. Build and flash.** Replace the port name with yours (see
@@ -269,7 +296,10 @@ TinyScan sets outputs to off on a fault, but it isn't a safety controller.
 | The port isn't in the browser's list | Try another USB cable (data, not charge-only) and port. Install the USB-serial driver if your board needs one (CP210x or CH340 boards, especially on Windows). |
 | "Failed to open serial port" | Another program has the port: close the Arduino Serial Monitor, `idf.py monitor`, or another browser tab using it. |
 | Linux: permission denied | Add yourself to the serial group, then log out and back in: `sudo usermod -aG dialout $USER` (on Arch/Fedora the group may be `uucp`). |
-| "device did not answer (timeout)" | The TinyScan firmware isn't on the board, or the link setting differs: ESP-IDF port with *USB Serial/JTAG* chosen but plugged into the UART port, or the other way round. The baud rate is 115200 on both ports. |
+| "device did not answer (timeout)" | The TinyScan firmware isn't on the board, or the link setting differs: ESP-IDF port built with *UART* or *USB Serial/JTAG* only, but plugged into the other port. The baud rate is 115200 on both ports. |
+| **Flash…** says "Failed to connect" | Put the chip in download mode: hold BOOT, tap RESET, release BOOT, and click **Flash** again. Close any other program or tab using the port. |
+| **Flash…** says "This board is an ESP32-C3" (or another chip) | The IDE only carries firmware for the ESP32-S3 and ESP32-C6. Use Path B for other chips. |
+| After flashing, the IDE doesn't reconnect | Press the board's RESET button, then click **Connect**. Boards flashed in manual download mode need this. |
 | Upload says "program is … B, device accepts … B" or needs more variables | The program is too big for that firmware. Make it smaller, or raise `PROG_MAX` / `VARS_MAX` (Arduino sketch) or the sizes in `menuconfig` (ESP-IDF) and reflash. |
 | "IO map not valid for this board" or "DI5 does not exist" | The program uses a slot the board doesn't have. Add the pin to the firmware's pin table, or use another slot. |
 | Watch shows "–" in Device mode | Upload from this IDE session first: the IDE only knows the variable layout of programs it uploaded. |
@@ -284,7 +314,8 @@ git pull
 
 Restart `node tools/serve.mjs` and reload the browser page. When the
 `runtime/` or `ports/` folders changed, rebuild and reflash the board
-firmware too (Path A step 5, Path B step 6), then upload your program again.
+firmware too (**Flash…** in the IDE for ESP32-S3/C6, Path A step 5, Path B
+step 6), then upload your program again.
 
 ## 11. Optional: command-line tools and tests
 

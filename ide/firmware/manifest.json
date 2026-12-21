@@ -1,0 +1,54 @@
+{
+  "targets": {
+    "esp32s3": {
+      "chip": "ESP32-S3",
+      "files": [
+        {
+          "offset": 0,
+          "path": "esp32s3/bootloader.bin",
+          "size": 21648
+        },
+        {
+          "offset": 32768,
+          "path": "esp32s3/partition-table.bin",
+          "size": 3072
+        },
+        {
+          "offset": 65536,
+          "path": "esp32s3/tinyscan_esp.bin",
+          "size": 245648
+        }
+      ],
+      "flashMode": "dio",
+      "flashFreq": "80m",
+      "flashSize": "2MB"
+    },
+    "esp32c6": {
+      "chip": "ESP32-C6",
+      "files": [
+        {
+          "offset": 0,
+          "path": "esp32c6/bootloader.bin",
+          "size": 22256
+        },
+        {
+          "offset": 32768,
+          "path": "esp32c6/partition-table.bin",
+          "size": 3072
+        },
+        {
+          "offset": 65536,
+          "path": "esp32c6/tinyscan_esp.bin",
+          "size": 194048
+        }
+      ],
+      "flashMode": "dio",
+      "flashFreq": "80m",
+      "flashSize": "2MB"
+    }
+  },
+  "firmware": "TinyScan ESP-IDF port",
+  "baseCommit": "5ee70f0",
+  "built": "2026-12-21",
+  "idf": "ESP-IDF v5.3.2"
+}

@@ -5,3 +5,7 @@ CONFIG_FREERTOS_HZ=1000
 # so they cannot interleave with link frames. (Boot messages are plain
 # text and are ignored by the IDE.)
 CONFIG_LOG_DEFAULT_LEVEL_NONE=y
+
+# Don't mirror the console on the built-in USB port: that port can carry
+# the host link (TinyScan menu -> Host link).
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y

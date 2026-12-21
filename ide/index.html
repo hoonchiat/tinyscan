@@ -53,6 +53,7 @@
   <div class="group device">
     <button id="btnConnect">Connect</button>
     <button id="btnUpload" class="primary" disabled>Upload</button>
+    <button id="btnFlash" title="Install the TinyScan firmware (VM) on an ESP32-S3 or ESP32-C6 board">Flash…</button>
   </div>
 </header>
 
@@ -103,6 +104,26 @@
 </footer>
 
 <div id="hoverTip" class="tip" hidden></div>
+
+<dialog id="flashDlg">
+  <h3>Flash the TinyScan firmware</h3>
+  <p>This installs the TinyScan VM on the board. Do it once per board, or to update the firmware.
+     Your script is uploaded later with <b>Upload</b>.</p>
+  <p id="flashChips" class="muted"></p>
+  <ol class="steps">
+    <li>Plug the board in with a USB <b>data</b> cable (the USB port of the chip, or the USB-UART port).</li>
+    <li>Click <b>Flash</b> and pick the board's serial port.</li>
+    <li>If it can't connect: hold <b>BOOT</b>, press and release <b>RESET</b>, release <b>BOOT</b>, then try again.</li>
+  </ol>
+  <label class="chk"><input type="checkbox" id="flashErase"> Erase the whole flash first (also erases the stored script)</label>
+  <div class="progress"><div id="flashBar"></div></div>
+  <div id="flashStep" class="muted">Ready.</div>
+  <pre id="flashLog"></pre>
+  <div class="dlg-buttons">
+    <button id="flashGo" class="primary">Flash</button>
+    <button id="flashClose">Close</button>
+  </div>
+</dialog>
 <script type="module" src="js/app.js"></script>
 </body>
 </html>

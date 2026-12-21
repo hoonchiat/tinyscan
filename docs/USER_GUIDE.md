@@ -581,8 +581,8 @@ Start the IDE as described in the [installation guide](INSTALL.md#2-start-the-id
 The screen has five areas:
 
 - **Toolbar** (top): examples and files, the **Board** list, the
-  **Simulator / Device** switch, run controls, and **Connect / Upload** in
-  Device mode.
+  **Simulator / Device** switch, run controls, **Connect / Upload** in
+  Device mode, and **Flash…** to install the firmware on a board.
 - **Editor** (centre): your program. The line numbers on the left are also
   where you set breakpoints.
 - **IO panel and Watch list** (right): the inputs and outputs, and every
@@ -645,8 +645,10 @@ number, for building a fixed program into your own firmware (see
 
 ## 12. Running on a board
 
-Once the board has the TinyScan firmware (see the
-[installation guide](INSTALL.md)):
+A board needs the TinyScan firmware once. For an **ESP32-S3** or
+**ESP32-C6**, click **Flash…** in the toolbar, then **Flash**, and pick the
+board's port: the IDE installs the firmware and connects. For other boards,
+see the [installation guide](INSTALL.md). Then:
 
 1. Select **Device** and press **Connect**, then choose the board's serial
    port.

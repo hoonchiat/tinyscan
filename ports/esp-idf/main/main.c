@@ -3,7 +3,7 @@
  *
  * - IO: GPIO digital in/out, ADC1 oneshot analog in, LEDC PWM analog out
  *   (pin map in board.h).
- * - Host link: UART or USB Serial/JTAG (menuconfig -> TinyScan).
+ * - Host link: UART, USB Serial/JTAG, or both (menuconfig -> TinyScan).
  * - The program is stored in NVS and starts again at power-up.
  */
 #include <stdbool.h>
@@ -19,9 +19,20 @@
 #include "nvs_flash.h"
 #include "sdkconfig.h"
 
-#if CONFIG_TINYSCAN_LINK_USB_SERIAL_JTAG
-#include "driver/usb_serial_jtag.h"
+#if defined(CONFIG_TINYSCAN_LINK_UART) || defined(CONFIG_TINYSCAN_LINK_BOTH)
+#define HAS_UART 1
 #else
+#define HAS_UART 0
+#endif
+#if defined(CONFIG_TINYSCAN_LINK_USB_SERIAL_JTAG) || defined(CONFIG_TINYSCAN_LINK_BOTH)
+#define HAS_USB 1
+#else
+#define HAS_USB 0
+#endif
+#if HAS_USB
+#include "driver/usb_serial_jtag.h"
+#endif
+#if HAS_UART
 #include "driver/uart.h"
 #endif
 
@@ -125,25 +136,19 @@ uint32_t ts_hal_micros(void) { return (uint32_t)esp_timer_get_time(); }
 
 /* ------------------------------------------------------------------ link */
 
-#if CONFIG_TINYSCAN_LINK_USB_SERIAL_JTAG
+/* With both links enabled, replies go back on the link the request came in on. */
+enum { SRC_UART = 0, SRC_USB = 1 };
+static uint8_t link_src = HAS_UART ? SRC_UART : SRC_USB;
+
 static void link_init(void)
 {
-    usb_serial_jtag_driver_config_t c = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
-    c.rx_buffer_size = 1024;
-    c.tx_buffer_size = 1024;
-    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&c));
-}
-static int link_read(uint8_t *buf, size_t max, TickType_t wait)
-{
-    return usb_serial_jtag_read_bytes(buf, max, wait);
-}
-void ts_hal_tx(const uint8_t *buf, uint16_t len)
-{
-    usb_serial_jtag_write_bytes(buf, len, pdMS_TO_TICKS(100));
-}
-#else
-static void link_init(void)
-{
+#if HAS_USB
+    usb_serial_jtag_driver_config_t uc = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    uc.rx_buffer_size = 1024;
+    uc.tx_buffer_size = 1024;
+    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&uc));
+#endif
+#if HAS_UART
     uart_config_t c = {
         .baud_rate = CONFIG_TINYSCAN_UART_BAUD, .data_bits = UART_DATA_8_BITS,
         .parity = UART_PARITY_DISABLE, .stop_bits = UART_STOP_BITS_1,
@@ -151,16 +156,42 @@ static void link_init(void)
     };
     ESP_ERROR_CHECK(uart_driver_install(CONFIG_TINYSCAN_UART_NUM, 1024, 1024, 0, NULL, 0));
     ESP_ERROR_CHECK(uart_param_config(CONFIG_TINYSCAN_UART_NUM, &c));
+#endif
 }
-static int link_read(uint8_t *buf, size_t max, TickType_t wait)
+
+/* Feed received bytes to the runtime. Waits at most `wait` ticks in total. */
+static void link_poll(TickType_t wait)
 {
-    return uart_read_bytes(CONFIG_TINYSCAN_UART_NUM, buf, (uint32_t)max, wait);
+    uint8_t buf[64];
+    int n;
+#if HAS_USB
+    n = usb_serial_jtag_read_bytes(buf, sizeof buf, HAS_UART ? 0 : wait);
+    if (n > 0) {
+        link_src = SRC_USB;
+        for (int i = 0; i < n; i++) ts_rt_rx(buf[i]);
+    }
+#endif
+#if HAS_UART
+    n = uart_read_bytes(CONFIG_TINYSCAN_UART_NUM, buf, sizeof buf, wait);
+    if (n > 0) {
+        link_src = SRC_UART;
+        for (int i = 0; i < n; i++) ts_rt_rx(buf[i]);
+    }
+#endif
 }
+
 void ts_hal_tx(const uint8_t *buf, uint16_t len)
 {
-    uart_write_bytes(CONFIG_TINYSCAN_UART_NUM, buf, len);
-}
+#if HAS_USB
+    if (link_src == SRC_USB) {
+        usb_serial_jtag_write_bytes(buf, len, pdMS_TO_TICKS(100));
+        return;
+    }
 #endif
+#if HAS_UART
+    uart_write_bytes(CONFIG_TINYSCAN_UART_NUM, buf, len);
+#endif
+}
 
 /* ------------------------------------------------------------------ storage */
 
@@ -214,9 +245,7 @@ void app_main(void)
     /* Waiting at most one tick (1 ms) for link bytes keeps the scan on time
      * and lets the idle task run, so the task watchdog stays quiet. */
     for (;;) {
-        uint8_t buf[64];
-        int n = link_read(buf, sizeof buf, 1);
-        for (int i = 0; i < n; i++) ts_rt_rx(buf[i]);
+        link_poll(1);
         ts_rt_poll();
     }
 }

@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        target: [esp32, esp32s3, esp32c3]
+        target: [esp32, esp32s3, esp32c3, esp32c6]
     steps:
       - uses: actions/checkout@v4
       - name: Build ESP-IDF port (${{ matrix.target }})
