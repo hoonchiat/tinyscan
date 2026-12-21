@@ -100,5 +100,8 @@ these numbers as you type. The example programs compile to 44–146 bytes.
   There are no floats, so small chips don't need a soft-float library. Use
   scaled integers, e.g. tenths of a degree.
 
+**New here?** Start with the [installation guide](docs/INSTALL.md), then the
+[user guide](docs/USER_GUIDE.md).
+
 Further reading: [language reference](docs/LANGUAGE.md) ·
 [bytecode and link protocol](docs/INTERNALS.md) · [porting to a new board](docs/PORTING.md).

@@ -13,6 +13,7 @@ output alarm   : bool @ DO1
 
 var    running = false
 var    parts   = 0
+var    startPressed : bool
 timer  runOn, jam
 
 init
@@ -20,9 +21,12 @@ init
 end
 
 loop
+  // Evaluate edges every cycle (not only when an elsif is reached).
+  startPressed = rise(start)
+
   if stop then
     running = false
-  elsif rise(start) then
+  elsif startPressed then
     running = true
   end
 
@@ -30,7 +34,7 @@ loop
     parts = parts + 1
   end
 
-  motor = running and tof(runOn, sensor or rise(start), 3s)
+  motor = running and tof(runOn, sensor or startPressed, 3s)
   speed = clamp(speedIn * 1000 / 4095, 200, 1000)
 
   // A part blocking the sensor for more than 5 s is a jam.

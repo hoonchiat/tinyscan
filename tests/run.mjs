@@ -50,6 +50,19 @@ await t('compiles all examples', () => {
   }
 });
 
+await t('every program in the user guide compiles cleanly', () => {
+  const md = readFileSync(join(root, 'docs/USER_GUIDE.md'), 'utf8');
+  const blocks = [...md.matchAll(/```tinyscan\n([\s\S]*?)```/g)].map((m) => m[1]);
+  ok(blocks.length >= 10, `only ${blocks.length} guide examples found`);
+  for (const b of blocks) {
+    const r = compile(b);
+    const name = /program (\w+)/.exec(b)?.[1];
+    ok(r.ok, `${name}: ${JSON.stringify(r.errors)}`);
+    const w = r.warnings.filter((x) => !/never read/.test(x.msg));
+    ok(!w.length, `${name}: ${JSON.stringify(w)}`);
+  }
+});
+
 await t('compile errors point at the right place', () => {
   eq(errOf('loop\n  x = 1\nend'), { severity: 'error', msg: "'x' is not declared", line: 2, col: 3 });
   ok(/read-only/.test(errOf('input a : bool @ DI0\nloop\n a = true\nend').msg), 'input write');

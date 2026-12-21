@@ -1,0 +1,310 @@
+# TinyScan installation guide
+
+Step by step: get the IDE running on your computer, then put the TinyScan
+firmware on a board so you can upload programs to it.
+
+Contents
+
+1. [What you need](#1-what-you-need)
+2. [Start the IDE](#2-start-the-ide)
+3. [Try the simulator](#3-try-the-simulator)
+4. [Prepare a board: choose a path](#4-prepare-a-board-choose-a-path)
+5. [Path A: Arduino boards (Uno, Nano, Mega, ESP32, RP2040 …)](#5-path-a-arduino-boards)
+6. [Path B: ESP32 / ESP32-S3 / ESP32-C3 with ESP-IDF](#6-path-b-esp32-with-esp-idf)
+7. [Connect the IDE to the board and upload](#7-connect-the-ide-to-the-board-and-upload)
+8. [Wiring the IO](#8-wiring-the-io)
+9. [Troubleshooting](#9-troubleshooting)
+10. [Updating](#10-updating)
+11. [Optional: command-line tools and tests](#11-optional-command-line-tools-and-tests)
+
+---
+
+## 1. What you need
+
+| Needed for | What |
+|---|---|
+| The IDE | **Node.js 18 or newer** ([nodejs.org](https://nodejs.org)), or Python 3, to serve the IDE files locally |
+| | **Google Chrome or Microsoft Edge** (desktop). Uploading uses the Web Serial API, which Firefox and Safari don't have. The simulator works in any modern browser. |
+| | **Git** to download the code, or download a ZIP from GitHub |
+| A board | A USB cable that carries data (some cables only charge) |
+| | **Path A:** the [Arduino IDE 2](https://www.arduino.cc/en/software) |
+| | **Path B:** [ESP-IDF 5.x](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/index.html) (tested with v5.3) |
+
+## 2. Start the IDE
+
+**Step 1. Download TinyScan.**
+
+```bash
+git clone https://github.com/hoonchiat/tinyscan.git
+```
+
+```bash
+cd tinyscan
+```
+
+(Without Git: on the GitHub page choose **Code → Download ZIP**, unzip it,
+and open a terminal in the unzipped folder.)
+
+**Step 2. Start the local web server.**
+
+```bash
+node tools/serve.mjs
+```
+
+It prints `TinyScan IDE: http://localhost:8080/`. To use another port, run
+`node tools/serve.mjs 9000`.
+
+No Node.js? Python works too:
+
+```bash
+python3 -m http.server 8080 --directory ide
+```
+
+**Step 3. Open the IDE.** In Chrome or Edge, go to
+**http://localhost:8080/**.
+
+Keep the terminal open while you use the IDE; press Ctrl+C to stop the
+server.
+
+> Why a server? Browsers won't load the IDE's modules from a `file://` page,
+> and Web Serial only works on `https://` pages or `http://localhost`.
+> Opening `ide/index.html` by double-clicking won't work.
+
+## 3. Try the simulator
+
+No board needed:
+
+1. The IDE opens with the **heater** example. Other examples are in the
+   **Examples…** list.
+2. In the **IO** panel on the right, move the **temp** slider down to about
+   150.
+3. Press **▶ Run**. After the 30 s minimum off-time, the **relay** LED lights.
+   Set the speed box to **×20** to skip the wait.
+4. Click the line number next to `enabled = not enabled` to set a breakpoint,
+   then click **modeBtn**'s switch. The simulator stops on that line.
+
+The [user guide](USER_GUIDE.md) explains the language and every IDE feature.
+
+## 4. Prepare a board: choose a path
+
+A board needs the TinyScan **firmware** once. After that, all your programs
+are uploaded from the IDE, with no more compiling or flashing.
+
+| Your board | Use |
+|---|---|
+| Arduino Uno, Nano, Mega, Leonardo | Path A |
+| ESP32 / ESP32-S3 / ESP32-C3 | Path B (recommended), or Path A with the ESP32 Arduino core |
+| Raspberry Pi Pico (RP2040), SAMD and other Arduino-compatible boards | Path A |
+| Something else | Port the runtime yourself: see [PORTING.md](PORTING.md) |
+
+## 5. Path A: Arduino boards
+
+**Step 1. Install the Arduino IDE 2**, and the support package for your board
+if it isn't an AVR board (*Tools → Board → Boards Manager*, e.g. "esp32 by
+Espressif Systems" or "Raspberry Pi Pico/RP2040").
+
+**Step 2. Install the TinyScan library.** Copy the repository's `runtime`
+folder into your Arduino **libraries** folder and rename the copy to
+**`TinyScan`**:
+
+| System | Libraries folder |
+|---|---|
+| Windows | `Documents\Arduino\libraries\` |
+| macOS | `~/Documents/Arduino/libraries/` |
+| Linux | `~/Arduino/libraries/` |
+
+For example, on macOS or Linux:
+
+```bash
+cp -r runtime ~/Arduino/libraries/TinyScan
+```
+
+The result should be `.../libraries/TinyScan/library.properties` and
+`.../libraries/TinyScan/src/...`. Restart the Arduino IDE afterwards.
+
+**Step 3. Open the firmware sketch:** *File → Examples → TinyScan →
+tinyscan_basic*. Save a copy when the Arduino IDE asks (*File → Save As*).
+
+**Step 4. Set your pins.** Near the top of the sketch:
+
+```c
+static const uint8_t DI_PINS[] = { 2, 3, 4, 5 };    // DI0..DI3
+static const uint8_t DO_PINS[] = { 13, 12, 8, 7 };  // DO0..DO3
+static const uint8_t AI_PINS[] = { A0, A1 };        // AI0, AI1
+static const uint8_t AO_PINS[] = { 9, 10 };         // AO0, AO1 (must be PWM pins)
+```
+
+List the pins in slot order. Add or remove entries to change how many slots
+the board has; the IDE learns the counts when it connects.
+
+Digital inputs use the internal pull-up resistor and are **active low**: an
+input reads `true` when its pin is connected to GND (e.g. a button between
+the pin and GND).
+
+**Step 5. Upload the sketch.** Choose your board (*Tools → Board*) and port
+(*Tools → Port*), then click **Upload**.
+
+**Step 6. Close the Arduino Serial Monitor** if it's open. Only one program
+can use the serial port at a time.
+
+Continue with [step 7](#7-connect-the-ide-to-the-board-and-upload).
+
+Memory notes: on AVR boards (Uno, Nano, Mega) the sketch accepts programs up
+to 384 bytes with 48 variable slots. Other boards get 4 KB and 512 slots.
+Change `PROG_MAX` and `VARS_MAX` in the sketch if needed. The program is
+kept in EEPROM (or the board's emulated EEPROM), so it survives power-off.
+
+## 6. Path B: ESP32 with ESP-IDF
+
+**Step 1. Install ESP-IDF 5.x** by following Espressif's
+[Get Started guide](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/index.html).
+On Windows, the ESP-IDF Tools Installer is easiest. On macOS/Linux, the
+short version is:
+
+```bash
+git clone -b v5.3.2 --recursive https://github.com/espressif/esp-idf.git ~/esp/esp-idf
+```
+
+```bash
+~/esp/esp-idf/install.sh esp32,esp32s3,esp32c3
+```
+
+**Step 2. Open a terminal with ESP-IDF loaded.** On Windows, use the
+"ESP-IDF Command Prompt" shortcut. On macOS/Linux:
+
+```bash
+. ~/esp/esp-idf/export.sh
+```
+
+**Step 3. Go to the port and select your chip** (`esp32`, `esp32s3` or
+`esp32c3`):
+
+```bash
+cd tinyscan/ports/esp-idf
+```
+
+```bash
+idf.py set-target esp32
+```
+
+**Step 4. (Optional) Check the pins** in `main/board.h`. The defaults:
+
+| Slot | ESP32 DevKitC | ESP32-S3 DevKitC-1 | ESP32-C3 DevKitM-1 |
+|---|---|---|---|
+| DI0.. | 13, 14, 27, 26 | 4, 5, 6, 7 | 5, 6 |
+| DO0.. | 2, 4, 16, 17 | 15, 16, 17, 18 | 7, 10 |
+| AI0.. | 36, 39, 34, 35 | 1, 2 | 0, 1, 3 |
+| AO0.. | 18, 19 | 38, 39 | 4 |
+
+**Step 5. (Optional) Settings:** run `idf.py menuconfig`, then open
+**TinyScan**:
+
+- *Host link*: **UART** (default) for boards whose USB port goes through a
+  USB-to-UART chip, which covers most devkits. Choose **USB Serial/JTAG** if
+  you plug into the chip's own USB port (S3/C3 boards labelled "USB").
+- Program size, variable slots and stack depth.
+
+**Step 6. Build and flash.** Replace the port name with yours (see
+[finding the port](#finding-the-serial-port)):
+
+```bash
+idf.py -p /dev/ttyUSB0 flash
+```
+
+Don't leave `idf.py monitor` running afterwards: it holds the serial port,
+and the IDE can't open it.
+
+The program is stored in the ESP32's flash (NVS) and survives power-off.
+
+## 7. Connect the IDE to the board and upload
+
+1. Plug in the board and open the IDE in **Chrome or Edge** at
+   `http://localhost:8080/`.
+2. Click **Device** (next to *Simulator*), then **Connect**.
+3. Choose the board's port in the browser's list and click **Connect**.
+   The **Device log** tab shows a line such as
+   `connected: protocol 1, max program 8192 B, ... state empty`.
+   Boards that restart when the port opens (Uno, ESP32) can take a second or
+   two; the IDE retries automatically.
+4. The **Board** list switches to *Connected device*, so the editor now checks
+   your slots against the real board.
+5. Press **Upload**. The log shows `upload OK, verified by the device,
+   running`.
+6. The **Watch** list and **IO** panel now show live values from the board.
+   Use **❚❚ Pause**, **▶ Run**, **Step cycle** and **⟲ Reset** to control
+   it, and **Force** to override values while testing.
+
+Unplug the board, power it from anything you like, and the program starts on
+its own.
+
+### Finding the serial port
+
+| System | Typical name | How to find it |
+|---|---|---|
+| Windows | `COM3`, `COM4` … | Device Manager → Ports (COM & LPT) |
+| macOS | `/dev/cu.usbserial-…`, `/dev/cu.usbmodem…`, `/dev/cu.SLAB_USBtoUART` | `ls /dev/cu.*` before and after plugging in |
+| Linux | `/dev/ttyUSB0`, `/dev/ttyACM0` | `ls /dev/ttyUSB* /dev/ttyACM*` |
+
+In the browser's port list, pick the entry that appears when you plug the
+board in.
+
+## 8. Wiring the IO
+
+| Slot kind | Wiring (default firmware) |
+|---|---|
+| DI (digital in) | Switch or button between the pin and **GND**. Pressed = `true`. Don't apply more than the board's logic voltage (3.3 V on ESP32/RP2040, 5 V on Uno). |
+| DO (digital out) | LED through a resistor (220–1 kΩ) to GND, or a relay **module** or transistor driver. Don't drive a relay coil or motor straight from a pin. |
+| AI (analog in) | 0 V to the board's ADC range: 0–5 V on Uno (reads 0..1023), about 0–3.1 V on ESP32 (reads 0..4095). Wire a potentiometer as a voltage divider. |
+| AO (PWM out) | PWM signal: an LED through a resistor, or a MOSFET driver for motors and lamps. 0..1000 in the program = 0..100 % duty. |
+
+Mains voltages and machinery need proper isolation and safety devices.
+TinyScan sets outputs to off on a fault, but it isn't a safety controller.
+
+## 9. Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Blank page, or the IDE never loads | Open it through the server (`http://localhost:8080/`), not as a file. Check the terminal is still running `serve.mjs`. |
+| "Web Serial is not available" | Use desktop Chrome or Edge, from `http://localhost` (not your PC's IP address) or `https://`. |
+| The port isn't in the browser's list | Try another USB cable (data, not charge-only) and port. Install the USB-serial driver if your board needs one (CP210x or CH340 boards, especially on Windows). |
+| "Failed to open serial port" | Another program has the port: close the Arduino Serial Monitor, `idf.py monitor`, or another browser tab using it. |
+| Linux: permission denied | Add yourself to the serial group, then log out and back in: `sudo usermod -aG dialout $USER` (on Arch/Fedora the group may be `uucp`). |
+| "device did not answer (timeout)" | The TinyScan firmware isn't on the board, or the link setting differs: ESP-IDF port with *USB Serial/JTAG* chosen but plugged into the UART port, or the other way round. The baud rate is 115200 on both ports. |
+| Upload says "program is … B, device accepts … B" or needs more variables | The program is too big for that firmware. Make it smaller, or raise `PROG_MAX` / `VARS_MAX` (Arduino sketch) or the sizes in `menuconfig` (ESP-IDF) and reflash. |
+| "IO map not valid for this board" or "DI5 does not exist" | The program uses a slot the board doesn't have. Add the pin to the firmware's pin table, or use another slot. |
+| Watch shows "–" in Device mode | Upload from this IDE session first: the IDE only knows the variable layout of programs it uploaded. |
+| An input is always `true` / always `false` | Inputs are active low with pull-up: open = `false`, connected to GND = `true`. For active-high sensors, change `DI_ACTIVE_LEVEL` (ESP-IDF) or the sketch's `ts_hal_read`. |
+| Analog reads 0 on ESP32 | Use an ADC1 pin (listed in `board.h`); ADC2 pins don't work while Wi-Fi is on. |
+
+## 10. Updating
+
+```bash
+git pull
+```
+
+Restart `node tools/serve.mjs` and reload the browser page. When the
+`runtime/` or `ports/` folders changed, rebuild and reflash the board
+firmware too (Path A step 5, Path B step 6), then upload your program again.
+
+## 11. Optional: command-line tools and tests
+
+These need a C compiler (`gcc`/`clang`) and `make`.
+
+```bash
+node tools/tsc.mjs ide/examples/heater.tsn -l      # compile, print bytecode, write heater.tsb
+```
+
+```bash
+make -C host                                       # build tsrun and tsdev
+```
+
+```bash
+./host/tsrun ide/examples/heater.tsb -n 20         # run 20 cycles on the PC, print variables
+```
+
+```bash
+npm test                                           # full test suite
+```
+
+The ESP-IDF port also has a no-hardware smoke test in QEMU: see
+[ports/esp-idf/README.md](../ports/esp-idf/README.md#testing-without-a-board).

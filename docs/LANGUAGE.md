@@ -94,7 +94,10 @@ therefore update their state every cycle, whatever the other side is.
 | `elapsed(t)` | Elapsed ms of timer `t` |
 | `min(a, b)`, `max(a, b)`, `abs(x)`, `clamp(x, lo, hi)` | int helpers |
 
-Each `rise`/`fall` call keeps its own hidden state. A timer should be used by
+Each `rise`/`fall` call keeps its own hidden state, which it updates only
+when the call is evaluated. Calls inside an `if` body or an `elsif`
+condition are skipped on some cycles, and can then fire late. Evaluate them
+(and timers) at the top of `loop` and store the result in a variable. A timer should be used by
 only one call: the compiler warns if two calls share one. Timers advance by
 the real time measured between cycles, so they stay accurate if a cycle runs
 late.
