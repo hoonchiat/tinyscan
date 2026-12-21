@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="tinyscan-build" content="bfb788a 2026-12-21">
+<meta name="tinyscan-build" content="7622f16 2026-12-21">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Only this folder's own files may run or load: no inline script, no other sites. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9SnPP+Tdz2L+NsSHE+UNj3ww6gq8PD7hqN1x6pfZcNM='; style-src 'sha256-9BrdphfxHOt8cTHYQXfanJ+TR38wFqNw9KPAxaH7wlw='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-N9PTquywJzeUuW/XLe3CqOio2WZPM8y2DiLRl+4XsEc='; style-src 'sha256-9BrdphfxHOt8cTHYQXfanJ+TR38wFqNw9KPAxaH7wlw='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
 <title>TinyScan IDE</title>
 <style>
 :root {
@@ -551,6 +551,16 @@ function stmtPcs() {
   return S.bpPcs;
 }
 // the function the paused VM is in, or null
+// A function's parameters and locals share memory with other functions'
+// (the compiler overlaps frames of functions that never run at once): their
+// values mean something only while it, or a function it called, is running.
+function liveFns() {
+  const a = S.paused ? S.vm?.active : null;
+  if (!a || !S.build) return new Set();
+  return new Set([a.sec, ...a.frames.map((f) => f.sec)].filter((x) => x?.startsWith('f')).map((x) => S.build.functions[Number(x.slice(1))]?.name));
+}
+const isLive = (s, fns = liveFns()) => !s.fn || s.kind === 'timer' || fns.has(s.fn);
+
 function pausedIn() {
   const sec = S.paused ? S.vm?.active?.sec : null;
   return sec?.startsWith('f') ? S.build.functions[Number(sec.slice(1))]?.name ?? null : null;
@@ -1024,17 +1034,19 @@ const kindText = (s) => [s.retain ? 'retain' : '', s.kind === 'var' ? '' : s.kin
 function buildWatch() {
   const tb = $('#watch tbody');
   tb.innerHTML = '';
+  // rows by number, not slot: functions that never run at once share slots
   S.watch = new Map();
-  for (const s of watchSyms()) {
-    S.watch.set(s.slot, s);
+  for (const [i, s] of watchSyms().entries()) {
+    S.watch.set(i, s);
     const tr = document.createElement('tr');
-    tr.dataset.slot = s.slot;
+    tr.dataset.row = i;
     const more = s.of && s.of.arr > WATCH_ELEMS && s.name === `${s.of.name}[${WATCH_ELEMS - 1}]` ? ` (of ${s.of.arr})` : '';
     tr.innerHTML = `<td title="slot ${s.slot}">${s.name}${more}</td><td class="k">${kindText(s)} ${s.io === IO.PWM ? 'pwm' : s.type}</td><td class="v" title="click to change"></td>` +
       '<td><input type="checkbox" class="fc" title="force"> <input type="text" class="fv" placeholder="value"></td><td><input type="checkbox" class="pl"></td>';
     const vcell = tr.querySelector('.v');
     vcell.onclick = () => {
       if (s.kind === 'input' && S.target === 'sim') return; // inputs come from the IO panel
+      if (!isLive(s)) return; // a function's value, while it is not running
       const vals = currentVals();
       const cur = vals ? fmt(s, symVal(s, vals)) : '';
       const nv = prompt(`New value for ${s.name} (${s.type})`, cur);
@@ -1043,6 +1055,8 @@ function buildWatch() {
       if (v !== null) writeVar(s, v);
     };
     const fc = tr.querySelector('.fc'), fv = tr.querySelector('.fv');
+    // a function's parameters and locals share slots with other functions': not forceable
+    if (s.fn && s.kind !== 'timer') { fc.disabled = fv.disabled = true; fc.title = 'a function\'s own values cannot be forced'; }
     fc.onchange = () => {
       const vals = currentVals();
       const txt = fv.value || (vals ? fmt(s, symVal(s, vals)) : '0');
@@ -1103,12 +1117,14 @@ function renderAll() {
     rgb.querySelector('.val').textContent = c.some((x) => x) ? `#${c.map((x) => x.toString(16).padStart(2, '0')).join('')}` : 'off';
   }
   // watch
+  const fns = liveFns();
   for (const tr of document.querySelectorAll('#watch tbody tr')) {
-    const slot = Number(tr.dataset.slot);
-    const s = S.watch?.get(slot);
-    if (!s || !syms.length) continue; // the build failed (e.g. after a board change): keep the old row
+    const s = S.watch?.get(Number(tr.dataset.row));
+    if (!s || !syms.length) continue;
+    const slot = s.slot; // the build failed (e.g. after a board change): keep the old row
     const cell = tr.querySelector('.v');
-    cell.textContent = vals ? fmt(s, symVal(s, vals)) : '–';
+    cell.textContent = vals && isLive(s, fns) ? fmt(s, symVal(s, vals)) : '–';
+    cell.title = isLive(s, fns) ? 'click to change' : `only while ${s.fn} runs`;
     let changed = false;
     for (let k = 0; k < nCells(s); k++) if (S.prevVals && vals && S.prevVals[slot + k] !== vals[slot + k]) changed = true;
     cell.classList.toggle('changed', changed);
@@ -1245,7 +1261,7 @@ function showHover(h) {
       const w = s.cells / s.arr, n = Math.min(s.arr, 16);
       const items = vals ? Array.from({ length: n }, (_, i) => fmt(s, symVal({ ...s, slot: s.slot + i * w }, vals))) : ['–'];
       text = `${kindText(s) || 'var'} ${s.name} : ${s.type}[${s.arr}] = [${items.join(', ')}${s.arr > n ? ', …' : ''}]`;
-    } else text = `${kindText(s) || 'var'} ${s.name} : ${s.io === IO.PWM ? 'pwm' : s.type}${s.slotName ? ' @ ' + s.slotName : ''} = ${vals ? fmt(s, symVal(s, vals)) : '–'}`;
+    } else text = `${kindText(s) || 'var'} ${s.name} : ${s.io === IO.PWM ? 'pwm' : s.type}${s.slotName ? ' @ ' + s.slotName : ''} = ${vals && isLive(s) ? fmt(s, symVal(s, vals)) : isLive(s) ? '–' : `– (only while ${s.fn} runs)`}`;
   } else if (bi) text = bi.doc;
   if (!text) { tip.hidden = true; return; }
   tip.textContent = text;
@@ -1488,7 +1504,7 @@ __defs["js/compiler.js"] = async (exports) => {
 
 const { OP, OP_STACK, IO, IO_NAMES, IMAGE_VERSION, IMAGE_VERSION_MIN, HEADER_SIZE, EXT_SIZE, RETAIN_MAX, crc32, CALL_MAX, STEP_MAX } = await __req("js/opcodes.js");
 const { T, T_CELLS, X, UO, F, xbin: nxbin, xun: nxun, cvt: ncvt, toCells, typeFeature, xbinFeature, xunFeature } = await __req("js/num.js");
-const { BLOCKS, FUNCS_SRC, LIBRARY } = await __req("js/hvac.js");
+const { BLOCKS, CLOCK, FUNCS_SRC, LIBRARY } = await __req("js/hvac.js");
 
 
 const NUM_TYPES = ['int', 'uint', 'int64', 'uint64', 'float', 'double'];
@@ -1562,15 +1578,33 @@ func mapf(x: float, in_lo: float, in_hi: float, out_lo: float, out_hi: float): f
 end
 ${FUNCS_SRC}`;
 
-// One copy of an HVAC block (hvac.js) for one call: its function and state
-// variables get names no program can write ('pid#2', 'pid#2.i'), and every
-// token the place of the call, so a message about it points there.
-function instantiate(name, n, at) {
-  const toks = lex(BLOCKS[name].src).map((t) => ({ ...t, line: at.line, col: at.col }));
-  for (const t of toks) if (t.t === 'id' && t.v.startsWith('_S_')) t.v = `${name}#${n}${t.v.length > 3 ? `.${t.v.slice(3)}` : ''}`;
+// An HVAC block (hvac.js) for a program that calls it n times: the shared
+// function is named after the block, its state arrays get names no program
+// can write ('pid#i'), with n elements, and every token the place of the
+// first call, so a message about it points there.
+function instantiate(src, name, n, at) {
+  let toks = lex(src).map((t) => ({ ...t, line: at.line, col: at.col }));
+  if (n === 1) {
+    // called once: plain variables, and no call number
+    const out = [];
+    for (let i = 0; i < toks.length; i++) {
+      const t = toks[i], w = (j, v) => toks[i + j]?.v === v;
+      if (t.v === '[' && (w(1, 'k') || w(1, '_N_')) && w(2, ']')) { i += 2; continue; }
+      if (t.v === '(' && w(1, 'k') && w(2, ':') && w(3, 'int')) { out.push(t); i += w(4, ',') ? 4 : 3; continue; }
+      out.push(t);
+    }
+    toks = out;
+  }
+  for (const t of toks) {
+    if (t.t !== 'id') continue;
+    if (t.v === '_N_') Object.assign(t, { t: 'num', v: BigInt(n), float: false, hex: false, time: false });
+    else if (t.v === '_DT_') t.v = '#dt';
+    else if (t.v.startsWith('_S_')) t.v = t.v.length > 3 ? `${name}#${t.v.slice(3)}` : name;
+    else if (t.v.startsWith('_C_')) t.v = t.v.length > 3 ? `#clock.${t.v.slice(3)}` : '#clock';
+  }
   const p = parse(toks, { prelude: true });
   for (const d of p.decls) d.lib = true;
-  for (const f of p.funcs) { f.block = name; f.shown = name; }
+  for (const f of p.funcs) if (name) { f.block = name; f.numbered = n > 1; }
   return p;
 }
 
@@ -2010,10 +2044,10 @@ class Emitter {
     this.raw(OP.CVT, T_CELLS[t] - T_CELLS[f], (f << 4) | t);
   }
   drop(n) { if (n) this.raw(OP.DROP, -n, n); }
+  // the stack a call needs is known once its callee is compiled: see stackOf
   call(fn) {
-    this.max = Math.max(this.max, this.depth - fn.argCells + fn.maxStack);
+    this.calls.push({ fn, mult: this.mult, depth: this.depth });
     this.raw(OP.CALL, fn.retCells - fn.argCells, fn.idx);
-    this.calls.push({ fn, mult: this.mult });
   }
   // array element access: u16 base slot, u16 element count
   arr(o, base, n) { this.v3 = true; this.op(o, base & 0xff, base >> 8, n & 0xff, n >> 8); }
@@ -2113,22 +2147,33 @@ function generate(prog, board, warn) {
   // variable may also have an HVAC library function's name
   const own = new Set(prog.funcs.map((f) => f.name));
   for (const f of preludeFns) if (!funcs.has(f.name)) funcs.set(f.name, f);
-  // every call of an HVAC block gets a copy of its own (like rise/fall)
-  const blockN = {};
-  const findBlocks = (node) => {
+  // HVAC blocks: one function per block, every call numbered (k) for its own
+  // state (like rise/fall); a clock at the start of init and loop times them
+  const blockCalls = {}, sites = {}, inFunc = [];
+  const findBlocks = (node, fn) => {
     if (!node || typeof node !== 'object') return;
-    if (Array.isArray(node)) { for (const x of node) findBlocks(x); return; }
+    if (Array.isArray(node)) { for (const x of node) findBlocks(x, fn); return; }
+    if (node.k === 'call') sites[node.name] = (sites[node.name] ?? 0) + 1;
     if (node.k === 'call' && BLOCKS[node.name] && !own.has(node.name)) {
-      const n = (blockN[node.name] = (blockN[node.name] ?? 0) + 1);
-      const inst = instantiate(node.name, n, node);
-      prog.decls.push(...inst.decls);
-      for (const f of inst.funcs) funcs.set(f.name, f);
-      node.shown = node.name;
-      node.name = inst.funcs[0].name;
+      (blockCalls[node.name] ??= []).push(node);
+      node.blockK = blockCalls[node.name].length - 1;
+      if (fn) inFunc.push([node, fn]);
     }
-    for (const key of Object.keys(node)) if (key !== 'tok' && typeof node[key] === 'object') findBlocks(node[key]);
+    for (const key of Object.keys(node)) if (key !== 'tok' && typeof node[key] === 'object') findBlocks(node[key], fn);
   };
-  findBlocks([prog.init, prog.loop, ...prog.funcs.map((f) => f.body)]);
+  findBlocks([prog.init, prog.loop]);
+  for (const f of prog.funcs) findBlocks(f.body, f.name);
+  for (const [node, fn] of inFunc) {
+    if ((sites[fn] ?? 0) > 1) warn(`${node.name}() in func ${fn}, which is called from ${sites[fn]} places, has one memory for all of them; call ${node.name}() where ${fn} is called, once for each`, node);
+  }
+  const addLib = ({ decls, funcs: fs }) => { prog.decls.push(...decls); for (const f of fs) funcs.set(f.name, f); };
+  for (const [name, calls] of Object.entries(blockCalls)) addLib(instantiate(BLOCKS[name].src, name, calls.length, calls[0]));
+  if (Object.keys(blockCalls).some((b) => BLOCKS[b].src.includes('_DT_'))) {
+    addLib(instantiate(CLOCK, null, 0, { line: 1, col: 1 }));
+    const tick = () => ({ k: 'callstmt', lib: true, call: { k: 'call', name: '#clock', args: [], line: 1, col: 1 }, line: 1, col: 1 });
+    prog.loop.unshift(tick());
+    if (prog.init) prog.init.unshift(tick());
+  }
 
   // symbol lookup: the current function's scope first
   let scope = null; // Map of locals while compiling a func
@@ -2374,9 +2419,13 @@ function generate(prog, board, warn) {
     const bi = BUILTINS[e.name];
     const fn = funcs.get(e.name);
     if (fn && !(bi && !fn.prelude)) {
-      const fname = e.shown ?? e.name;
-      if (e.args.length !== fn.params.length) err(`${fname} takes ${fn.params.length} argument(s)${LIBRARY[fname] ? `: ${LIBRARY[fname].doc}` : ''}`, e);
-      e.args = e.args.map((a, i) => { infer(a); return coerce(a, fn.params[i].ty, `argument ${i + 1} (${fn.params[i].name}) of ${fname}`); });
+      if (e.kAdded) return e.ty; // typed already
+      const fname = e.name;
+      // a block's first parameter is the call's number, given by the compiler
+      const ps = fn.numbered ? fn.params.slice(1) : fn.params;
+      if (e.args.length !== ps.length) err(`${fname} takes ${ps.length} argument(s)${LIBRARY[fname] ? `: ${LIBRARY[fname].doc}` : ''}`, e);
+      e.args = e.args.map((a, i) => { infer(a); return coerce(a, ps[i].ty, `argument ${i + 1} (${ps[i].name}) of ${fname}`); });
+      if (fn.numbered) { e.args.unshift({ k: 'num', v: BigInt(e.blockK), ty: 'int', cv: e.blockK, line: e.line, col: e.col }); e.kAdded = true; }
       e.fn = fn;
       e.ty = fn.ret;
       return e.ty;
@@ -2470,7 +2519,14 @@ function generate(prog, board, warn) {
     symList.push(sym);
     return sym;
   };
-  const alloc = (ty, count = 1) => { const s = nslots; nslots += count * cellsOf(ty); features |= isNum(ty) ? typeFeature(TCODE[ty]) : 0; return s; };
+  // While a function is compiled, its parameters and locals go in its frame
+  // (see 'frames' below); everything else gets slots of its own.
+  let frame = null;
+  const alloc = (ty, count = 1) => {
+    features |= isNum(ty) ? typeFeature(TCODE[ty]) : 0;
+    if (frame) { const s = frame.next; frame.next += count * cellsOf(ty); return s; }
+    const s = nslots; nslots += count * cellsOf(ty); return s;
+  };
 
   const initVals = []; // [symbol, cell offset, ty, value]
   for (const d of prog.decls) {
@@ -2714,7 +2770,7 @@ function generate(prog, board, warn) {
 
   const genBlock = (em, body) => {
     for (const st of body) {
-      const here = () => { if (!ctx.fn?.prelude) lineMap.push({ sec: ctx.sec, pc: em.pc, line: st.line }); };
+      const here = () => { if (!ctx.fn?.prelude && !st.lib) lineMap.push({ sec: ctx.sec, pc: em.pc, line: st.line }); };
       switch (st.k) {
         case 'assign': {
           here();
@@ -2764,10 +2820,8 @@ function generate(prog, board, warn) {
           break;
         }
         case 'ltimer':
-          for (const n of st.names) {
-            declare({ name: n.v, tok: n }, { kind: 'timer', ty: 'timer', slot: nslots, calls: 0, fn: ctx.fn.name }, scope);
-            nslots += 2;
-          }
+          // a function's timer keeps running between calls: slots of its own, given before the frames
+          st.names.forEach((n, i) => declare({ name: n.v, tok: n }, { kind: 'timer', ty: 'timer', slot: st.slots[i], calls: 0, fn: ctx.fn.name }, scope));
           break;
         case 'if': {
           const ends = [];
@@ -2957,8 +3011,24 @@ function generate(prog, board, warn) {
     f.argCells = f.params.reduce((n, p) => n + cellsOf(p.ty), 0);
     f.retCells = cellsOf(f.ret);
   }
-  // compile each function (callees first)
-  for (const f of emitted) {
+  // Frames: a function's parameters and locals only matter while it runs, so
+  // two functions that are never running at the same time share memory. A
+  // function's frame starts after the frames of all its callers; functions
+  // are compiled callers first (the reverse of 'order') so those are known.
+  const ltimers = (node) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) { node.forEach(ltimers); return; }
+    if (node.k === 'ltimer') node.slots = node.names.map(() => { const s = nslots; nslots += 2; return s; });
+    for (const key of ['body', 'arms', 'elseBody', 'cases']) if (node[key]) ltimers(node[key]);
+  };
+  for (const f of emitted) ltimers(f.body);
+  const callers = new Map(emitted.map((f) => [f, []]));
+  for (const f of emitted) for (const c of f.callees) callers.get(funcs.get(c)).push(f);
+  const frameStart = nslots;
+  let frameTop = nslots;
+  for (const f of [...emitted].reverse()) {
+    f.frame = Math.max(frameStart, ...callers.get(f).map((c) => c.frame + c.frameSize));
+    frame = { next: f.frame };
     const em = new Emitter(f.argCells);
     scope = new Map();
     ctx = { sec: `f${f.idx}`, fn: f, returns: [], em };
@@ -2981,10 +3051,13 @@ function generate(prog, board, warn) {
     for (const at of ctx.returns) em.patch(at, end);
     if (f.ret !== 'void') em.depth = f.retCells;
     f.em = em;
-    f.maxStack = em.max;
+    f.frameSize = frame.next - f.frame;
+    frameTop = Math.max(frameTop, frame.next);
+    frame = null;
     for (const s of params) if (!s.reads) warn(`parameter '${s.name}' of ${f.name} is never read`, { line: s.line, col: 1 });
     scope = null;
   }
+  nslots = frameTop;
 
   const initEm = new Emitter();
   // initial values: the retained variables' first, skipped when the device restored them
@@ -3001,6 +3074,12 @@ function generate(prog, board, warn) {
   genSection(initEm, 'init', prog.init);
   const loopEm = new Emitter();
   genSection(loopEm, 'loop', prog.loop);
+
+  // stack: a section or function needs its own depth, plus at each call the
+  // callee's need on top of what is left below its arguments (callees first)
+  const stackOf = (em) => Math.max(em.max, ...em.calls.map((c) => c.depth - c.fn.argCells + c.fn.maxStack));
+  for (const f of emitted) f.maxStack = f.em.max = stackOf(f.em);
+  for (const em of [initEm, loopEm]) em.max = stackOf(em);
 
   // hidden slots (edge detectors)
   for (const h of hidden) {
@@ -3461,191 +3540,216 @@ __defs["js/hvac.js"] = async (exports) => {
 // HVAC library: air side, chiller plant and general control blocks.
 //
 // All of it is TinyScan source, compiled into a program only when it is used,
-// so it needs no firmware support beyond float and the math library.
+// so it needs no firmware support beyond float, the math library and (for the
+// blocks) arrays.
 //
-// Blocks (BLOCKS) keep state from scan to scan. Every call of a block in the
-// program gets its own copy of the block, like rise() and fall(): in the
-// templates, names starting with _S_ are renamed per call site ('_S_' is the
-// function, '_S_x' its state variable x). The others (FUNCS) are plain
-// functions.
+// Blocks (BLOCKS) keep state from scan to scan, separately for every call in
+// the program, like rise() and fall(). Each block is one function, shared by
+// all its calls; the compiler numbers the calls and passes the number as the
+// hidden first argument k, which picks the call's state from arrays of N
+// elements. In the templates '_S_' is the function, '_S_x' a state array,
+// '_N_' the number of calls and '_DT_' the time since the last scan in ms,
+// from one clock (CLOCK) the compiler calls at the start of init and loop.
+// No program can write those names: they become 'pid', 'pid#x', a number and
+// '#dt'.
 //
-// Times are int milliseconds, like timers (write 30s, 5m). Temperatures are in
-// degrees C unless a function says otherwise; any unit works for the blocks.
+// A block holds its state when an input is NaN (a failed sensor) rather than
+// keep NaN for ever. Times are int milliseconds, like timers (write 30s, 5m).
 
-// time since the last call, in ms, from a timer of the block's own
-// (lost: the first call, and two scans every 11 days when the timer restarts)
-const DT = `
-  var dt = 0
-  if not ton(_S_t, _S_last < 1000000000, 2000000000) then
-    dt = max(elapsed(_S_t) - _S_last, 0)
-  end
-  _S_last = elapsed(_S_t)`;
+// ms since the last scan (0 in init and on the first scan; at most 1e9 so
+// the blocks' counters can't overflow). The timer restarts every 11 days.
 const CLOCK = `
-var _S_last : int
-timer _S_t`;
+var _C_last : int
+var _DT_ : int
+timer _C_t
+func _C_()
+  if not ton(_C_t, _C_last < 1000000000, 2000000000) then
+    _DT_ = clamp(elapsed(_C_t) - _C_last, 0, 1000000000)
+  end
+  _C_last = elapsed(_C_t)
+end`;
 
 const BLOCKS = {
   pid: {
     doc: 'pid(en, sp, pv, kp, ti, td, lo, hi): PID controller output lo..hi; kp > 0 raises the output when pv is below sp (heating), kp < 0 when above (cooling); ti, td in ms (0 = off); starts from 0 (or the nearer limit); en false gives lo and resets it',
-    src: `${CLOCK}
-var _S_i : float
-var _S_pv : float
-var _S_on : bool
-func _S_(en: bool, sp: float, pv: float, kp: float, ti: int, td: int, lo: float, hi: float): float
-${DT}
+    src: `
+var _S_i : float[_N_]
+var _S_pv : float[_N_]
+var _S_on : bool[_N_]
+func _S_(k: int, en: bool, sp: float, pv: float, kp: float, ti: int, td: int, lo: float, hi: float): float
   if not en then
-    _S_on = false
+    _S_on[k] = false
     return lo
   end
-  if not _S_on then
-    _S_on = true
-    _S_i = clamp(0.0, lo, hi)
-    _S_pv = pv
-  end
   var err = sp - pv
+  if not _S_on[k] or _S_i[k] != _S_i[k] then
+    _S_on[k] = true
+    _S_i[k] = clamp(0.0, lo, hi)
+    _S_pv[k] = pv
+  end
+  if err != err then
+    return clamp(_S_i[k], lo, hi)
+  end
   if ti > 0 then
-    _S_i = clamp(_S_i + kp * err * float(dt) / float(ti), lo, hi)
+    var i = clamp(_S_i[k] + kp * err * float(_DT_) / float(ti), lo, hi)
+    if i == i then
+      _S_i[k] = i
+    end
   end
   var d = 0.0
-  if td > 0 and dt > 0 then
-    d = -kp * float(td) * (pv - _S_pv) / float(dt)
+  if td > 0 and _DT_ > 0 and _S_pv[k] == _S_pv[k] then
+    d = -kp * float(td) * (pv - _S_pv[k]) / float(_DT_)
   end
-  _S_pv = pv
-  return clamp(kp * err + _S_i + d, lo, hi)
+  _S_pv[k] = pv
+  return clamp(kp * err + _S_i[k] + d, lo, hi)
 end`,
   },
   hyst: {
     doc: 'hyst(x, on, off): switch with a dead band: true from x >= on until x <= off (on > off, e.g. cooling), or from x <= on until x >= off (on < off, e.g. heating)',
     src: `
-var _S_q : bool
-func _S_(x: float, on: float, off: float): bool
+var _S_q : bool[_N_]
+func _S_(k: int, x: float, on: float, off: float): bool
+  var q = _S_q[k]
   if on >= off then
     if x >= on then
-      _S_q = true
+      q = true
     elsif x <= off then
-      _S_q = false
+      q = false
     end
   elsif x <= on then
-    _S_q = true
+    q = true
   elsif x >= off then
-    _S_q = false
+    q = false
   end
-  return _S_q
+  _S_q[k] = q
+  return q
 end`,
   },
   ramp: {
     doc: 'ramp(x, step, time): follows x, changing by at most step per time (ms), e.g. ramp(sp, 1.0, 1m) for 1 degree a minute',
-    src: `${CLOCK}
-var _S_y : float
-var _S_on : bool
-func _S_(x: float, step: float, time: int): float
-${DT}
-  if not _S_on or time <= 0 then
-    _S_on = true
-    _S_y = x
+    src: `
+var _S_y : float[_N_]
+var _S_on : bool[_N_]
+func _S_(k: int, x: float, step: float, time: int): float
+  if x != x then
+    return _S_y[k]
+  end
+  if not _S_on[k] or time <= 0 then
+    _S_on[k] = true
+    _S_y[k] = x
     return x
   end
-  var m = abs(step) * float(dt) / float(time)
-  _S_y = clamp(x, _S_y - m, _S_y + m)
-  return _S_y
+  var m = abs(step) * float(_DT_) / float(time)
+  var y = clamp(x, _S_y[k] - m, _S_y[k] + m)
+  if y == y then
+    _S_y[k] = y
+  end
+  return _S_y[k]
 end`,
   },
   lag: {
     doc: 'lag(x, tau): first-order filter of x with time constant tau (ms), to smooth a noisy sensor',
-    src: `${CLOCK}
-var _S_y : float
-var _S_on : bool
-func _S_(x: float, tau: int): float
-${DT}
-  if not _S_on or tau <= 0 then
-    _S_on = true
-    _S_y = x
+    src: `
+var _S_y : float[_N_]
+var _S_on : bool[_N_]
+func _S_(k: int, x: float, tau: int): float
+  if x != x then
+    return _S_y[k]
+  end
+  if not _S_on[k] or tau <= 0 then
+    _S_on[k] = true
+    _S_y[k] = x
     return x
   end
-  _S_y = _S_y + (x - _S_y) * float(dt) / float(tau + dt)
-  return _S_y
+  _S_y[k] = _S_y[k] + (x - _S_y[k]) * float(_DT_) / (float(tau) + float(_DT_))
+  return _S_y[k]
 end`,
   },
   minrun: {
     doc: 'minrun(req, min_on, min_off): follows req, but once on stays on for min_on and once off stays off for min_off (ms); anti-short-cycle for compressors and chillers (also min_off after power-up)',
-    src: `${CLOCK}
-var _S_q : bool
-var _S_in : int
-func _S_(req: bool, min_on: int, min_off: int): bool
-${DT}
-  if _S_in < 1000000000 then
-    _S_in = _S_in + dt
+    src: `
+var _S_q : bool[_N_]
+var _S_t : int[_N_]
+func _S_(k: int, req: bool, min_on: int, min_off: int): bool
+  var t = _S_t[k]
+  if t < 1000000000 then
+    t = t + _DT_
   end
-  if _S_q then
-    if not req and _S_in >= min_on then
-      _S_q = false
-      _S_in = 0
+  var q = _S_q[k]
+  if q then
+    if not req and t >= min_on then
+      q = false
+      t = 0
     end
-  elsif req and _S_in >= min_off then
-    _S_q = true
-    _S_in = 0
+  elsif req and t >= min_off then
+    q = true
+    t = 0
   end
-  return _S_q
+  _S_q[k] = q
+  _S_t[k] = t
+  return q
 end`,
   },
   stage: {
     doc: 'stage(demand, n, up, down, delay): how many of n stages run (0..n): one more after demand > up for delay (ms), one fewer after demand < down for delay; n = 0 stops all',
-    src: `${CLOCK}
-var _S_n : int
-var _S_up : int
-var _S_dn : int
-func _S_(demand: float, n: int, up: float, down: float, delay: int): int
-${DT}
-  if _S_n > n then
-    _S_n = max(n, 0)
-  end
-  if demand > up and _S_n < n then
-    _S_dn = 0
-    if _S_up < 1000000000 then
-      _S_up = _S_up + dt
+    src: `
+var _S_n : int[_N_]
+var _S_up : int[_N_]
+var _S_dn : int[_N_]
+func _S_(k: int, demand: float, n: int, up: float, down: float, delay: int): int
+  var c = min(_S_n[k], max(n, 0))
+  var tu = _S_up[k]
+  var td = _S_dn[k]
+  if demand > up and c < n then
+    td = 0
+    if tu < 1000000000 then
+      tu = tu + _DT_
     end
-    if _S_up >= delay then
-      _S_n = _S_n + 1
-      _S_up = 0
+    if tu >= delay then
+      c = c + 1
+      tu = 0
     end
-  elsif demand < down and _S_n > 0 then
-    _S_up = 0
-    if _S_dn < 1000000000 then
-      _S_dn = _S_dn + dt
+  elsif demand < down and c > 0 then
+    tu = 0
+    if td < 1000000000 then
+      td = td + _DT_
     end
-    if _S_dn >= delay then
-      _S_n = _S_n - 1
-      _S_dn = 0
+    if td >= delay then
+      c = c - 1
+      td = 0
     end
   else
-    _S_up = 0
-    _S_dn = 0
+    tu = 0
+    td = 0
   end
-  return _S_n
+  _S_n[k] = c
+  _S_up[k] = tu
+  _S_dn[k] = td
+  return c
 end`,
   },
   trim_respond: {
     doc: 'trim_respond(en, requests, sp0, spmin, spmax, trim, respond, maxresp, ignore, period): ASHRAE Guideline 36 trim and respond setpoint reset; every period (ms) adds trim, or (requests - ignore) * respond up to maxresp; sp0 while en is false',
-    src: `${CLOCK}
-var _S_sp : float
-var _S_on : bool
-var _S_in : int
-func _S_(en: bool, requests: int, sp0: float, spmin: float, spmax: float, trim: float, respond: float, maxresp: float, ignore: int, period: int): float
-${DT}
+    src: `
+var _S_sp : float[_N_]
+var _S_on : bool[_N_]
+var _S_t : int[_N_]
+func _S_(k: int, en: bool, requests: int, sp0: float, spmin: float, spmax: float, trim: float, respond: float, maxresp: float, ignore: int, period: int): float
   if not en then
-    _S_on = false
+    _S_on[k] = false
     return sp0
   end
-  if not _S_on then
-    _S_on = true
-    _S_sp = sp0
-    _S_in = 0
+  if not _S_on[k] then
+    _S_on[k] = true
+    _S_sp[k] = sp0
+    _S_t[k] = 0
   end
-  if _S_in < 1000000000 then
-    _S_in = _S_in + dt
+  var t = _S_t[k]
+  if t < 1000000000 then
+    t = t + _DT_
   end
-  if _S_in >= period then
-    _S_in = 0
+  if t >= period then
+    t = 0
     var ch = trim
     if requests > ignore then
       ch = float(requests - ignore) * respond
@@ -3653,25 +3757,31 @@ ${DT}
         ch = maxresp
       end
     end
-    _S_sp = clamp(_S_sp + ch, min(spmin, spmax), max(spmin, spmax))
+    var sp = clamp(_S_sp[k] + ch, min(spmin, spmax), max(spmin, spmax))
+    if sp == sp then
+      _S_sp[k] = sp
+    end
   end
-  return _S_sp
+  _S_t[k] = t
+  return _S_sp[k]
 end`,
   },
   econ: {
     doc: 'econ(toa, tra, limit, band): economizer enable: true while outdoor air is below return air and below the high limit; back on band below them (dry bulb, or enthalpy values)',
     src: `
-var _S_q : bool
-func _S_(toa: float, tra: float, limit: float, band: float): bool
+var _S_q : bool[_N_]
+func _S_(k: int, toa: float, tra: float, limit: float, band: float): bool
   var hi = min(tra, limit)
-  if _S_q then
+  var q = _S_q[k]
+  if q then
     if toa > hi then
-      _S_q = false
+      q = false
     end
   elsif toa < hi - abs(band) then
-    _S_q = true
+    q = true
   end
-  return _S_q
+  _S_q[k] = q
+  return q
 end`,
   },
 };
@@ -3732,59 +3842,67 @@ const FUNCS = {
   ...Object.fromEntries(Object.entries(CONV).map(([k, [doc]]) => [k, { doc: `${k}(x): ${doc}`, group: 'conv' }])),
 };
 
-// Helpers start with __: not listed, and a program may use such a name for a
-// variable. 'ip' picks the unit system.
-const PSY_SRC = `
-func __lnpws(t: float, ip: bool): float
-  var k = t + 273.15
-  if ip then
-    k = t + 459.67
-    if t >= 32.018 then
-      return -1.0440397e4 / k - 1.1294650e1 - 2.7022355e-2 * k + 1.2890360e-5 * k * k - 2.4780681e-9 * k * k * k + 6.5459673 * ln(k)
-    end
-    return -1.0214165e4 / k - 4.8932428 - 5.3765794e-3 * k + 1.9202377e-7 * k * k + 3.5575832e-10 * k * k * k - 9.0344688e-14 * k * k * k * k + 4.1635019 * ln(k)
+// Helpers start with __ and end in the unit system (__pws_si, __pws_ip), so
+// a program only gets the formulas of the units it uses; a program may use
+// such a name for a variable.
+const UNITS = {
+  si: {
+    patm: '101325.0', tp: '0.01', lo: '-100.0', hi: '200.0', k0: '273.15',
+    water: '-5.8002206e3 / k + 1.3914993 - 4.8640239e-2 * k + 4.1764768e-5 * k * k - 1.4452093e-8 * k * k * k + 6.5459673 * ln(k)',
+    ice: '-5.6745359e3 / k + 6.3925247 - 9.677843e-3 * k + 6.2215701e-7 * k * k + 2.0747825e-9 * k * k * k - 9.484024e-13 * k * k * k * k + 4.1635019 * ln(k)',
+    wbWater: '((2501.0 - 2.326 * wb) * ws - 1.006 * (t - wb)) / (2501.0 + 1.86 * t - 4.186 * wb)',
+    wbIce: '((2830.0 - 0.24 * wb) * ws - 1.006 * (t - wb)) / (2830.0 + 1.86 * t - 2.1 * wb)',
+    h: '1.006 * t + w * (2501.0 + 1.86 * t)',
+    v: '0.287042 * (t + 273.15) * (1.0 + 1.607858 * w) / 101.325',
+    wunit: '1000.0',
+  },
+  ip: {
+    patm: '14.696', tp: '32.018', lo: '-148.0', hi: '392.0', k0: '459.67',
+    water: '-1.0440397e4 / k - 1.1294650e1 - 2.7022355e-2 * k + 1.2890360e-5 * k * k - 2.4780681e-9 * k * k * k + 6.5459673 * ln(k)',
+    ice: '-1.0214165e4 / k - 4.8932428 - 5.3765794e-3 * k + 1.9202377e-7 * k * k + 3.5575832e-10 * k * k * k - 9.0344688e-14 * k * k * k * k + 4.1635019 * ln(k)',
+    wbWater: '((1093.0 - 0.556 * wb) * ws - 0.24 * (t - wb)) / (1093.0 + 0.444 * t - wb)',
+    wbIce: '((1220.0 - 0.04 * wb) * ws - 0.24 * (t - wb)) / (1220.0 + 0.444 * t - 0.48 * wb)',
+    h: '0.24 * t + w * (1061.0 + 0.444 * t)',
+    v: '0.370486 * (t + 459.67) * (1.0 + 1.607858 * w) / 14.696',
+    wunit: '7000.0',
+  },
+};
+const PSY_SRC = Object.entries(UNITS).map(([u, c]) => {
+  const s = u === 'ip' ? '_ip' : '';
+  return `
+func __lnpws_${u}(t: float): float
+  var k = t + ${c.k0}
+  if t >= ${c.tp} then
+    return ${c.water}
   end
-  if t >= 0.01 then
-    return -5.8002206e3 / k + 1.3914993 - 4.8640239e-2 * k + 4.1764768e-5 * k * k - 1.4452093e-8 * k * k * k + 6.5459673 * ln(k)
-  end
-  return -5.6745359e3 / k + 6.3925247 - 9.677843e-3 * k + 6.2215701e-7 * k * k + 2.0747825e-9 * k * k * k - 9.484024e-13 * k * k * k * k + 4.1635019 * ln(k)
+  return ${c.ice}
 end
-func __pws(t: float, ip: bool): float
-  return exp(__lnpws(t, ip))
+func __pws_${u}(t: float): float
+  return exp(__lnpws_${u}(t))
 end
-func __patm(ip: bool): float
-  if ip then
-    return 14.696
-  end
-  return 101325.0
+func __w_${u}(pw: float): float
+  return 0.621945 * pw / (${c.patm} - pw)
 end
-func __w(pw: float, ip: bool): float
-  return 0.621945 * pw / (__patm(ip) - pw)
+func __pw_${u}(w: float): float
+  return ${c.patm} * w / (0.621945 + w)
 end
-func __pw(w: float, ip: bool): float
-  return __patm(ip) * w / (0.621945 + w)
+func __wrh_${u}(t: float, rh: float): float
+  return __w_${u}(clamp(rh, 0.0, 100.0) / 100.0 * __pws_${u}(t))
 end
-func __wrh(t: float, rh: float, ip: bool): float
-  return __w(clamp(rh, 0.0, 100.0) / 100.0 * __pws(t, ip), ip)
+func __rhw_${u}(t: float, w: float): float
+  return clamp(100.0 * __pw_${u}(max(w, 0.0)) / __pws_${u}(t), 0.0, 100.0)
 end
-func __rhw(t: float, w: float, ip: bool): float
-  return clamp(100.0 * __pw(max(w, 0.0), ip) / __pws(t, ip), 0.0, 100.0)
-end
-func __dew(pw: float, ip: bool): float
-  var lo = -100.0
-  var hi = 200.0
-  if ip then
-    lo = -148.0
-    hi = 392.0
-  end
-  if pw <= 0.0 then
+func __dew_${u}(pw: float): float
+  var lo = ${c.lo}
+  var hi = ${c.hi}
+  if not (pw > 0.0) then
     return lo
   end
   var lp = ln(pw)
   var mid = 0.0
   for i = 1 to 24
     mid = (lo + hi) / 2.0
-    if __lnpws(mid, ip) < lp then
+    if __lnpws_${u}(mid) < lp then
       lo = mid
     else
       hi = mid
@@ -3792,29 +3910,20 @@ func __dew(pw: float, ip: bool): float
   end
   return (lo + hi) / 2.0
 end
-func __wwb(t: float, wb: float, ip: bool): float
-  var ws = __w(__pws(wb, ip), ip)
-  if ip then
-    if wb >= 32.018 then
-      return ((1093.0 - 0.556 * wb) * ws - 0.24 * (t - wb)) / (1093.0 + 0.444 * t - wb)
-    end
-    return ((1220.0 - 0.04 * wb) * ws - 0.24 * (t - wb)) / (1220.0 + 0.444 * t - 0.48 * wb)
+func __wwb_${u}(t: float, wb: float): float
+  var ws = __w_${u}(__pws_${u}(wb))
+  if wb >= ${c.tp} then
+    return ${c.wbWater}
   end
-  if wb >= 0.01 then
-    return ((2501.0 - 2.326 * wb) * ws - 1.006 * (t - wb)) / (2501.0 + 1.86 * t - 4.186 * wb)
-  end
-  return ((2830.0 - 0.24 * wb) * ws - 1.006 * (t - wb)) / (2830.0 + 1.86 * t - 2.1 * wb)
+  return ${c.wbIce}
 end
-func __wb(t: float, w: float, ip: bool): float
-  var lo = -100.0
-  if ip then
-    lo = -148.0
-  end
+func __wb_${u}(t: float, w: float): float
+  var lo = ${c.lo}
   var hi = max(t, lo)
   var mid = 0.0
   for i = 1 to 24
     mid = (lo + hi) / 2.0
-    if __wwb(t, mid, ip) < w then
+    if __wwb_${u}(t, mid) < w then
       lo = mid
     else
       hi = mid
@@ -3822,50 +3931,36 @@ func __wb(t: float, w: float, ip: bool): float
   end
   return (lo + hi) / 2.0
 end
-func __h(t: float, w: float, ip: bool): float
-  if ip then
-    return 0.24 * t + w * (1061.0 + 0.444 * t)
-  end
-  return 1.006 * t + w * (2501.0 + 1.86 * t)
-end
-func __v(t: float, w: float, ip: bool): float
-  if ip then
-    return 0.370486 * (t + 459.67) * (1.0 + 1.607858 * w) / 14.696
-  end
-  return 0.287042 * (t + 273.15) * (1.0 + 1.607858 * w) / 101.325
-end
-${['', '_ip'].map((s) => {
-  const ip = s ? 'true' : 'false';
-  return `
 func psat${s}(t: float): float
-  return __pws(t, ${ip})
+  return __pws_${u}(t)
 end
 func dewpoint${s}(t: float, rh: float): float
-  return __dew(clamp(rh, 0.0, 100.0) / 100.0 * __pws(t, ${ip}), ${ip})
+  return __dew_${u}(clamp(rh, 0.0, 100.0) / 100.0 * __pws_${u}(t))
 end
 func wetbulb${s}(t: float, rh: float): float
-  return __wb(t, __wrh(t, rh, ${ip}), ${ip})
+  return __wb_${u}(t, __wrh_${u}(t, rh))
 end
 func humratio${s}(t: float, rh: float): float
-  return ${s ? '7000.0' : '1000.0'} * __wrh(t, rh, ${ip})
+  return ${c.wunit} * __wrh_${u}(t, rh)
 end
 func enthalpy${s}(t: float, rh: float): float
-  return __h(t, __wrh(t, rh, ${ip}), ${ip})
+  var w = __wrh_${u}(t, rh)
+  return ${c.h}
 end
 func specvol${s}(t: float, rh: float): float
-  return __v(t, __wrh(t, rh, ${ip}), ${ip})
+  var w = __wrh_${u}(t, rh)
+  return ${c.v}
 end
 func rh_dp${s}(t: float, dp: float): float
-  return clamp(100.0 * __pws(dp, ${ip}) / __pws(t, ${ip}), 0.0, 100.0)
+  return clamp(100.0 * __pws_${u}(dp) / __pws_${u}(t), 0.0, 100.0)
 end
 func rh_wb${s}(t: float, wb: float): float
-  return __rhw(t, __wwb(t, wb, ${ip}), ${ip})
+  return __rhw_${u}(t, __wwb_${u}(t, wb))
 end
 func rh_w${s}(t: float, w: float): float
-  return __rhw(t, w / ${s ? '7000.0' : '1000.0'}, ${ip})
+  return __rhw_${u}(t, w / ${c.wunit})
 end`;
-}).join('')}
-`;
+}).join('\n');
 
 const FUNCS_SRC = `${PSY_SRC}
 func reset_sched(x: float, x1: float, x2: float, y1: float, y2: float): float
@@ -3884,7 +3979,7 @@ func seq_on(unit: int, count: int, lead: int, n: int): bool
   if n <= 0 or unit < 0 or unit >= n then
     return false
   end
-  return ((unit - lead) % n + n) % n < count
+  return ((unit - lead % n) % n + n) % n < count
 end
 func chw_kw(flow: float, t_ret: float, t_sup: float): float
   return flow * 4.18 * (t_ret - t_sup)
@@ -3909,7 +4004,7 @@ const LIBRARY = {
   ...FUNCS,
 };
 
-Object.assign(exports, { BLOCKS, FUNCS, FUNCS_SRC, GROUPS, LIBRARY });
+Object.assign(exports, { CLOCK, BLOCKS, FUNCS, FUNCS_SRC, GROUPS, LIBRARY });
 
 };
 __defs["js/boards.js"] = async (exports) => {
@@ -4972,7 +5067,7 @@ function initAI(ctx) {
   const editBar = $('#aiEditing'), histSel = $('#aiHistory');
   // prompts sent before, newest last (kept in this browser)
   let history = [];
-  try { history = JSON.parse(get('history') ?? '[]').filter((x) => typeof x === 'string'); } catch { /* bad entry */ }
+  try { history = JSON.parse(get('history') ?? '[]').filter((x) => typeof x === 'string' && x.length <= 8000).slice(-50); } catch { /* bad entry */ }
   let histPos = history.length, draft = '';
 
   prov.innerHTML = '';
@@ -5510,10 +5605,12 @@ class Chat {
 }
 
 // The prompts the person sent, newest last: a repeat moves to the end.
-const HISTORY_MAX = 50;
+// A very long prompt (a pasted file) is not kept: 50 of them could fill the
+// browser's storage, and a full storage also stops keys being remembered.
+const HISTORY_MAX = 50, HISTORY_TEXT_MAX = 8000;
 function addHistory(list, text, max = HISTORY_MAX) {
   const t = text.trim();
-  if (!t) return list;
+  if (!t || t.length > HISTORY_TEXT_MAX) return list;
   return [...list.filter((x) => x !== t), t].slice(-max);
 }
 
@@ -5669,7 +5766,8 @@ function compileText(r, board) {
 function watchList(r, names) {
   const all = [];
   for (const s of r.symbols) {
-    if (s.lib || s.kind === 'const' || s.kind === 'timer') continue;
+    // a function's parameters and locals share slots with other functions': no value between scans
+    if (s.lib || s.kind === 'const' || s.kind === 'timer' || s.fn) continue;
     if (!s.arr) { all.push(s); continue; }
     const w = s.cells / s.arr;
     for (let i = 0; i < Math.min(s.arr, 16); i++) all.push({ ...s, name: `${s.name}[${i}]`, slot: s.slot + i * w, arr: undefined });
@@ -5677,6 +5775,7 @@ function watchList(r, names) {
   if (!names?.length) return all;
   return names.map((n) => {
     const s = all.find((x) => x.name === n) ?? r.symbols.find((x) => x.name === n && x.kind === 'timer');
+    if (!s && r.symbols.some((x) => x.name === n && x.fn)) throw new ToolError(`'${n}' belongs to a function and only has a value while it runs: watch a global it writes`);
     if (!s) throw new ToolError(`'${n}' is not a variable of this program`);
     return s;
   });
@@ -5818,7 +5917,9 @@ const U_NAMES = Object.fromEntries(Object.entries(UO).map(([k, v]) => [v, k.toLo
 
 function disassemble(img, symbols = [], lineMap = [], functions = []) {
   const h = parseImage(img);
-  const names = new Map(symbols.filter((s) => s.slot !== undefined).map((s) => [s.slot, s.name]));
+  // functions that never run at once share slots: a slot can have several names
+  const names = new Map();
+  for (const s of symbols) if (s.slot !== undefined) names.set(s.slot, names.has(s.slot) ? `${names.get(s.slot)}|${s.name}` : s.name);
   const lines = [];
   lines.push(`; cycle ${h.cycleMs}ms, ${h.nVars} slots, stack ${h.stack}, ${h.nFuncs} functions, ${img.length} bytes`);
   if (h.retainN) lines.push(`; retain [${h.retainBase}..${h.retainBase + h.retainN - 1}], init skips ${h.retainSkip} bytes when restored, key ${h.retainKey.toString(16).padStart(8, '0')}`);
@@ -5873,7 +5974,7 @@ Object.assign(exports, { disassemble });
 };
 __defs["js/langref.js"] = async (exports) => {
 // Generated from docs/LANGUAGE.md by tools/gen-langref.mjs: do not edit.
-const LANGUAGE_REFERENCE = "# TinyScan language reference\n\nFor TinyScan 1.1.0-dev. The [user guide](USER_GUIDE.md) teaches the same step by\nstep.\n\n## Program layout\n\n```\nprogram <name>          // optional, used for file names\ncycle <time>            // scan interval, 1ms … 65535ms (default 100ms)\n\n<declarations>\n<functions>             // optional: func … end\n\ninit                    // optional, runs once at start and on Reset\n  <statements>\nend\n\nloop                    // runs once per cycle\n  <statements>\nend\n```\n\nComments: `// to end of line` and `/* block */`. Line breaks and indentation\ncarry no meaning.\n\n## Declarations\n\n| Form | Meaning |\n|---|---|\n| `input name : bool @ DI3` | Digital input, read from the pin at the start of every cycle. Read-only. |\n| `input name : int @ AI0` | Analog input, 0..1000 = 0 .. full scale on every board. |\n| `output name : bool @ DO1` | Digital output, written to the pin at the end of every cycle. |\n| `output name : int @ AO0 = 0` | Analog output, 0..1000 = 0..100 %. Optional initial value. |\n| `output name : pwm @ PWM0` | PWM output: duty 0..1000, frequency set with `pwm_freq(name, hz)`. |\n| `var name : int`, `var a, b : bool` | Variable, keeps its value from cycle to cycle. Starts at 0/false. |\n| `var name = 10`, `var t = 21.5` | Type taken from the initial value (`int`, `float`). |\n| `var big : int64 = 0` | Any type: `bool int uint int64 uint64 float double`. |\n| `const NAME = 4 * 25` | Compile-time constant; uses no RAM. `const K : float = 0.5` gives a type. |\n| `timer t1, t2` | Timer instances for `ton`, `tof`, `blink`, `elapsed`. |\n| `var t : int[8]` | Array of 8 ints, `t[0]` … `t[7]`. Any type but timers and IO. The size is a constant (1 … 65535). |\n| `var k : float[3] = [0.5, 1.0, 2.0]` | Array with initial values: a list of constants, one per element. |\n| `retain var hours : int64` | Retained: keeps its value through a power cut and a reset (see below). Also for arrays. |\n\n### Arrays\n\n`t[i]` reads or writes one element. The index is an `int` or `uint`\nexpression. A constant index outside the array is a compile error; at run\ntime an index outside the array reads 0 and a write to it does nothing (no\nfault, like `x / 0 = 0`). Arrays are declared at the top of the program, not\ninside a `func`, and are used one element at a time: there is no whole-array\nassignment and no array parameters.\n\n### Retained variables\n\n`retain var` declares a variable whose value survives a power cut, like a\nPLC's retentive memory: hour meters, counters, setpoints. On start-up and on\n**Reset**, a retained variable gets the value the device saved; its initial\nvalue (`= …`) is used only when nothing was saved yet, after a **Cold**\nreset, or when the program's retained variables changed (names, types or\nsizes: saved values are only restored into the same layout, so you can edit\nthe rest of the program and upload it without losing them).\n\nThe device saves retained variables to flash or EEPROM when they have\nchanged: every minute on the ESP32, every ten minutes on the STM32/GD32 and\nArduino boards (a port can change this), and also when the program is stopped, reset or replaced. A power\ncut loses the changes since the last save. Each save wears the flash or\nEEPROM a little: how long it lasts depends on the board and on how many cells\nare retained (the [user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain)\nhas a table). Values that change all the time are best kept small, or in a\nnormal `var` copied to a retained one now and then.\n\nA program may retain at most 64 cells (`int64`, `uint64` and `double` take\ntwo; 16 on an Arduino Uno). Retained variables need TinyScan 1.1 firmware.\n\n## Standard IO slots\n\nA program never names a pin: it names a standard slot, the same on every\nboard, and the board's firmware maps it to a pin. So a program runs on any\nboard that has the slots it uses.\n\n| Slot | Type | Value |\n|---|---|---|\n| `DI0`, `DI1`, … | `bool` | `true` = active (input pulled to GND, e.g. a button pressed) |\n| `DO0`, … | `bool` | `true` = on |\n| `AI0`, … | `int` | 0..1000 = 0 .. the ADC's full scale, whatever its resolution |\n| `AO0`, … | `int` | 0..1000 = 0..100 % (PWM at a fixed frequency) |\n| `PWM0`, … | `pwm` | duty 0..1000; frequency in Hz with `pwm_freq` (0 = the board's default, 1 kHz) |\n\nEach slot can be used once. The IDE checks slot numbers against the selected\nboard. Some boards also have **named slots** for their on-board parts, e.g.\n`input b : bool @ BOOT` or `output r : int @ LED_R`. A named slot is another\nname for a numbered one, so the program works on every board with that part.\nA named slot and its number can't both be used in one program.\n\n**[IO_MAP.md](IO_MAP.md)** lists every board's slots, named slots and the\npin behind each one.\n\nA `pwm` output is used like an `int` (its duty); it takes two variable\nslots, duty and frequency:\n\n```\noutput fan : pwm @ PWM0\ninit\n  pwm_freq(fan, 25000)    // 25 kHz\nend\nloop\n  fan = 600               // 60 % duty\nend\n```\n\n## Types and literals\n\n| Type | Size | Range / behaviour |\n|---|---|---|\n| `bool` | 1 slot | `true` / `false` |\n| `int` | 1 slot | 32-bit signed, −2147483648 … 2147483647 |\n| `uint` | 1 slot | 32-bit unsigned, 0 … 4294967295 |\n| `int64` | 2 slots | 64-bit signed |\n| `uint64` | 2 slots | 64-bit unsigned |\n| `float` | 1 slot | 32-bit IEEE 754 (about 7 digits) |\n| `double` | 2 slots | 64-bit IEEE 754 (about 16 digits) |\n\n- Integer arithmetic wraps around on overflow. `x / 0` and `x % 0` are 0.\n  `>>` is arithmetic for signed types and logical for unsigned ones; the\n  shift count is taken modulo 32 (64 for 64-bit types).\n- Float arithmetic follows IEEE 754: `1.0 / 0.0` is infinity, `sqrt(-1.0)`\n  is NaN. `%` on floats is the remainder with the sign of the left side.\n- Numbers: `42`, `-7`, `0x2A`, `0b1010`, `1_000`, `1.5`, `2.5e-3`, `1e6`.\n  `PI` and `E` are built-in constants.\n- A number without a type takes the type its use needs: in `f * 2`, with\n  `f` a float, `2` is a float. On its own, a whole number is an `int` (an\n  `int64` if it doesn't fit) and a decimal one a `float`. A number that\n  doesn't fit where it's used is an error; a constant expression that\n  overflows (e.g. `100000 * 100000` assigned to an `int`) wraps, with a warning.\n- Times are ints in milliseconds: `250ms`, `2s`, `1.5s`, `5m`, `1h`.\n\n### Conversions\n\nValues convert automatically only where nothing can be lost:\n`int` → `int64` or `double`, `uint` → `int64`, `uint64` or `double`,\n`float` → `double`. Everything else needs a conversion function, named\nafter the type:\n\n```\nint(x)  uint(x)  int64(x)  uint64(x)  float(x)  double(x)  bool(x)\n```\n\n- Between integer types the value wraps (keeps the low bits): `uint(-1)` is\n  4294967295.\n- Float to integer drops the fraction (rounds toward zero) and saturates at\n  the type's limits: `int(-2.7)` is −2, `int(1e20)` is 2147483647, NaN\n  gives 0. Use `round(x)` first to round to the nearest.\n- `bool(x)` is `x != 0`; `int(b)` is 1 or 0.\n- `int` and `uint` don't mix in one operation (`u > i` is an error): it is\n  unclear which way to convert, so the program says so.\n\n## Statements\n\n```\nname = expression\n\nif condition then\n  …\nelsif condition then\n  …\nelse\n  …\nend\n\nswitch value              // an integer of any type\ncase 1:                   // the ':' is optional\n  …\ncase 2, 3:                // several values\n  …\ncase 10 .. 19:            // a range, both ends included\n  …\nelse                      // none of the cases\n  …\nend\n\nreturn                    // leaves init / loop (the cycle still ends normally)\nf(a, b)                   // call a func for its effect; a result is dropped\n\nfor i = 0 to 9            // i = 0, 1 … 9\n  …\nend\nfor i = 10 to 0 step -2   // i = 10, 8 … 0\n  …\nend\n```\n\n`switch` runs the first matching case only (no fall-through). Case values\nare constants and may not overlap.\n\n`for` declares its own `int` variable, visible only inside the loop and\nread-only there. The first value, the last value and the `step` (default 1,\nmay be negative, not 0) are constants, so the number of passes is fixed and\nevery scan still finishes: there is no `while`. A loop whose first value is\nalready past the last runs no pass (a warning). The compiler counts each\npass in its worst-case instruction count (limit 1,000,000 per scan). Inside a\nloop, one `rise`/`fall` call or timer is one memory shared by all passes: the\ncompiler warns.\n\n`to` and `step` are words only in a `for` line: they can still be names.\n\n## Functions\n\n```\nfunc average(a: float, b: float): float\n  var s = a + b            // a local variable\n  return s / 2.0\nend\n\nfunc report(level: int)    // no result\n  if level > 900 then\n    alarm = true\n  end\nend\n```\n\n- Functions go after the declarations, before `init`/`loop`. Parameters and\n  the result have a type; `func f(x: int)` without `: type` returns nothing.\n- `var` inside a function makes a local variable. It starts afresh at every\n  call (`var n : int` is 0 each time); keep a value from call to call in a\n  global. A `timer` inside a function is local too, but keeps running\n  between calls like any timer. Locals and parameters may reuse a global\n  name; inside the function the local one is meant.\n- Functions read and write global variables and IO.\n- A function may call any other function, but not itself, directly or\n  through others: recursion is an error, so every scan is sure to finish.\n  Calls may nest 8 deep.\n- A function with a result that can reach its `end` without `return` gets\n  a warning, and then returns 0.\n- Functions the program doesn't call are checked but not put on the device.\n\n## Operators, lowest to highest precedence\n\n| Operators | Types |\n|---|---|\n| `or` | bool |\n| `and` | bool |\n| `not` | bool |\n| `==  !=  <  <=  >  >=` | numbers (`==`/`!=` also bool); no chaining |\n| `\\|  ^` | integers, bitwise |\n| `&` | integers, bitwise |\n| `<<  >>` | integers |\n| `+  -` | numbers |\n| `*  /  %` | numbers (integer division truncates toward zero) |\n| unary `-  ~` | numbers / integers |\n\nBoth sides of a binary operator have the same type, after the automatic\nconversions above. `and`/`or` always evaluate both sides. Stateful\nfunctions like `rise()` therefore update their state every cycle, whatever\nthe other side is.\n\n## Built-in functions\n\n| Function | Result |\n|---|---|\n| `rise(x)` | `true` for one cycle when bool `x` goes false → true |\n| `fall(x)` | `true` for one cycle when `x` goes true → false |\n| `ton(t, in, time)` | On-delay: true once `in` has been true for `time` ms |\n| `tof(t, in, time)` | Off-delay: true while `in` is true and for `time` ms after it goes false |\n| `blink(t, time)` | Square wave: true for `time`, false for `time`, … (starts true) |\n| `elapsed(t)` | Elapsed ms of timer `t` |\n| `min(a, b)`, `max(a, b)`, `abs(x)`, `clamp(x, lo, hi)` | any number type |\n| `map(x, in_lo, in_hi, out_lo, out_hi)` | rescale an `int` linearly, e.g. `map(pot, 0, 1000, 0, 255)` |\n| `mapf(x, in_lo, in_hi, out_lo, out_hi)` | the same for `float` |\n| `pwm_freq(out, hz)` | set the frequency of a `pwm` output (0 = the board's default) |\n\nMath library, for `float` and `double` (the result has the argument's type):\n\n| Function | Result |\n|---|---|\n| `sqrt(x)`, `pow(x, y)`, `exp(x)`, `ln(x)`, `log10(x)` | roots, powers, logarithms |\n| `sin(x)`, `cos(x)`, `tan(x)` | trigonometry, `x` in radians |\n| `asin(x)`, `acos(x)`, `atan(x)`, `atan2(y, x)` | inverse trigonometry, in radians |\n| `floor(x)`, `ceil(x)`, `trunc(x)` | round down, up, toward zero |\n| `round(x)` | round to nearest, halves away from zero (`round(-2.5)` is −3.0) |\n\n`sqrt`, `floor`, `ceil`, `trunc` and `round` give exactly the same result on\nevery device and in the simulator. The others come from the device's C\nlibrary and may differ from the simulator in the last digit.\n\nEach `rise`/`fall` call keeps its own hidden state, which it updates only\nwhen the call is evaluated. Calls inside an `if` body or an `elsif`\ncondition are skipped on some cycles, and can then fire late. Evaluate them\n(and timers) at the top of `loop` and store the result in a variable. A timer should be used by\nonly one call: the compiler warns if two calls share one. Timers advance by\nthe real time measured between cycles, so they stay accurate if a cycle runs\nlate. A timer's elapsed time stops at its preset, so any preset up to\n2147483647 ms works without overflowing; a preset of 0 or less is reached at\nonce.\n\n## HVAC library\n\nFunctions for air handlers, chiller and boiler plants and other building\nservices. They are written in TinyScan and compiled into a program only when\nit uses them, so they run on any 1.1 firmware with `float` and the math\nlibrary. Times are `int` milliseconds, like timers (`30s`, `5m`); temperatures\nare in °C unless the function says otherwise.\n\n**Control blocks** remember things between scans. Like `rise`/`fall`, each\ncall in the program has its own memory, so two `pid(…)` calls are two\ncontrollers. Call a block on every scan (at the top level of `loop`, not\ninside an `if`, and not in a `for` loop: the compiler warns), and use its\nenable or limits to turn it off. Their timing uses the real time between\nscans.\n\n| Block | Result |\n|---|---|\n| `pid(en, sp, pv, kp, ti, td, lo, hi)` | PID controller, a `float` from `lo` to `hi`. `kp > 0` raises the output while `pv` is below `sp` (heating), `kp < 0` while it is above (cooling). `ti` integral time, `td` derivative time, in ms (0 = none). It starts from 0, or the nearer of `lo`/`hi`; integral anti-windup. `en = false` gives `lo` and starts it afresh. |\n| `hyst(x, on, off)` | Switch with a dead band. `on > off` (cooling): true from `x >= on` until `x <= off`. `on < off` (heating): true from `x <= on` until `x >= off`. |\n| `ramp(x, step, time)` | Follows `x`, changing by at most `step` per `time` ms: `ramp(sp, 1.0, 1m)` moves a setpoint 1 °C a minute. |\n| `lag(x, tau)` | First-order filter with time constant `tau` ms, for a noisy sensor. |\n| `minrun(req, min_on, min_off)` | Follows `req`, but stays on at least `min_on` and off at least `min_off` ms: anti-short-cycle for compressors and chillers. The off time also counts from the first scan, so after power-up a start waits `min_off`. |\n| `stage(demand, n, up, down, delay)` | Sequencer: how many of `n` stages run (`int`, 0 … n). One more after `demand > up` for `delay` ms, one fewer after `demand < down` for `delay`. `n = 0` stops all at once. For chillers, boilers, compressors, cooling tower fans. |\n| `trim_respond(en, requests, sp0, spmin, spmax, trim, respond, maxresp, ignore, period)` | ASHRAE Guideline 36 trim & respond setpoint reset. Every `period` ms: with `requests <= ignore` it adds `trim`, otherwise `(requests - ignore) * respond`, at most `maxresp`; kept within `spmin` … `spmax`. `sp0` while `en` is false. For duct static pressure, supply air or chilled water temperature. |\n| `econ(toa, tra, limit, band)` | Economizer enable: true while outdoor air is below both the return air and the high limit; on again `band` below the lower of them. Takes temperatures (differential dry bulb with a high limit) or enthalpies. |\n\n**Functions** keep no memory and may be called anywhere. They all take and\ngive `float`s unless shown.\n\n*Psychrometrics*, from ASHRAE Handbook Fundamentals (2017, chapter 1):\nHyland-Wexler saturation pressure, over ice below 0.01 °C, at standard\nsea-level pressure. They agree with PsychroLib, the reference implementation\nof those formulas, within 0.002 °C and 0.002 g/kg. Each has an I-P twin ending in `_ip`:\n\n| SI: °C, Pa, g/kg, kJ/kg, m³/kg | I-P: °F, psi, grains/lb, Btu/lb, ft³/lb | Result |\n|---|---|---|\n| `psat(t)` | `psat_ip(t)` | Saturation vapour pressure at `t` |\n| `dewpoint(t, rh)` | `dewpoint_ip(t, rh)` | Dew point from dry bulb `t` and relative humidity `rh` (%); frost point below freezing |\n| `wetbulb(t, rh)` | `wetbulb_ip(t, rh)` | Wet-bulb temperature |\n| `humratio(t, rh)` | `humratio_ip(t, rh)` | Humidity ratio (moisture content) |\n| `enthalpy(t, rh)` | `enthalpy_ip(t, rh)` | Enthalpy per mass of dry air (0 °C, or 0 °F, dry air = 0) |\n| `specvol(t, rh)` | `specvol_ip(t, rh)` | Specific volume per mass of dry air |\n| `rh_dp(t, dp)` | `rh_dp_ip(t, dp)` | Relative humidity (%) from dry bulb and dew point |\n| `rh_wb(t, wb)` | `rh_wb_ip(t, wb)` | Relative humidity (%) from dry bulb and wet bulb |\n| `rh_w(t, w)` | `rh_w_ip(t, w)` | Relative humidity (%) from dry bulb and humidity ratio |\n\n`rh` is limited to 0 … 100 %. For a humidity ratio or enthalpy from a dew\npoint, give the dew point as `t` with `rh = 100`. `dewpoint` and `wetbulb`\nsearch for their answer (24 halvings) and take up to about 5,000 and 8,000\ninstructions: a millisecond or two on most boards. Call them once a scan and\nkeep the result.\n\n*Air side and plant:*\n\n| Function | Result |\n|---|---|\n| `reset_sched(x, x1, x2, y1, y2)` | Reset schedule: `y1` when `x <= x1`, `y2` when `x >= x2`, a straight line between. Supply air, chilled water or hot water reset from outdoor air; any units. |\n| `oa_fraction(tma, tra, toa)` | Outdoor air fraction 0 … 1 from mixed, return and outdoor air temperatures (°C or °F); −1 when outdoor and return air differ by less than 0.5 degree (it can't be measured then). |\n| `seq_on(unit, count, lead, n)` | `bool`, lead/lag: is `unit` (0 … n−1) one of the `count` units that run, counting from unit `lead`? Change `lead` to rotate duty. |\n| `chw_kw(flow, t_ret, t_sup)` | Water-side load in kW from flow (L/s) and return and supply temperatures (°C). |\n| `chw_tons(flow, t_ret, t_sup)` | The same in tons of refrigeration, from gpm and °F (gpm × ΔT / 24). |\n| `air_kw(flow, t_in, t_out)` | Sensible air-side load in kW from air flow (L/s) and entering and leaving temperatures (°C). |\n| `air_btuh(flow, t_in, t_out)` | The same in Btu/h, from cfm and °F (1.08 × cfm × ΔT). |\n\n*Unit conversion*, each in both directions (`a_to_b` and `b_to_a`):\n\n| Quantity | Functions |\n|---|---|\n| Temperature | `c_to_f`, `f_to_c`, `c_to_k`, `k_to_c` |\n| Temperature difference | `dc_to_df`, `df_to_dc` (× 1.8, no offset) |\n| Pressure | `pa_to_inwc`, `inwc_to_pa` (duct static, inches of water); `kpa_to_psi`, `psi_to_kpa`; `bar_to_psi`, `psi_to_bar`; `kpa_to_ftwc`, `ftwc_to_kpa` (pump head, feet of water); `kpa_to_inhg`, `inhg_to_kpa` (barometric) |\n| Air flow | `lps_to_cfm`, `cfm_to_lps`, `m3h_to_cfm`, `cfm_to_m3h` |\n| Water flow | `lps_to_gpm`, `gpm_to_lps`, `m3h_to_gpm`, `gpm_to_m3h` (US gallons) |\n| Air velocity | `ms_to_fpm`, `fpm_to_ms` |\n| Power | `kw_to_tons`, `tons_to_kw` (refrigeration); `kw_to_btuh`, `btuh_to_kw`; `kw_to_hp`, `hp_to_kw` |\n| Energy | `kwh_to_kbtu`, `kbtu_to_kwh` |\n| Psychrometric | `gkg_to_grlb`, `grlb_to_gkg` (humidity ratio); `kjkg_to_btulb`, `btulb_to_kjkg` (enthalpy, with the 0 °C / 0 °F bases); `m3kg_to_ft3lb`, `ft3lb_to_m3kg` |\n\n```\ninput  satRaw : int @ AI0                 // supply air, tenths of a degree\ninput  oatRaw : int @ AI1                 // outdoor air\noutput valve  : int @ AO0                 // cooling valve 0..1000\nvar    sat, sp : float\nloop\n  sat = lag(float(satRaw) / 10.0, 5s)\n  sp = reset_sched(float(oatRaw) / 10.0, 10.0, 25.0, 18.0, 13.0)\n  valve = int(pid(true, sp, sat, -8.0, 2m, 0, 0.0, 100.0) * 10.0)\nend\n```\n\nThe examples `ahu` (an air handler: fan with static pressure reset,\nheating, economizer and cooling in sequence, freeze protection) and `chiller`\n(three chillers staged on load, weekly lead/lag rotation, anti-short-cycle,\nchilled water reset, low-flow cut-out) use most of them.\n\nA program's own `func` with one of these names replaces the library's, and a\nvariable may have such a name, so programs written before the library still\ncompile. Each block call uses 4 to 25 variable slots (16 to 100 bytes of\nRAM) for its arguments and memory; `pid` about 17. The `ahu` and `chiller`\nexamples need about 110 slots and 1.5 KB: more than an Arduino Uno has.\n\n## What the device must support\n\nArrays (with an index that isn't a constant), `for` loops and retained\nvariables need TinyScan 1.1 firmware; programs without them also run on 1.0\nfirmware. 64-bit integers, `float`, `double` and the math library can each be left\nout of a firmware build to save flash (see [PORTING.md](PORTING.md)). The\ncompiler records what a program uses; a device without it refuses the\nprogram (\"the program needs a feature this firmware was built without\"), and the\nIDE says so before uploading. The firmware in this repository supports\neverything, except `double` on AVR boards (Arduino Uno).\n\n## Errors and warnings\n\nThe compiler stops at the first error and points at its line and column.\nWarnings cover variables that are never read, outputs that are never\nassigned, unused or shared timers, constant expressions that overflow,\nconditions that are always true or always false, `for` loops that never run,\nand edge detectors or timers inside a `for` loop.\n\nTo keep the compiler (and the IDE, which compiles as you type) safe from\npathological sources, brackets, unary operators and `if` blocks may nest at\nmost 100 deep, and one expression may chain at most 1000 binary operators.\nSplit longer expressions with a variable. The compiler also refuses a\nprogram whose worst-case scan would run more than 1,000,000 instructions.\n";
+const LANGUAGE_REFERENCE = "# TinyScan language reference\n\nFor TinyScan 1.1.0-dev. The [user guide](USER_GUIDE.md) teaches the same step by\nstep.\n\n## Program layout\n\n```\nprogram <name>          // optional, used for file names\ncycle <time>            // scan interval, 1ms … 65535ms (default 100ms)\n\n<declarations>\n<functions>             // optional: func … end\n\ninit                    // optional, runs once at start and on Reset\n  <statements>\nend\n\nloop                    // runs once per cycle\n  <statements>\nend\n```\n\nComments: `// to end of line` and `/* block */`. Line breaks and indentation\ncarry no meaning.\n\n## Declarations\n\n| Form | Meaning |\n|---|---|\n| `input name : bool @ DI3` | Digital input, read from the pin at the start of every cycle. Read-only. |\n| `input name : int @ AI0` | Analog input, 0..1000 = 0 .. full scale on every board. |\n| `output name : bool @ DO1` | Digital output, written to the pin at the end of every cycle. |\n| `output name : int @ AO0 = 0` | Analog output, 0..1000 = 0..100 %. Optional initial value. |\n| `output name : pwm @ PWM0` | PWM output: duty 0..1000, frequency set with `pwm_freq(name, hz)`. |\n| `var name : int`, `var a, b : bool` | Variable, keeps its value from cycle to cycle. Starts at 0/false. |\n| `var name = 10`, `var t = 21.5` | Type taken from the initial value (`int`, `float`). |\n| `var big : int64 = 0` | Any type: `bool int uint int64 uint64 float double`. |\n| `const NAME = 4 * 25` | Compile-time constant; uses no RAM. `const K : float = 0.5` gives a type. |\n| `timer t1, t2` | Timer instances for `ton`, `tof`, `blink`, `elapsed`. |\n| `var t : int[8]` | Array of 8 ints, `t[0]` … `t[7]`. Any type but timers and IO. The size is a constant (1 … 65535). |\n| `var k : float[3] = [0.5, 1.0, 2.0]` | Array with initial values: a list of constants, one per element. |\n| `retain var hours : int64` | Retained: keeps its value through a power cut and a reset (see below). Also for arrays. |\n\n### Arrays\n\n`t[i]` reads or writes one element. The index is an `int` or `uint`\nexpression. A constant index outside the array is a compile error; at run\ntime an index outside the array reads 0 and a write to it does nothing (no\nfault, like `x / 0 = 0`). Arrays are declared at the top of the program, not\ninside a `func`, and are used one element at a time: there is no whole-array\nassignment and no array parameters.\n\n### Retained variables\n\n`retain var` declares a variable whose value survives a power cut, like a\nPLC's retentive memory: hour meters, counters, setpoints. On start-up and on\n**Reset**, a retained variable gets the value the device saved; its initial\nvalue (`= …`) is used only when nothing was saved yet, after a **Cold**\nreset, or when the program's retained variables changed (names, types or\nsizes: saved values are only restored into the same layout, so you can edit\nthe rest of the program and upload it without losing them).\n\nThe device saves retained variables to flash or EEPROM when they have\nchanged: every minute on the ESP32, every ten minutes on the STM32/GD32 and\nArduino boards (a port can change this), and also when the program is stopped, reset or replaced. A power\ncut loses the changes since the last save. Each save wears the flash or\nEEPROM a little: how long it lasts depends on the board and on how many cells\nare retained (the [user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain)\nhas a table). Values that change all the time are best kept small, or in a\nnormal `var` copied to a retained one now and then.\n\nA program may retain at most 64 cells (`int64`, `uint64` and `double` take\ntwo; 16 on an Arduino Uno). Retained variables need TinyScan 1.1 firmware.\n\n## Standard IO slots\n\nA program never names a pin: it names a standard slot, the same on every\nboard, and the board's firmware maps it to a pin. So a program runs on any\nboard that has the slots it uses.\n\n| Slot | Type | Value |\n|---|---|---|\n| `DI0`, `DI1`, … | `bool` | `true` = active (input pulled to GND, e.g. a button pressed) |\n| `DO0`, … | `bool` | `true` = on |\n| `AI0`, … | `int` | 0..1000 = 0 .. the ADC's full scale, whatever its resolution |\n| `AO0`, … | `int` | 0..1000 = 0..100 % (PWM at a fixed frequency) |\n| `PWM0`, … | `pwm` | duty 0..1000; frequency in Hz with `pwm_freq` (0 = the board's default, 1 kHz) |\n\nEach slot can be used once. The IDE checks slot numbers against the selected\nboard. Some boards also have **named slots** for their on-board parts, e.g.\n`input b : bool @ BOOT` or `output r : int @ LED_R`. A named slot is another\nname for a numbered one, so the program works on every board with that part.\nA named slot and its number can't both be used in one program.\n\n**[IO_MAP.md](IO_MAP.md)** lists every board's slots, named slots and the\npin behind each one.\n\nA `pwm` output is used like an `int` (its duty); it takes two variable\nslots, duty and frequency:\n\n```\noutput fan : pwm @ PWM0\ninit\n  pwm_freq(fan, 25000)    // 25 kHz\nend\nloop\n  fan = 600               // 60 % duty\nend\n```\n\n## Types and literals\n\n| Type | Size | Range / behaviour |\n|---|---|---|\n| `bool` | 1 slot | `true` / `false` |\n| `int` | 1 slot | 32-bit signed, −2147483648 … 2147483647 |\n| `uint` | 1 slot | 32-bit unsigned, 0 … 4294967295 |\n| `int64` | 2 slots | 64-bit signed |\n| `uint64` | 2 slots | 64-bit unsigned |\n| `float` | 1 slot | 32-bit IEEE 754 (about 7 digits) |\n| `double` | 2 slots | 64-bit IEEE 754 (about 16 digits) |\n\n- Integer arithmetic wraps around on overflow. `x / 0` and `x % 0` are 0.\n  `>>` is arithmetic for signed types and logical for unsigned ones; the\n  shift count is taken modulo 32 (64 for 64-bit types).\n- Float arithmetic follows IEEE 754: `1.0 / 0.0` is infinity, `sqrt(-1.0)`\n  is NaN. `%` on floats is the remainder with the sign of the left side.\n- Numbers: `42`, `-7`, `0x2A`, `0b1010`, `1_000`, `1.5`, `2.5e-3`, `1e6`.\n  `PI` and `E` are built-in constants.\n- A number without a type takes the type its use needs: in `f * 2`, with\n  `f` a float, `2` is a float. On its own, a whole number is an `int` (an\n  `int64` if it doesn't fit) and a decimal one a `float`. A number that\n  doesn't fit where it's used is an error; a constant expression that\n  overflows (e.g. `100000 * 100000` assigned to an `int`) wraps, with a warning.\n- Times are ints in milliseconds: `250ms`, `2s`, `1.5s`, `5m`, `1h`.\n\n### Conversions\n\nValues convert automatically only where nothing can be lost:\n`int` → `int64` or `double`, `uint` → `int64`, `uint64` or `double`,\n`float` → `double`. Everything else needs a conversion function, named\nafter the type:\n\n```\nint(x)  uint(x)  int64(x)  uint64(x)  float(x)  double(x)  bool(x)\n```\n\n- Between integer types the value wraps (keeps the low bits): `uint(-1)` is\n  4294967295.\n- Float to integer drops the fraction (rounds toward zero) and saturates at\n  the type's limits: `int(-2.7)` is −2, `int(1e20)` is 2147483647, NaN\n  gives 0. Use `round(x)` first to round to the nearest.\n- `bool(x)` is `x != 0`; `int(b)` is 1 or 0.\n- `int` and `uint` don't mix in one operation (`u > i` is an error): it is\n  unclear which way to convert, so the program says so.\n\n## Statements\n\n```\nname = expression\n\nif condition then\n  …\nelsif condition then\n  …\nelse\n  …\nend\n\nswitch value              // an integer of any type\ncase 1:                   // the ':' is optional\n  …\ncase 2, 3:                // several values\n  …\ncase 10 .. 19:            // a range, both ends included\n  …\nelse                      // none of the cases\n  …\nend\n\nreturn                    // leaves init / loop (the cycle still ends normally)\nf(a, b)                   // call a func for its effect; a result is dropped\n\nfor i = 0 to 9            // i = 0, 1 … 9\n  …\nend\nfor i = 10 to 0 step -2   // i = 10, 8 … 0\n  …\nend\n```\n\n`switch` runs the first matching case only (no fall-through). Case values\nare constants and may not overlap.\n\n`for` declares its own `int` variable, visible only inside the loop and\nread-only there. The first value, the last value and the `step` (default 1,\nmay be negative, not 0) are constants, so the number of passes is fixed and\nevery scan still finishes: there is no `while`. A loop whose first value is\nalready past the last runs no pass (a warning). The compiler counts each\npass in its worst-case instruction count (limit 1,000,000 per scan). Inside a\nloop, one `rise`/`fall` call or timer is one memory shared by all passes: the\ncompiler warns.\n\n`to` and `step` are words only in a `for` line: they can still be names.\n\n## Functions\n\n```\nfunc average(a: float, b: float): float\n  var s = a + b            // a local variable\n  return s / 2.0\nend\n\nfunc report(level: int)    // no result\n  if level > 900 then\n    alarm = true\n  end\nend\n```\n\n- Functions go after the declarations, before `init`/`loop`. Parameters and\n  the result have a type; `func f(x: int)` without `: type` returns nothing.\n- `var` inside a function makes a local variable. It starts afresh at every\n  call (`var n : int` is 0 each time); keep a value from call to call in a\n  global. A `timer` inside a function is local too, but keeps running\n  between calls like any timer. Locals and parameters may reuse a global\n  name; inside the function the local one is meant.\n- Two functions that never run at the same time (neither calls the other,\n  directly or through others) share the memory of their parameters and\n  locals, so many small functions cost little RAM.\n- Functions read and write global variables and IO.\n- A function may call any other function, but not itself, directly or\n  through others: recursion is an error, so every scan is sure to finish.\n  Calls may nest 8 deep.\n- A function with a result that can reach its `end` without `return` gets\n  a warning, and then returns 0.\n- Functions the program doesn't call are checked but not put on the device.\n\n## Operators, lowest to highest precedence\n\n| Operators | Types |\n|---|---|\n| `or` | bool |\n| `and` | bool |\n| `not` | bool |\n| `==  !=  <  <=  >  >=` | numbers (`==`/`!=` also bool); no chaining |\n| `\\|  ^` | integers, bitwise |\n| `&` | integers, bitwise |\n| `<<  >>` | integers |\n| `+  -` | numbers |\n| `*  /  %` | numbers (integer division truncates toward zero) |\n| unary `-  ~` | numbers / integers |\n\nBoth sides of a binary operator have the same type, after the automatic\nconversions above. `and`/`or` always evaluate both sides. Stateful\nfunctions like `rise()` therefore update their state every cycle, whatever\nthe other side is.\n\n## Built-in functions\n\n| Function | Result |\n|---|---|\n| `rise(x)` | `true` for one cycle when bool `x` goes false → true |\n| `fall(x)` | `true` for one cycle when `x` goes true → false |\n| `ton(t, in, time)` | On-delay: true once `in` has been true for `time` ms |\n| `tof(t, in, time)` | Off-delay: true while `in` is true and for `time` ms after it goes false |\n| `blink(t, time)` | Square wave: true for `time`, false for `time`, … (starts true) |\n| `elapsed(t)` | Elapsed ms of timer `t` |\n| `min(a, b)`, `max(a, b)`, `abs(x)`, `clamp(x, lo, hi)` | any number type |\n| `map(x, in_lo, in_hi, out_lo, out_hi)` | rescale an `int` linearly, e.g. `map(pot, 0, 1000, 0, 255)` |\n| `mapf(x, in_lo, in_hi, out_lo, out_hi)` | the same for `float` |\n| `pwm_freq(out, hz)` | set the frequency of a `pwm` output (0 = the board's default) |\n\nMath library, for `float` and `double` (the result has the argument's type):\n\n| Function | Result |\n|---|---|\n| `sqrt(x)`, `pow(x, y)`, `exp(x)`, `ln(x)`, `log10(x)` | roots, powers, logarithms |\n| `sin(x)`, `cos(x)`, `tan(x)` | trigonometry, `x` in radians |\n| `asin(x)`, `acos(x)`, `atan(x)`, `atan2(y, x)` | inverse trigonometry, in radians |\n| `floor(x)`, `ceil(x)`, `trunc(x)` | round down, up, toward zero |\n| `round(x)` | round to nearest, halves away from zero (`round(-2.5)` is −3.0) |\n\n`sqrt`, `floor`, `ceil`, `trunc` and `round` give exactly the same result on\nevery device and in the simulator. The others come from the device's C\nlibrary and may differ from the simulator in the last digit.\n\nEach `rise`/`fall` call keeps its own hidden state, which it updates only\nwhen the call is evaluated. Calls inside an `if` body or an `elsif`\ncondition are skipped on some cycles, and can then fire late. Evaluate them\n(and timers) at the top of `loop` and store the result in a variable. A timer should be used by\nonly one call: the compiler warns if two calls share one. Timers advance by\nthe real time measured between cycles, so they stay accurate if a cycle runs\nlate. A timer's elapsed time stops at its preset, so any preset up to\n2147483647 ms works without overflowing; a preset of 0 or less is reached at\nonce.\n\n## HVAC library\n\nFunctions for air handlers, chiller and boiler plants and other building\nservices. They are written in TinyScan and compiled into a program only when\nit uses them, so they run on any 1.1 firmware with `float` and the math\nlibrary. Times are `int` milliseconds, like timers (`30s`, `5m`); temperatures\nare in °C unless the function says otherwise.\n\n**Control blocks** remember things between scans. Like `rise`/`fall`, each\ncall in the program has its own memory, so two `pid(…)` calls are two\ncontrollers. Call a block on every scan (at the top level of `loop`, not\ninside an `if`, and not in a `for` loop or a `func` called from several\nplaces: the compiler warns), and use its enable or limits to turn it off.\nTheir timing uses the real time between scans; a block stands still in a\nscan that doesn't call it. A block's input that is NaN (a failed sensor)\ndoesn't spoil its memory: it holds its output (`pid` gives its integral\npart) until the input is a number again.\n\n| Block | Result |\n|---|---|\n| `pid(en, sp, pv, kp, ti, td, lo, hi)` | PID controller, a `float` from `lo` to `hi`. `kp > 0` raises the output while `pv` is below `sp` (heating), `kp < 0` while it is above (cooling). `ti` integral time, `td` derivative time, in ms (0 = none). It starts from 0, or the nearer of `lo`/`hi`; integral anti-windup. `en = false` gives `lo` and starts it afresh. |\n| `hyst(x, on, off)` | Switch with a dead band. `on > off` (cooling): true from `x >= on` until `x <= off`. `on < off` (heating): true from `x <= on` until `x >= off`. |\n| `ramp(x, step, time)` | Follows `x`, changing by at most `step` per `time` ms: `ramp(sp, 1.0, 1m)` moves a setpoint 1 °C a minute. |\n| `lag(x, tau)` | First-order filter with time constant `tau` ms, for a noisy sensor. |\n| `minrun(req, min_on, min_off)` | Follows `req`, but stays on at least `min_on` and off at least `min_off` ms: anti-short-cycle for compressors and chillers. The off time also counts from the first scan, so after power-up a start waits `min_off`. |\n| `stage(demand, n, up, down, delay)` | Sequencer: how many of `n` stages run (`int`, 0 … n). One more after `demand > up` for `delay` ms, one fewer after `demand < down` for `delay`. `n = 0` stops all at once. For chillers, boilers, compressors, cooling tower fans. |\n| `trim_respond(en, requests, sp0, spmin, spmax, trim, respond, maxresp, ignore, period)` | ASHRAE Guideline 36 trim & respond setpoint reset. Every `period` ms: with `requests <= ignore` it adds `trim`, otherwise `(requests - ignore) * respond`, at most `maxresp`; kept within `spmin` … `spmax`. `sp0` while `en` is false. For duct static pressure, supply air or chilled water temperature. |\n| `econ(toa, tra, limit, band)` | Economizer enable: true while outdoor air is below both the return air and the high limit; on again `band` below the lower of them. Takes temperatures (differential dry bulb with a high limit) or enthalpies. |\n\n**Functions** keep no memory and may be called anywhere. They all take and\ngive `float`s unless shown.\n\n*Psychrometrics*, from ASHRAE Handbook Fundamentals (2017, chapter 1):\nHyland-Wexler saturation pressure, over ice below 0.01 °C, at standard\nsea-level pressure. They agree with PsychroLib, the reference implementation\nof those formulas, within 0.002 °C and 0.002 g/kg. Each has an I-P twin ending in `_ip`:\n\n| SI: °C, Pa, g/kg, kJ/kg, m³/kg | I-P: °F, psi, grains/lb, Btu/lb, ft³/lb | Result |\n|---|---|---|\n| `psat(t)` | `psat_ip(t)` | Saturation vapour pressure at `t` |\n| `dewpoint(t, rh)` | `dewpoint_ip(t, rh)` | Dew point from dry bulb `t` and relative humidity `rh` (%); frost point below freezing |\n| `wetbulb(t, rh)` | `wetbulb_ip(t, rh)` | Wet-bulb temperature |\n| `humratio(t, rh)` | `humratio_ip(t, rh)` | Humidity ratio (moisture content) |\n| `enthalpy(t, rh)` | `enthalpy_ip(t, rh)` | Enthalpy per mass of dry air (0 °C, or 0 °F, dry air = 0) |\n| `specvol(t, rh)` | `specvol_ip(t, rh)` | Specific volume per mass of dry air |\n| `rh_dp(t, dp)` | `rh_dp_ip(t, dp)` | Relative humidity (%) from dry bulb and dew point |\n| `rh_wb(t, wb)` | `rh_wb_ip(t, wb)` | Relative humidity (%) from dry bulb and wet bulb |\n| `rh_w(t, w)` | `rh_w_ip(t, w)` | Relative humidity (%) from dry bulb and humidity ratio |\n\n`rh` is limited to 0 … 100 %. For a humidity ratio or enthalpy from a dew\npoint, give the dew point as `t` with `rh = 100`. `dewpoint` and `wetbulb`\nsearch for their answer (24 halvings) and take up to about 5,000 and 8,000\ninstructions: a millisecond or two on most boards. Call them once a scan and\nkeep the result.\n\n*Air side and plant:*\n\n| Function | Result |\n|---|---|\n| `reset_sched(x, x1, x2, y1, y2)` | Reset schedule: `y1` when `x <= x1`, `y2` when `x >= x2`, a straight line between. Supply air, chilled water or hot water reset from outdoor air; any units. |\n| `oa_fraction(tma, tra, toa)` | Outdoor air fraction 0 … 1 from mixed, return and outdoor air temperatures (°C or °F); −1 when outdoor and return air differ by less than 0.5 degree (it can't be measured then). |\n| `seq_on(unit, count, lead, n)` | `bool`, lead/lag: is `unit` (0 … n−1) one of the `count` units that run, counting from unit `lead`? Change `lead` to rotate duty. |\n| `chw_kw(flow, t_ret, t_sup)` | Water-side load in kW from flow (L/s) and return and supply temperatures (°C). |\n| `chw_tons(flow, t_ret, t_sup)` | The same in tons of refrigeration, from gpm and °F (gpm × ΔT / 24). |\n| `air_kw(flow, t_in, t_out)` | Sensible air-side load in kW from air flow (L/s) and entering and leaving temperatures (°C). |\n| `air_btuh(flow, t_in, t_out)` | The same in Btu/h, from cfm and °F (1.08 × cfm × ΔT). |\n\n*Unit conversion*, each in both directions (`a_to_b` and `b_to_a`):\n\n| Quantity | Functions |\n|---|---|\n| Temperature | `c_to_f`, `f_to_c`, `c_to_k`, `k_to_c` |\n| Temperature difference | `dc_to_df`, `df_to_dc` (× 1.8, no offset) |\n| Pressure | `pa_to_inwc`, `inwc_to_pa` (duct static, inches of water); `kpa_to_psi`, `psi_to_kpa`; `bar_to_psi`, `psi_to_bar`; `kpa_to_ftwc`, `ftwc_to_kpa` (pump head, feet of water); `kpa_to_inhg`, `inhg_to_kpa` (barometric) |\n| Air flow | `lps_to_cfm`, `cfm_to_lps`, `m3h_to_cfm`, `cfm_to_m3h` |\n| Water flow | `lps_to_gpm`, `gpm_to_lps`, `m3h_to_gpm`, `gpm_to_m3h` (US gallons) |\n| Air velocity | `ms_to_fpm`, `fpm_to_ms` |\n| Power | `kw_to_tons`, `tons_to_kw` (refrigeration); `kw_to_btuh`, `btuh_to_kw`; `kw_to_hp`, `hp_to_kw` |\n| Energy | `kwh_to_kbtu`, `kbtu_to_kwh` |\n| Psychrometric | `gkg_to_grlb`, `grlb_to_gkg` (humidity ratio); `kjkg_to_btulb`, `btulb_to_kjkg` (enthalpy, with the 0 °C / 0 °F bases); `m3kg_to_ft3lb`, `ft3lb_to_m3kg` |\n\n```\ninput  satRaw : int @ AI0                 // supply air, tenths of a degree\ninput  oatRaw : int @ AI1                 // outdoor air\noutput valve  : int @ AO0                 // cooling valve 0..1000\nvar    sat, sp : float\nloop\n  sat = lag(float(satRaw) / 10.0, 5s)\n  sp = reset_sched(float(oatRaw) / 10.0, 10.0, 25.0, 18.0, 13.0)\n  valve = int(pid(true, sp, sat, -8.0, 2m, 0, 0.0, 100.0) * 10.0)\nend\n```\n\nThe examples `ahu` (an air handler: fan with static pressure reset,\nheating, economizer and cooling in sequence, freeze protection) and `chiller`\n(three chillers staged on load, weekly lead/lag rotation, anti-short-cycle,\nchilled water reset, low-flow cut-out) use most of them.\n\nA program's own `func` with one of these names replaces the library's, and a\nvariable may have such a name, so programs written before the library still\ncompile. All calls of a block share its code, and all blocks one clock, so\nthe first call of a block costs 5 to 20 variable slots and 120 to 320\nbytes, and each further call only its memory: 1 to 3 slots (4 to 12 bytes\nof RAM; `pid` 3) and a few bytes of code. The `ahu` and `chiller` examples\nneed about 60 slots and 1.1 to 1.3 KB: fine on the ESP32 and STM32/GD32\nboards, still too much for an Arduino Uno.\n\n## What the device must support\n\nArrays (with an index that isn't a constant), `for` loops and retained\nvariables need TinyScan 1.1 firmware; programs without them also run on 1.0\nfirmware. 64-bit integers, `float`, `double` and the math library can each be left\nout of a firmware build to save flash (see [PORTING.md](PORTING.md)). The\ncompiler records what a program uses; a device without it refuses the\nprogram (\"the program needs a feature this firmware was built without\"), and the\nIDE says so before uploading. The firmware in this repository supports\neverything, except `double` on AVR boards (Arduino Uno).\n\n## Errors and warnings\n\nThe compiler stops at the first error and points at its line and column.\nWarnings cover variables that are never read, outputs that are never\nassigned, unused or shared timers, constant expressions that overflow,\nconditions that are always true or always false, `for` loops that never run,\nand edge detectors or timers inside a `for` loop.\n\nTo keep the compiler (and the IDE, which compiles as you type) safe from\npathological sources, brackets, unary operators and `if` blocks may nest at\nmost 100 deep, and one expression may chain at most 1000 binary operators.\nSplit longer expressions with a variable. The compiler also refuses a\nprogram whose worst-case scan would run more than 1,000,000 instructions.\n";
 
 Object.assign(exports, { LANGUAGE_REFERENCE });
 
