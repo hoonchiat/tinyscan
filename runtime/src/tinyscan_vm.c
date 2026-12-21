@@ -164,6 +164,15 @@ static int32_t binop(uint8_t op, int32_t a, int32_t b)
     }
 }
 
+/* Timer arithmetic, safe for any slot value (slots can be written over the
+ * link): no signed overflow, and the result stays in range. */
+
+/* et < pt: advance et by dt, stopping at pt. */
+static int32_t timer_add(int32_t et, int32_t pt, uint16_t dt)
+{
+    return U(pt) - U(et) <= dt ? pt : S(U(et) + dt); /* pt - et is exact as unsigned */
+}
+
 static void apply_forces(ts_vm_t *vm)
 {
     uint8_t i;
@@ -269,14 +278,14 @@ static int run(ts_vm_t *vm, uint16_t off, uint16_t len, int32_t dt)
             in = st[sp - 1] != 0;
             if (op == OP_TON) {
                 if (!in) *et = 0;
-                else if ((*fl & 1) && *et < b) { *et += dt; if (*et > b) *et = b; }
+                else if ((*fl & 1) && *et < b) *et = timer_add(*et, b, (uint16_t)dt);
                 q = in && *et >= b;
                 *fl = in;
             } else if (in) {
                 *et = 0; q = 1; *fl = 3;
             } else if (*fl & 2) {
                 if (*fl & 1) *et = 0;
-                else if (*et < b) { *et += dt; if (*et > b) *et = b; }
+                else if (*et < b) *et = timer_add(*et, b, (uint16_t)dt);
                 q = *et < b;
                 *fl = q ? 2 : 0;
             } else {
@@ -292,9 +301,16 @@ static int run(ts_vm_t *vm, uint16_t off, uint16_t len, int32_t dt)
             b = st[sp - 1];
             if (b <= 0) { st[sp - 1] = 0; *et = 0; *fl = 0; }
             else {
+                int32_t e = (*et < 0 || *et >= b) ? 0 : *et; /* outside 0..b: restart the phase */
                 st[sp - 1] = (*fl & 2) == 0;
-                *et += dt;
-                if (*et >= b) { *et -= b; if (*et >= b) *et = 0; *fl ^= 2; }
+                if (U(b) - U(e) <= (uint32_t)dt) { /* e + dt >= b, without overflow */
+                    e = S((uint32_t)dt - (U(b) - U(e)));
+                    if (e >= b) e = 0;
+                    *fl ^= 2;
+                } else {
+                    e += dt;
+                }
+                *et = e;
             }
             pc += 2;
             break;

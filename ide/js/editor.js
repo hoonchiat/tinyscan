@@ -4,7 +4,7 @@
 
 import { KEYWORDS, BUILTINS } from './compiler.js';
 
-const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
 // Highlight the whole text; returns an array of HTML strings, one per line.
 export function highlight(text) {

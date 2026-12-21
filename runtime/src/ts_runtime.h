@@ -26,7 +26,16 @@ typedef struct {
     ts_mem_t mem;      /* variable slots, stack, channel counts      */
     uint8_t *prog;     /* RAM buffer holding the running image       */
     uint16_t prog_max; /* its size: the largest program accepted     */
+    /* Optional write protection, like a PLC's RUN/PROG key switch: when set,
+     * commands that change anything (upload, run/stop, step, reset, force,
+     * set value) are refused with TS_E_LOCKED unless it returns non-zero.
+     * Monitoring (INFO, STATUS, READ) always works. NULL = never locked. */
+    int (*unlocked)(void);
 } ts_rt_config_t;
+
+#define TS_LINK_RX_TIMEOUT_MS 100u /* a frame must arrive without gaps longer than this */
+#define TS_INFO_PROTECTED 0x01u    /* INFO flags: write protection configured */
+#define TS_INFO_LOCKED    0x02u    /*             ... and changes refused now */
 
 /* More port hooks used by the runtime (see tinyscan.h for IO hooks). */
 uint32_t ts_hal_millis(void);

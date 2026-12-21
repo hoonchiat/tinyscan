@@ -38,6 +38,7 @@ export const ERR = {
   5: 'too many variables for this device', 6: 'needs more stack than the device has',
   7: 'bytecode verification failed', 8: 'IO map not valid for this board', 9: 'runtime fault (stack)',
   10: 'no program', 11: 'bad argument',
+  12: 'device is write-protected: set its protect switch to unlock (see SECURITY.md)',
 };
 
 export const STATE_NAMES = ['empty', 'stopped', 'running', 'fault'];

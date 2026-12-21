@@ -41,7 +41,8 @@ enum {
     TS_E_IO = 8,       /* IO map invalid for this board        */
     TS_E_RUNTIME = 9,  /* stack fault while running            */
     TS_E_NOPROG = 10,  /* no valid program loaded              */
-    TS_E_ARG = 11      /* bad argument / request               */
+    TS_E_ARG = 11,     /* bad argument / request               */
+    TS_E_LOCKED = 12   /* changes refused: device is protected */
 };
 
 /* Opcodes. Operands follow the opcode, little endian. */

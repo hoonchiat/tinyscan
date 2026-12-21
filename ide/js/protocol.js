@@ -33,6 +33,13 @@ export class LinkError extends Error {
   constructor(code, msg) { super(msg ?? ERR[code] ?? `error ${code}`); this.code = code; }
 }
 
+// A reply shorter than its command needs is a broken or impostor device:
+// refuse it instead of reading undefined bytes as zeros.
+const need = (r, n) => {
+  if (r.length < n) throw new LinkError(-2, `device sent a short reply (${r.length} bytes, expected ${n})`);
+  return r;
+};
+
 // transport: { write(Uint8Array): Promise, onData: set by Link } ; feed bytes via link.receive()
 export class Link {
   constructor(transport, { timeoutMs = 1500 } = {}) {
@@ -73,6 +80,7 @@ export class Link {
       this.pending = { cmd, resolve, reject, timer };
       Promise.resolve(this.t.write(frame(cmd, payload))).catch((e) => { clearTimeout(timer); this.pending = null; reject(e); });
     }).then((r) => {
+      if (r.length < 1) throw new LinkError(-2, 'device sent an empty reply');
       if (r[0] !== 0) throw new LinkError(r[0]);
       return r;
     });
@@ -82,14 +90,16 @@ export class Link {
   }
 
   async info() {
-    const r = await this.request(CMD.INFO);
+    const r = need(await this.request(CMD.INFO), 13);
     return {
       proto: r[1], imageVersion: r[2], progMax: rd16(r, 3), varsMax: rd16(r, 5), stackMax: r[7],
       ch: [r[8], r[9], r[10], r[11]], state: r[12],
+      // older firmware sends no flags byte
+      protected: !!(r[13] & 1), locked: !!(r[13] & 2),
     };
   }
   async status() {
-    const r = await this.request(CMD.STATUS);
+    const r = need(await this.request(CMD.STATUS), 17);
     return {
       state: r[1], fault: r[2], cycles: rd32(r, 3) >>> 0, lastUs: rd32(r, 7) >>> 0, maxUs: rd32(r, 11) >>> 0, cycleMs: rd16(r, 15),
     };
@@ -114,7 +124,7 @@ export class Link {
     const out = [];
     while (count > 0) {
       const n = Math.min(count, 31);
-      const r = await this.request(CMD.READ, [...u16(start), n]);
+      const r = need(await this.request(CMD.READ, [...u16(start), n]), 1 + 4 * n);
       for (let i = 0; i < n; i++) out.push(rd32(r, 1 + 4 * i));
       start += n;
       count -= n;

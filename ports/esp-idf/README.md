@@ -66,6 +66,16 @@ board is connected, the IDE picks the profile whose slot counts match it.
   bytes outside frames.
 - **USB Serial/JTAG**: only the chip's built-in USB port.
 
+## Write protection
+
+`menuconfig → TinyScan → Write-protect pin` (default -1 = off) names a GPIO
+that must be at the **Level that unlocks** (default 0, pin to GND) before the
+device accepts an upload or any other change from the IDE. Otherwise it
+answers *device is write-protected* (error 12); reading values still works.
+Use a key switch or jumper on a pin that `board.h` doesn't use. The build also
+turns on stack canaries and makes the task watchdog reboot the chip. See
+[SECURITY.md](../../SECURITY.md) for Secure Boot and flash encryption.
+
 ## Flashing from the IDE
 
 The IDE's **Flash…** button installs the firmware in `ide/firmware/` with
@@ -74,7 +84,8 @@ Serial (Chrome or Edge). It reads the chip type and picks the matching images
 from `ide/firmware/manifest.json`. Flash settings stay as the bootloader has
 them (`dio`, 80 MHz, 2 MB, so the image fits any S3 or C6 module). The stored
 TinyScan program survives a firmware update unless **Erase the whole flash**
-is ticked.
+is ticked. Each image is checked against the SHA-256 in the manifest before
+anything is written.
 
 Rebuild the bundled firmware after changing the port (ESP-IDF must be on PATH):
 

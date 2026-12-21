@@ -327,6 +327,8 @@ TinyScan sets outputs to off on a fault, but it isn't a safety controller.
 | After flashing, the IDE doesn't reconnect | Press the board's RESET button, then click **Connect**. Boards flashed in manual download mode need this. |
 | Upload says "program is … B, device accepts … B" or needs more variables | The program is too big for that firmware. Make it smaller, or raise `PROG_MAX` / `VARS_MAX` (Arduino sketch) or the sizes in `menuconfig` (ESP-IDF) and reflash. |
 | "IO map not valid for this board" or "DI5 does not exist" | The program uses a slot the board doesn't have. Add the pin to the firmware's pin table, or use another slot. |
+| "device is write-protected" | The firmware was built with a write-protect pin (see [SECURITY.md](../SECURITY.md)). Set the key switch or jumper to unlock, then try again. |
+| "nested too deeply" or "expression too long" | The compiler's safety limits: at most 100 nesting levels and 1000 operators in one expression. Split it with a variable. |
 | Watch shows "–" in Device mode | Upload from this IDE session first: the IDE only knows the variable layout of programs it uploaded. |
 | An input is always `true` / always `false` | Inputs are active low with pull-up: open = `false`, connected to GND = `true`. For active-high sensors, change `DI_ACTIVE_LEVEL` (ESP-IDF) or the sketch's `ts_hal_read`. |
 | Analog reads 0 on ESP32 | Use an ADC1 pin (listed in `board.h`); ADC2 pins don't work while Wi-Fi is on. |

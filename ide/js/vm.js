@@ -186,7 +186,8 @@ export class VM {
           if (pt < 0) pt = 0;
           const inp = st[a.sp - 1] !== 0 ? 1 : 0;
           let q;
-          const sat = () => { if (v[s] < pt) { v[s] = (v[s] + dt) | 0; if (v[s] > pt) v[s] = pt; } };
+          // advance toward pt and stop there (exact: no 32-bit wrap, like the C VM)
+          const sat = () => { if (v[s] < pt) v[s] = Math.min(v[s] + dt, pt); };
           if (op === OP.TON) {
             if (!inp) v[s] = 0;
             else if (v[s + 1] & 1) sat();
@@ -208,9 +209,11 @@ export class VM {
           const per = st[a.sp - 1];
           if (per <= 0) { st[a.sp - 1] = 0; v[s] = 0; v[s + 1] = 0; }
           else {
+            let e = v[s] < 0 || v[s] >= per ? 0 : v[s]; // outside 0..per: restart the phase
             st[a.sp - 1] = +((v[s + 1] & 2) === 0);
-            v[s] = (v[s] + a.dt) | 0;
-            if (v[s] >= per) { v[s] = (v[s] - per) | 0; if (v[s] >= per) v[s] = 0; v[s + 1] ^= 2; }
+            e += a.dt; // exact in JS numbers
+            if (e >= per) { e -= per; if (e >= per) e = 0; v[s + 1] ^= 2; }
+            v[s] = e;
           }
           pc += 2;
           break;

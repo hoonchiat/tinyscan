@@ -108,9 +108,12 @@ these numbers as you type. The example programs compile to 44–146 bytes.
 - **Plain integers.** `int` is 32-bit and wraps on overflow, `x / 0` is 0.
   There are no floats, so small chips don't need a soft-float library. Use
   scaled integers, e.g. tenths of a degree.
+- **Security.** The link has no password; an optional write-protect input
+  makes changes need a physical switch. See [SECURITY.md](SECURITY.md) for
+  the threat model, the last review and how to harden a deployed board.
 
 **New here?** Start with the [installation guide](docs/INSTALL.md), then the
 [user guide](docs/USER_GUIDE.md).
 
 Further reading: [language reference](docs/LANGUAGE.md) ·
-[bytecode and link protocol](docs/INTERNALS.md) · [porting to a new board](docs/PORTING.md).
+[bytecode and link protocol](docs/INTERNALS.md) · [porting to a new board](docs/PORTING.md) · [security](SECURITY.md).

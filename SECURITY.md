@@ -1,0 +1,131 @@
+# Security
+
+TinyScan runs user scripts on microcontrollers that switch real outputs, and
+its IDE talks to those boards over USB. This page says what the design
+protects against, what it doesn't, what the last security review found and
+fixed, and how to harden a board you deploy.
+
+> TinyScan is not a safety controller. Emergency stops, interlocks and
+> anything that protects people must be wired in hardware, independent of
+> the microcontroller and its script.
+
+## Threat model
+
+| Who | Can | TinyScan's answer |
+|---|---|---|
+| A script author (by mistake or on purpose) | Upload any bytecode | The on-device **verifier** checks every image before it runs: CRC32, header, IO map against the board, every opcode, operand, slot and jump target. Jumps only go forward, so every scan ends; the stack depth is proven at load time. A bad image is refused and the old one keeps running. |
+| Anyone with the board's USB/serial port | Stop the program, upload another, force outputs, change variables | **Nothing by default**: the link has no password. Turn on the **write-protect input** (below) so changes need a physical switch. Reading values (INFO, STATUS, READ) is always allowed. |
+| The same person, with the ROM bootloader | Flash any firmware, read the flash | Only eFuse hardening stops this (see *Deploying*). |
+| A malicious or faulty device on the IDE's serial port | Send the IDE any bytes | The IDE checks frame CRC, length and reply size, and only ever shows device data as text. |
+| A web page you visit | Reach the IDE or your serial ports | Web Serial only opens a port the user picks in the browser's own dialog, for the page that asked. The IDE's Content-Security-Policy stops it loading or sending anything to other sites. |
+| Someone who can change the IDE files you use | Anything the IDE can do, including flashing | Get the IDE from this repository or its CI artifact. The SHA-256 checks catch damaged or swapped firmware files, but not a changed manifest; ESP32 Secure Boot is the real defence. |
+
+## The write-protect input
+
+With it on, the device refuses every command that changes something (WRITE,
+COMMIT, STOP, RUN, STEP, FORCE, UNFORCE, SETVAR, RESET) with error 12,
+*device is write-protected*, unless the input is at its unlock level. Wire
+it to a key switch or a jumper inside the enclosure. The running program
+keeps running either way. The IDE shows *write-protected* or *locked* when it
+connects.
+
+- **ESP-IDF port:** `idf.py menuconfig` → **TinyScan** → **Write-protect pin**
+  (a free GPIO, default -1 = off) and **Level that unlocks** (default 0: the
+  pin pulled to GND unlocks; the firmware turns on the matching pull
+  resistor). Pick a pin that isn't in `board.h` and isn't a strapping pin.
+- **Arduino sketch:** set `PROTECT_PIN` at the top of `tinyscan_basic.ino`;
+  the pin uses `INPUT_PULLUP` and unlocks when pulled LOW.
+- **Your own port:** set `cfg.unlocked` to a function that returns 1 when
+  changes are allowed (see [PORTING.md](docs/PORTING.md)). Zero the whole
+  `ts_rt_config_t` first so unused hooks are NULL.
+
+The firmware bundled with the IDE has it off, because the IDE has to upload
+to it.
+
+## Deploying a board
+
+For a board that leaves your desk, in rising order of effort:
+
+1. Turn on the write-protect input.
+2. Keep the USB port inside the enclosure.
+3. ESP32 only, and **permanent**: each of these burns eFuses and can't be
+   undone. A mistake can leave the chip unable to take new firmware. Read
+   Espressif's guides first and try it on a spare board.
+   - [Secure Boot v2](https://docs.espressif.com/projects/esp-idf/en/v5.3.2/esp32s3/security/secure-boot-v2.html):
+     the chip only boots firmware signed with your key.
+   - [Flash encryption](https://docs.espressif.com/projects/esp-idf/en/v5.3.2/esp32s3/security/flash-encryption.html)
+     (release mode): the firmware and stored script can't be read out.
+   - Disable the ROM download mode and USB-JTAG (part of
+     the [security features guide](https://docs.espressif.com/projects/esp-idf/en/v5.3.2/esp32s3/security/security.html)).
+     After this the IDE's **Flash…** button can't reach the chip any more;
+     firmware updates need OTA, which TinyScan doesn't have yet.
+
+The ESP-IDF build already turns on stack canaries
+(`CONFIG_COMPILER_STACK_CHECK_MODE_NORM`). It also reboots, instead of only
+logging a warning, when the task watchdog sees a CPU kept busy for 5 s. The
+verifier makes a never-ending script impossible, so that means a firmware
+bug, and a reboot is the safe answer.
+
+## Running the IDE safely
+
+- Use the single-file IDE (`tinyscan-ide.html` from CI) or `node tools/serve.mjs`,
+  which listens on 127.0.0.1 only. Don't put the IDE folder on a shared web server
+  next to other pages: the editor's autosave lives in the browser's storage
+  for that site.
+- The single file has no network access at all (`connect-src 'none'`):
+  examples and firmware are inside it.
+- Before flashing, the IDE checks each firmware image against the SHA-256 in
+  `ide/firmware/manifest.json`. The vendored esptool-js is checked against
+  the published npm package by the test suite.
+
+## Review, December 2026
+
+Methods:
+- A read-through of the C runtime, the link protocol, the ESP-IDF and
+  Arduino ports, and the IDE.
+- libFuzzer with AddressSanitizer and UndefinedBehaviorSanitizer on the
+  image verifier and VM, and on the serial link: over 10 million inputs.
+  CI repeats both for 60 s on every push.
+- Hostile-input tests for the compiler, the link client and the dev server.
+
+| # | Where | Finding | Fix |
+|---|---|---|---|
+| 1 | VM (C and JS) | `ton`/`tof` with a preset near 2³¹ overflowed the elapsed time. In C that is undefined behaviour; in practice, and in the simulator, the timer wrapped negative and **never switched on**. `blink` had the same problem with huge periods. Found by the fuzzer. | Elapsed time saturates at the preset. C and JS give the same result (differential test). |
+| 2 | Link | No authentication: anyone with the USB port can stop the program, upload another or force outputs. | Optional write-protect input (above). The link stays open by default so the IDE works out of the box. |
+| 3 | Link | A half-received frame stayed in the buffer until more bytes arrived, so the next command could be misread. | The receiver drops a partial frame after 100 ms of silence. |
+| 4 | Arduino example | `ts_rt_config_t cfg;` was not zeroed, so a new optional field would have held garbage and been called. | `cfg = {}`; PORTING.md says to zero it. |
+| 5 | ESP-IDF build | No stack canaries; a CPU stuck for 5 s only logged a warning. | Stack check on; the task watchdog now panics, and a panic reboots. |
+| 6 | IDE compiler | Deeply nested brackets, `if`s or a very long expression overflowed the JavaScript stack. The source is autosaved, so the IDE then **failed on every start**. | Limits of 100 nesting levels and 1000 operators in a chain, with a clear error. Any stack overflow becomes a compile error. |
+| 7 | IDE editor | Error tooltips escaped `<>&` but not quotes inside an HTML attribute. Not reachable with today's messages. | Quotes escaped too. |
+| 8 | IDE | Damaged breakpoint data in browser storage stopped the IDE from starting. Opening a huge file froze the tab. | Breakpoints validated; files over 1 MB refused. |
+| 9 | IDE | No Content-Security-Policy. | Strict CSP: only the IDE's own files (single file: pinned by hash), no inline code, no other sites. |
+| 10 | IDE flasher | Firmware images were checked only by size; the manifest's paths and offsets were not checked. | SHA-256 per image; paths, offsets and hashes validated before anything is written. |
+| 11 | IDE link client | A short reply was read as zeros. | Replies shorter than the command needs are refused. |
+| 12 | `serve.mjs` | A request for `/%` crashed the server. Requests to any `Host` were answered, so a web page using DNS rebinding could read the IDE's files. No security headers. | Bad URLs give 400; only `localhost`/`127.0.0.1` are answered; path check after resolving; `nosniff`, `no-referrer`, `DENY` framing, GET/HEAD only. |
+| 13 | CI | Third-party actions used movable tags; the job token had default permissions. | Actions pinned to commit SHAs; `permissions: contents: read`; fuzz job added. |
+| 14 | Vendored esptool-js | — | Verified byte-identical to npm `esptool-js@0.7.1`; the hash is in its README and tested. |
+
+Known limits, by design:
+- The link is not encrypted or authenticated. The write-protect input is a
+  physical control, not a password.
+- A locked device still answers READ, so anyone with the port can see
+  variable values.
+- The CRC32 in an image detects damage, not tampering.
+
+## Fuzzing it yourself
+
+Needs clang with libFuzzer (Debian/Ubuntu: `clang libclang-rt-dev`).
+
+```bash
+make -C tests/fuzz run SECONDS=300
+```
+
+A crash leaves a `crash-…` file in `tests/fuzz/`; re-run one input with
+`./tests/fuzz/fuzz_image crash-…`.
+
+## Reporting a problem
+
+Please don't open a public issue for a security problem. Use **Report a
+vulnerability** on the repository's *Security* tab (GitHub private
+reporting). If that button isn't there, open an issue that asks for a
+private contact and leave out the details.

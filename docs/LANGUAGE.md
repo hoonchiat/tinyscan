@@ -114,7 +114,9 @@ condition are skipped on some cycles, and can then fire late. Evaluate them
 (and timers) at the top of `loop` and store the result in a variable. A timer should be used by
 only one call: the compiler warns if two calls share one. Timers advance by
 the real time measured between cycles, so they stay accurate if a cycle runs
-late.
+late. A timer's elapsed time stops at its preset, so any preset up to
+2147483647 ms works without overflowing; a preset of 0 or less is reached at
+once.
 
 ## Errors and warnings
 
@@ -122,3 +124,8 @@ The compiler stops at the first error and points at its line and column.
 Warnings cover variables that are never read, outputs that are never
 assigned, unused or shared timers, and conditions that are always true or
 always false.
+
+To keep the compiler (and the IDE, which compiles as you type) safe from
+pathological sources, brackets, unary operators and `if` blocks may nest at
+most 100 deep, and one expression may chain at most 1000 binary operators.
+Split longer expressions with a variable.

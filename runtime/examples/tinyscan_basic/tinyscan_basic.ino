@@ -19,6 +19,11 @@ static const uint8_t DO_PINS[] = { 13, 12, 8, 7 };
 static const uint8_t AI_PINS[] = { A0, A1 };
 static const uint8_t AO_PINS[] = { 9, 10 }; /* PWM capable pins */
 
+/* ---- optional write protection (a key switch or jumper to GND) ----
+ * Set to a pin number to refuse uploads and other changes from the IDE
+ * unless that pin is pulled LOW. -1 = off. See SECURITY.md. */
+#define PROTECT_PIN -1
+
 /* ---- memory given to the VM (this is all the RAM it uses) ---- */
 #if defined(ARDUINO_ARCH_AVR)
 #define PROG_MAX 384
@@ -83,6 +88,10 @@ uint16_t ts_hal_load(uint8_t *buf, uint16_t max)
 
 } /* extern "C" */
 
+#if PROTECT_PIN >= 0
+static int unlocked(void) { return digitalRead(PROTECT_PIN) == LOW; }
+#endif
+
 void setup()
 {
     Serial.begin(115200);
@@ -93,7 +102,7 @@ void setup()
     for (uint8_t i = 0; i < COUNT(DO_PINS); i++) { pinMode(DO_PINS[i], OUTPUT); digitalWrite(DO_PINS[i], LOW); }
     for (uint8_t i = 0; i < COUNT(AO_PINS); i++) pinMode(AO_PINS[i], OUTPUT);
 
-    ts_rt_config_t cfg;
+    ts_rt_config_t cfg = {}; /* zero every field, including the optional hooks */
     cfg.mem.vars = vars;
     cfg.mem.vars_max = VARS_MAX;
     cfg.mem.stack = stack_mem;
@@ -104,6 +113,10 @@ void setup()
     cfg.mem.n_ch[TS_IO_AO] = COUNT(AO_PINS);
     cfg.prog = prog;
     cfg.prog_max = PROG_MAX;
+#if PROTECT_PIN >= 0
+    pinMode(PROTECT_PIN, INPUT_PULLUP);
+    cfg.unlocked = unlocked;
+#endif
     ts_rt_init(&cfg);
 }
 

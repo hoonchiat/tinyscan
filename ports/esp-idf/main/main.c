@@ -290,6 +290,23 @@ static void storage_init(void)
     ESP_ERROR_CHECK(nvs_open("tinyscan", NVS_READWRITE, &nvs));
 }
 
+/* ------------------------------------------------------------------ protect */
+
+#if CONFIG_TINYSCAN_PROTECT_GPIO >= 0
+static int unlocked(void)
+{
+    return gpio_get_level(CONFIG_TINYSCAN_PROTECT_GPIO) == CONFIG_TINYSCAN_PROTECT_UNLOCK_LEVEL;
+}
+
+static void protect_init(void)
+{
+    /* No gpio_reset_pin: the pin may also be a DI slot (e.g. BOOT). */
+    gpio_set_direction(CONFIG_TINYSCAN_PROTECT_GPIO, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(CONFIG_TINYSCAN_PROTECT_GPIO,
+                       CONFIG_TINYSCAN_PROTECT_UNLOCK_LEVEL ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);
+}
+#endif
+
 /* ------------------------------------------------------------------ main */
 
 void app_main(void)
@@ -312,6 +329,10 @@ void app_main(void)
     cfg.mem.n_ch[TS_IO_AO] = N_AO + N_RGB;
     cfg.prog = prog;
     cfg.prog_max = CONFIG_TINYSCAN_PROG_MAX;
+#if CONFIG_TINYSCAN_PROTECT_GPIO >= 0
+    protect_init();
+    cfg.unlocked = unlocked;
+#endif
     ts_rt_init(&cfg);
 
     /* Waiting at most one tick (1 ms) for link bytes keeps the scan on time

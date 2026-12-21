@@ -32,6 +32,25 @@ menu "TinyScan"
         default 115200
         depends on TINYSCAN_LINK_UART || TINYSCAN_LINK_BOTH
 
+    config TINYSCAN_PROTECT_GPIO
+        int "Write-protect pin (-1 = off)"
+        default -1
+        range -1 48
+        help
+            Like a PLC's RUN/PROG key switch. When set, the board refuses
+            changes over the link (upload, run/stop, step, reset, force, set
+            value) unless this pin is at the unlock level. Monitoring still
+            works. Wire a key switch or jumper, or use the BOOT button
+            (GPIO0 on ESP32/S3, GPIO9 on C3/C6): then hold BOOT while you
+            click Upload. Read SECURITY.md: this stops casual changes, not
+            someone who can reflash the chip.
+
+    config TINYSCAN_PROTECT_UNLOCK_LEVEL
+        int "Level that unlocks (0 = pin pulled to GND)"
+        default 0
+        range 0 1
+        depends on TINYSCAN_PROTECT_GPIO >= 0
+
     config TINYSCAN_PROG_MAX
         int "Largest program accepted (bytes)"
         default 8192

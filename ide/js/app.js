@@ -11,6 +11,16 @@ import { SerialDevice, serialSupported, findPort } from './serial.js';
 const $ = (s) => document.querySelector(s);
 const STORE_KEY = 'tinyscan.source';
 const BP_KEY = 'tinyscan.breakpoints';
+const MAX_SOURCE_BYTES = 1 << 20;   // a source over 1 MB is not a TinyScan program
+
+// Saved breakpoints come from localStorage, which anything on this origin can
+// write: accept only an array of small line numbers.
+function loadBreakpoints() {
+  try {
+    const v = JSON.parse(localStorage.getItem(BP_KEY) ?? '[]');
+    return new Set(Array.isArray(v) ? v.filter((n) => Number.isInteger(n) && n > 0 && n < 1e6) : []);
+  } catch { return new Set(); }
+}
 
 const S = {
   build: null,            // last successful compile
@@ -24,7 +34,7 @@ const S = {
   paused: false,          // stopped mid-cycle at a breakpoint / step
   simMs: 0,
   speed: 1,
-  breakpoints: new Set(JSON.parse(localStorage.getItem(BP_KEY) ?? '[]')),
+  breakpoints: loadBreakpoints(),
   inputs: { di: new Int32Array(256), ai: new Int32Array(256) },
   outputs: { do: new Int32Array(256), ao: new Int32Array(256) },
   plot: new Set(),
@@ -218,7 +228,7 @@ async function devConnect(port = null) {
       }
     }
     const i = S.devInfo;
-    log(`connected: protocol ${i.proto}, max program ${i.progMax} B, ${i.varsMax} vars, stack ${i.stackMax}, IO DI${i.ch[0]} DO${i.ch[1]} AI${i.ch[2]} AO${i.ch[3]}, state ${STATE_NAMES[i.state]}`);
+    log(`connected: protocol ${i.proto}, max program ${i.progMax} B, ${i.varsMax} vars, stack ${i.stackMax}, IO DI${i.ch[0]} DO${i.ch[1]} AI${i.ch[2]} AO${i.ch[3]}, state ${STATE_NAMES[i.state]}${i.protected ? `, write-protected (${i.locked ? 'locked: changes refused' : 'unlocked now'})` : ''}`);
     // A known board with the same slot counts keeps its named slots (BOOT, LED_R …).
     let devBoard = matchBoard(i.ch, S.board);
     if (devBoard) log(`board profile: ${devBoard.name}`);
@@ -819,9 +829,10 @@ async function init() {
   $('#fileInput').onchange = async (e) => {
     const f = e.target.files[0];
     if (!f) return;
+    e.target.value = '';
+    if (f.size > MAX_SOURCE_BYTES) return log(`${f.name}: ${f.size} bytes is too big for a TinyScan source (limit ${MAX_SOURCE_BYTES}).`);
     editor.value = await f.text();
     localStorage.setItem(STORE_KEY, editor.value);
-    e.target.value = '';
     doCompile();
   };
   $('#btnSave').onclick = () => download(`${progName()}.tsn`, editor.value, 'text/plain');

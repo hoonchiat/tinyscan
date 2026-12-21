@@ -5,6 +5,7 @@
 //   . $IDF_PATH/export.sh
 //   node tools/build-firmware.mjs [--out DIR] [esp32s3 esp32c6 ...]
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,7 +40,8 @@ for (const t of targets) {
     .map(([off, file]) => {
       const name = file.split('/').pop();
       copyFileSync(join(build, file), join(dir, name));
-      return { offset: Number(off), path: `${t}/${name}`, size: readFileSync(join(dir, name)).length };
+      const data = readFileSync(join(dir, name));
+      return { offset: Number(off), path: `${t}/${name}`, size: data.length, sha256: createHash('sha256').update(data).digest('hex') };
     })
     .sort((a, b) => a.offset - b.offset);
   manifest.targets[t] = {

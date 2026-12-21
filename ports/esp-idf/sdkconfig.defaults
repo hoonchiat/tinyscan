@@ -9,3 +9,13 @@ CONFIG_LOG_DEFAULT_LEVEL_NONE=y
 # Don't mirror the console on the built-in USB port: that port can carry
 # the host link (TinyScan menu -> Host link).
 CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# Hardening (see SECURITY.md)
+# Stack-smashing protection on all code.
+CONFIG_COMPILER_STACK_CHECK_MODE_NORM=y
+# A main loop that stops running (stuck driver, starved idle task) makes the
+# task watchdog reset the chip, instead of only logging: outputs drop to
+# their power-on state and the stored program restarts.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y

@@ -18,6 +18,7 @@ static uint32_t cycles, last_us, max_us;
 static uint8_t rx_buf[TS_LINK_MAX + 3]; /* cmd len payload crc */
 static uint16_t rx_n;
 static uint8_t rx_sync;
+static uint32_t rx_last_ms;
 
 static uint8_t crc8(const uint8_t *p, uint16_t n)
 {
@@ -115,9 +116,15 @@ void ts_rt_poll(void)
 uint8_t ts_rt_state(void) { return state; }
 ts_vm_t *ts_rt_vm(void) { return &vm; }
 
+static int locked(void) { return cfg.unlocked && !cfg.unlocked(); }
+
 static void handle(uint8_t cmd, const uint8_t *p, uint8_t n)
 {
     uint8_t out[TS_LINK_MAX];
+    if (cmd != TS_CMD_INFO && cmd != TS_CMD_STATUS && cmd != TS_CMD_READ && locked()) {
+        reply_status(cmd, TS_E_LOCKED);
+        return;
+    }
     switch (cmd) {
     case TS_CMD_INFO:
         out[0] = TS_OK;
@@ -128,7 +135,8 @@ static void handle(uint8_t cmd, const uint8_t *p, uint8_t n)
         out[7] = cfg.mem.stack_max;
         memcpy(out + 8, cfg.mem.n_ch, TS_IO_KINDS);
         out[12] = state;
-        reply(cmd, out, 13);
+        out[13] = (uint8_t)((cfg.unlocked ? TS_INFO_PROTECTED : 0u) | (locked() ? TS_INFO_LOCKED : 0u));
+        reply(cmd, out, 14);
         return;
     case TS_CMD_STATUS:
         out[0] = TS_OK;
@@ -226,6 +234,11 @@ static void handle(uint8_t cmd, const uint8_t *p, uint8_t n)
 
 void ts_rt_rx(uint8_t b)
 {
+    uint32_t now = ts_hal_millis();
+    /* A gap inside a frame means the rest was lost: drop it, so a stray
+     * sync byte can't swallow the next real frame. */
+    if (rx_sync && now - rx_last_ms > TS_LINK_RX_TIMEOUT_MS) rx_sync = 0;
+    rx_last_ms = now;
     if (!rx_sync) {
         if (b == TS_LINK_SYNC) { rx_sync = 1; rx_n = 0; }
         return;

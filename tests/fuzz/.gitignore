@@ -1,0 +1,8 @@
+fuzz_image
+fuzz_link
+corpus/
+crash-*
+leak-*
+timeout-*
+oom-*
+*.log

@@ -46,10 +46,15 @@ export async function flashFirmware(port, manifest, { log = () => {}, onProgress
     onProgress(0, 'Loading firmware images…');
     const fileArray = [];
     for (const f of info.files) {
+      checkEntry(f);
       const r = await fetch(base + f.path, { cache: 'no-cache' });
       if (!r.ok) throw new Error(`could not load ${f.path} (${r.status})`);
       const data = new Uint8Array(await r.arrayBuffer());
       if (f.size && data.length !== f.size) throw new Error(`${f.path} has the wrong size (${data.length}, expected ${f.size})`);
+      // The manifest pins every image by SHA-256: a damaged or swapped .bin
+      // is refused before anything is written to the chip.
+      const hash = await sha256Hex(data);
+      if (hash !== f.sha256) throw new Error(`${f.path} does not match its SHA-256 in the manifest; not flashing it`);
       fileArray.push({ address: f.offset, data });
     }
     const total = fileArray.reduce((n, f) => n + f.data.length, 0);
@@ -108,4 +113,18 @@ export function md5Hex(bytes) {
     a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
   }
   return [a0, b0, c0, d0].map((x) => [0, 8, 16, 24].map((s) => ((x >>> s) & 0xff).toString(16).padStart(2, '0')).join('')).join('');
+}
+
+// A manifest entry must name a file inside the firmware folder, at a
+// sector-aligned offset, with a SHA-256 to check it against.
+function checkEntry(f) {
+  const ok = typeof f.path === 'string' && /^[\w-]+\/[\w.-]+\.bin$/.test(f.path) && !f.path.includes('..')
+    && Number.isInteger(f.offset) && f.offset >= 0 && f.offset % 4096 === 0 && f.offset < 0x1000000
+    && typeof f.sha256 === 'string' && /^[0-9a-f]{64}$/.test(f.sha256);
+  if (!ok) throw new Error(`the firmware manifest has a bad entry (${JSON.stringify(f).slice(0, 120)}); not flashing`);
+}
+
+async function sha256Hex(data) {
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
+  return Array.from(h, (b) => b.toString(16).padStart(2, '0')).join('');
 }

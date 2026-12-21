@@ -99,6 +99,21 @@ function parse(toks) {
     return fail(`expected ${what}, found ${desc(peek())}`);
   };
 
+  // Nesting limits: deep recursion would overflow the JS stack (in the parser
+  // or the code generator), and a saved source that crashes the compiler
+  // would break the IDE on every start.
+  const MAX_NEST = 100, MAX_DEPTH = 1000;
+  let nest = 0;
+  const deeper = (fn) => {
+    if (++nest > MAX_NEST) fail(`nested too deeply (more than ${MAX_NEST} levels of brackets, operators or if-blocks)`);
+    try { return fn(); } finally { nest--; }
+  };
+  const node = (n) => {
+    n.d = 1 + Math.max(n.a?.d ?? 0, n.b?.d ?? 0, n.e?.d ?? 0);
+    if (n.d > MAX_DEPTH) fail(`expression too long (more than ${MAX_DEPTH} operators in a chain): split it with a variable`, n);
+    return n;
+  };
+
   const prog = { name: null, cycle: null, decls: [], init: null, loop: null };
 
   if (isKw('program')) { next(); prog.name = expectId('a program name').v; }
@@ -167,7 +182,8 @@ function parse(toks) {
     if (isKw('int') || isKw('bool')) return next().v;
     return fail(`expected a type (int or bool), found ${desc(peek())}`);
   }
-  function parseBlock(enders) {
+  function parseBlock(enders) { return deeper(() => parseBlockInner(enders)); }
+  function parseBlockInner(enders) {
     const body = [];
     while (!(is('kw') && enders.includes(peek().v))) {
       if (is('eof')) fail(`missing 'end'`);
@@ -206,12 +222,12 @@ function parse(toks) {
   }
 
   // precedence climbing, lowest first
-  function parseExpr() { return parseBinary(0); }
+  function parseExpr() { return deeper(() => parseBinary(0)); }
   function parseBinary(level) {
     const LEVELS = [['or'], ['and'], null /* not */, ['==', '!=', '<', '<=', '>', '>='], ['|', '^'], ['&'], ['<<', '>>'], ['+', '-'], ['*', '/', '%']];
     if (level >= LEVELS.length) return parseUnary();
     if (LEVELS[level] === null) {
-      if (isKw('not')) { const t = next(); return { k: 'un', op: 'not', e: parseBinary(level), line: t.line, col: t.col }; }
+      if (isKw('not')) { const t = next(); return node({ k: 'un', op: 'not', e: deeper(() => parseBinary(level)), line: t.line, col: t.col }); }
       return parseBinary(level + 1);
     }
     let a = parseBinary(level + 1);
@@ -220,15 +236,15 @@ function parse(toks) {
       if ((t.t === 'op' || t.t === 'kw') && LEVELS[level].includes(t.v)) {
         next();
         const b = parseBinary(level + 1);
-        a = { k: 'bin', op: t.v, a, b, line: t.line, col: t.col };
+        a = node({ k: 'bin', op: t.v, a, b, line: t.line, col: t.col });
         if (level === 3 && LEVELS[3].includes(peek().v) && peek().t === 'op') fail('chained comparison like a < b < c is not allowed; use (a < b) and (b < c)');
       } else return a;
     }
   }
   function parseUnary() {
     const t = peek();
-    if (isOp('-') || isOp('~')) { next(); return { k: 'un', op: t.v, e: parseUnary(), line: t.line, col: t.col }; }
-    if (isKw('not')) { next(); return { k: 'un', op: 'not', e: parseUnary(), line: t.line, col: t.col }; }
+    if (isOp('-') || isOp('~')) { next(); return node({ k: 'un', op: t.v, e: deeper(parseUnary), line: t.line, col: t.col }); }
+    if (isKw('not')) { next(); return node({ k: 'un', op: 'not', e: deeper(parseUnary), line: t.line, col: t.col }); }
     return parsePrimary();
   }
   function parsePrimary() {
@@ -305,6 +321,8 @@ export function compile(src, board = DEFAULT_BOARD) {
     const out = generate(prog, board, warn);
     return { ok: true, errors: [], warnings, ...out };
   } catch (e) {
+    // Belt and braces: never let a source text crash the compiler.
+    if (e instanceof RangeError) e = new CompileError('program too complex for the compiler', 1, 1);
     if (!(e instanceof CompileError)) throw e;
     errors.push({ severity: 'error', msg: e.message, line: e.line, col: e.col });
     return { ok: false, errors, warnings };

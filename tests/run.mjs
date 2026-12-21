@@ -75,8 +75,52 @@ await t('bundled ESP32 firmware: manifest, image files and MD5', async () => {
       const d = readFileSync(join(fw, f.path));
       eq(d.length, f.size, `${f.path} size`);
       if (f.offset !== 0x8000) eq(d[0], 0xe9, `${f.path} is an ESP image`);
+      eq(createHash('sha256').update(d).digest('hex'), f.sha256, `${f.path} sha256`);
     }
   }
+});
+
+await t('link refuses short or garbled device replies', async () => {
+  const { frame } = await import('../ide/js/protocol.js');
+  const reply = (cmd, payload) => frame(cmd | 0x80, payload);
+  let answer;
+  const tr = { write: () => { queueMicrotask(() => link.receive(answer)); } };
+  const link = new Link(tr, { timeoutMs: 200 });
+  const codeOf = (p) => p.then(() => 'ok', (e) => e.code);
+  answer = reply(0x0a, [0, 2, 0]);                         // STATUS cut short
+  eq(await codeOf(link.status()), -2, 'short STATUS');
+  answer = reply(0x07, [0, 1, 2, 3]);                      // READ of 2 vars with 3 data bytes
+  eq(await codeOf(link.readVars(0, 2)), -2, 'short READ');
+  answer = reply(0x01, []);                                // empty reply
+  eq(await codeOf(link.info()), -2, 'empty INFO');
+  answer = Uint8Array.from([0xa5, 0x81, 200, ...Array(300).fill(0xa5)]); // junk: bad lengths, no valid frame
+  eq(await codeOf(link.info()), -1, 'junk times out');
+  ok(link.rx.length <= 132, `rx buffer stays bounded (${link.rx.length})`);
+  answer = reply(0x01, [0, 1, 1, 0, 16, 0, 1, 32, 4, 4, 2, 2, 0]); // 13-byte INFO from older firmware
+  eq((await link.info()).locked, false, 'old INFO accepted');
+});
+
+await t('vendored esptool-js is the published 0.7.1 bundle', async () => {
+  const { createHash } = await import('node:crypto');
+  const want = /`([0-9a-f]{64})`/.exec(readFileSync(join(root, 'ide/vendor/esptool-js/README.md'), 'utf8'))[1];
+  eq(createHash('sha256').update(readFileSync(join(root, 'ide/vendor/esptool-js/esptool.js'))).digest('hex'), want);
+});
+
+await t('hostile sources give errors, not compiler crashes', () => {
+  const wrap = (body) => `program p\ncycle 10ms\nvar a = 0\nvar b = false\nloop\n${body}\nend\n`;
+  const cases = [
+    ['a = ' + '('.repeat(20000) + '1' + ')'.repeat(20000), /nested too deeply/],
+    ['if a == 0 then\n'.repeat(5000) + 'a = 1\n' + 'end\n'.repeat(5000), /nested too deeply/],
+    ['a = ' + Array(60000).fill('a').join(' + '), /expression too long/],
+    ['a = ' + '- '.repeat(30000) + 'a', /nested too deeply/],
+    ['b = ' + 'not '.repeat(30000) + 'b', /nested too deeply/],
+  ];
+  for (const [body, re] of cases) {
+    const r = compile(wrap(body));
+    ok(!r.ok && re.test(r.errors[0].msg), `${body.slice(0, 20)}…: ${r.errors[0]?.msg}`);
+  }
+  ok(compile(wrap('a = ' + '('.repeat(90) + 'a' + ')'.repeat(90))).ok, '90 brackets still fine');
+  ok(compile(wrap('a = ' + Array(900).fill('a').join(' + '))).ok, '900-term sum still fine');
 });
 
 await t('single-file IDE build embeds everything', () => {
@@ -397,6 +441,29 @@ if (haveHost) {
       const stim = randomStim(r, 400, rand);
       eq(cTrace(r, stim, 400, f), jsTrace(r, stim, 400), f);
     }
+  });
+
+  await t('C VM == JS VM: timers saturate at extreme presets (no overflow)', () => {
+    const r = build(`cycle 65535ms
+input pt : int @ AI0
+input x : bool @ DI0
+output a : bool @ DO0
+output b : bool @ DO1
+output c : bool @ DO2
+timer t0, t1, t2
+loop
+  a = ton(t0, x, pt)
+  b = tof(t1, x, pt)
+  c = blink(t2, pt)
+end
+`);
+    const stim = [];
+    const pts = [2147483647, -2147483648, 2147483646, 65535, 65534, 1, 0, -1, 131070, 2147418112];
+    pts.forEach((v, k) => {
+      stim.push({ cyc: k * 40, kind: 'AI', chan: 0, val: v });
+      for (let i = 0; i < 40; i += 7) stim.push({ cyc: k * 40 + i, kind: 'DI', chan: 0, val: (i / 7) & 1 });
+    });
+    eq(cTrace(r, stim, 400, 'timers'), jsTrace(r, stim, 400));
   });
 
   await t('C VM == JS VM on 300 random programs', () => {

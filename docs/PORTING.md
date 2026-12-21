@@ -23,12 +23,17 @@ ts_rt_config_t cfg = {
              .n_ch = { 8 /*DI*/, 8 /*DO*/, 4 /*AI*/, 2 /*AO*/ } },
     .prog = prog, .prog_max = sizeof prog,
 };
+/* optional: cfg.unlocked = key_switch_in_prog;  (refuse changes unless it returns 1) */
 ts_rt_init(&cfg);
 for (;;) {
     while (uart_has_byte()) ts_rt_rx(uart_get_byte());
     ts_rt_poll();      /* runs a scan when one is due */
 }
 ```
+
+Zero the whole `ts_rt_config_t` (an initializer like the one above, or
+`memset`) so optional fields you don't use, such as `unlocked`, are NULL.
+`unlocked` is a write-protect hook: see [SECURITY.md](../SECURITY.md).
 
 Beyond those buffers the runtime keeps about 260 bytes of static state (the
 VM struct, a force table and the link's receive buffer), and the link needs
