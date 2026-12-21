@@ -79,7 +79,8 @@ addModule('js/app.js');
 
 // ---------------------------------------------------------------- assets
 const assets = {}; // path -> { t: text } or { b: base64 }
-const walk = (dir) => readdirSync(join(ide, dir)).flatMap((f) => {
+// sorted: readdir order depends on the file system, and the output must not
+const walk = (dir) => readdirSync(join(ide, dir)).sort().flatMap((f) => {
   const p = posix.join(dir, f);
   return statSync(join(ide, p)).isDirectory() ? walk(p) : [p];
 });
