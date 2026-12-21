@@ -7,7 +7,7 @@
           "offset": 0,
           "path": "esp32s3/bootloader.bin",
           "size": 21648,
-          "sha256": "34f3674abdf5de667c66da96fd6129548a846e4694d42c8253c06a265a5a33e7"
+          "sha256": "7f28e8f8c84b566840ef4789b2c3cbeceac933cebfbbc07218c79456cee32398"
         },
         {
           "offset": 32768,
@@ -18,8 +18,8 @@
         {
           "offset": 65536,
           "path": "esp32s3/tinyscan_esp.bin",
-          "size": 263232,
-          "sha256": "fec42776db8a50061b07f8d35f2f7f23950ff589fe0018d35b9a9fbc51875f0b"
+          "size": 300176,
+          "sha256": "2d86f26a62e8f5f985a4cfe796de0efb9e964c226cd23eb8c264139960c7416a"
         }
       ],
       "flashMode": "dio",
@@ -33,7 +33,7 @@
           "offset": 0,
           "path": "esp32c6/bootloader.bin",
           "size": 22256,
-          "sha256": "03ddd49432a0b8a81799904da55e0659dd71d5a75161c0abd6e6b74b1fc5c161"
+          "sha256": "c30e5e7b72ca852eaf5ca5c25d101f6beb7a26254f592fd9b66b2e435ba021fd"
         },
         {
           "offset": 32768,
@@ -44,8 +44,8 @@
         {
           "offset": 65536,
           "path": "esp32c6/tinyscan_esp.bin",
-          "size": 204960,
-          "sha256": "5f5f175f689d8e3f3d708a0f40603cf13654e085e897d1886d89d7553d32877c"
+          "size": 251408,
+          "sha256": "de3c76676848a099ea623d594f133d68f22f09247dc09aaf6e570766c4d834fd"
         }
       ],
       "flashMode": "dio",
@@ -54,7 +54,7 @@
     }
   },
   "firmware": "TinyScan ESP-IDF port",
-  "baseCommit": "b041471",
+  "baseCommit": "97d4c75",
   "built": "2026-12-21",
   "idf": "ESP-IDF v5.3.2"
 }
