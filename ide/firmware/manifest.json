@@ -16,7 +16,7 @@
         {
           "offset": 65536,
           "path": "esp32s3/tinyscan_esp.bin",
-          "size": 245648
+          "size": 261200
         }
       ],
       "flashMode": "dio",
@@ -39,7 +39,7 @@
         {
           "offset": 65536,
           "path": "esp32c6/tinyscan_esp.bin",
-          "size": 194048
+          "size": 202992
         }
       ],
       "flashMode": "dio",
@@ -48,7 +48,7 @@
     }
   },
   "firmware": "TinyScan ESP-IDF port",
-  "baseCommit": "9078b8f",
+  "baseCommit": "68b2856",
   "built": "2026-12-21",
   "idf": "ESP-IDF v5.3.2"
 }
