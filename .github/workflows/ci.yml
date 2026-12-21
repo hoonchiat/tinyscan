@@ -30,6 +30,11 @@ jobs:
         run: node tools/gen-io-doc.mjs && git diff --exit-code docs/IO_MAP.md
       - name: Single-file IDE
         run: node tools/build-single.mjs
+      - name: The committed tinyscan-ide.html is current
+        run: |
+          # the build is deterministic apart from its commit/date line
+          cmp -s <(grep -v 'name="tinyscan-build"' dist/tinyscan-ide.html) <(grep -v 'name="tinyscan-build"' tinyscan-ide.html) ||
+            echo "::warning::tinyscan-ide.html is out of date: run node tools/build-single.mjs --out tinyscan-ide.html"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tinyscan-ide

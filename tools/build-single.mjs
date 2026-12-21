@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 // Packs the IDE into one self-contained HTML file: scripts, styles, examples,
-// esptool-js and the ESP32-S3/C6 firmware. Open it straight from disk
+// esptool-js and the bundled firmware (ESP32-S3/C6, STM32F103, GD32F303). Open it straight from disk
 // (file://) in Chrome or Edge; no server and no internet needed.
 //
 //   node tools/build-single.mjs [--out FILE] [--no-firmware]
+//
+// The repository keeps a built copy at tinyscan-ide.html, for download:
+//   node tools/build-single.mjs --out tinyscan-ide.html
+// CI warns when it is out of date. A release gets one attached (release.yml).
 //
 // No bundler needed: our modules only use `import { … } from './x.js'`,
 // line-start `export`, and one dynamic import(). Each module becomes an async

@@ -1,0 +1,26 @@
+name: release
+# When a release is published, build the single-file IDE from the release's
+# tag and attach it to the release as tinyscan-ide.html.
+on:
+  release:
+    types: [published]
+# Only this workflow can write, and only to releases (assets).
+permissions:
+  contents: write
+jobs:
+  ide:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.release.tag_name }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Build tinyscan-ide.html
+        run: node tools/build-single.mjs
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" dist/tinyscan-ide.html --clobber --repo "$GITHUB_REPOSITORY"

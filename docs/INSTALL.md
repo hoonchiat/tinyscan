@@ -36,19 +36,26 @@ Contents
 ### Easiest: the single-file IDE
 
 `tinyscan-ide.html` is the whole IDE in one file, with the examples and the
-ESP32-S3/C6 firmware inside. Save it anywhere and double-click it: it opens in
+firmware for ESP32-S3/C6 and STM32F103/GD32F303 inside. Save it anywhere and double-click it: it opens in
 your browser from disk, with no server, no install and no internet. For
 uploading and flashing, open it in **Chrome or Edge** (if another browser is
 your default: right-click → *Open with*).
 
-Get it in either of two ways:
+Get it in any of these ways:
 
-- From GitHub: the repository's **Actions** tab → the latest green **ci** run
-  → **Artifacts** → *tinyscan-ide* (a ZIP holding the file; needs a GitHub
-  login).
+- From the repository: open
+  [tinyscan-ide.html](https://github.com/hoonchiat/tinyscan/blob/main/tinyscan-ide.html)
+  on GitHub and click the **Download raw file** button (↓ at the top right of
+  the file view). Save it, then double-click the saved file. (Opening the
+  *Raw* link in the browser shows the source text instead of the IDE.)
+- From a release: the [Releases](https://github.com/hoonchiat/tinyscan/releases)
+  page has `tinyscan-ide.html` as an asset of each release.
 - Build it from the code (needs Node.js): `node tools/build-single.mjs`
   writes `dist/tinyscan-ide.html`. Add `--no-firmware` for a smaller file
-  (about 420 KB instead of 1.1 MB) without **Flash…** support.
+  (about 420 KB instead of 1.4 MB) without **Flash…** support.
+
+The copy in the repository is rebuilt with each change to the IDE; it is the
+same as `dist/tinyscan-ide.html` built from that commit.
 
 Your program is kept in the browser between visits, as with the served IDE.
 To change the IDE itself, work on the files in `ide/` with the server below,
