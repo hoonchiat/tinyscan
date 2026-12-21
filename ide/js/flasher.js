@@ -24,6 +24,11 @@ export async function flashFirmware(port, manifest, { log = () => {}, onProgress
     writeLine: (s) => log(s),
     write: (s) => log(s),
   };
+  // An open port (our debug link, a serial monitor, another tab) can't be
+  // opened again, and esptool-js would then wait for it forever.
+  if (port.readable || port.writable) {
+    throw new Error('this serial port is already open (in the IDE\'s Device link or another program). Disconnect it first');
+  }
   const transport = new Transport(port, trace);
   const loader = new ESPLoader({ transport, baudrate, romBaudrate: 115200, terminal });
   tweakLoader?.(loader); // test hook (QEMU), see ports/esp-idf/qemu_flash_test.mjs
@@ -65,7 +70,9 @@ export async function flashFirmware(port, manifest, { log = () => {}, onProgress
     await loader.after('hard_reset');
     return { chip, target, description };
   } finally {
-    try { await transport.disconnect(); } catch { /* already closed */ }
+    // transport.disconnect() waits for the streams to unlock: don't let a stuck
+    // port hang the dialog.
+    await Promise.race([transport.disconnect().catch(() => {}), new Promise((r) => setTimeout(r, 3000))]);
   }
 }
 

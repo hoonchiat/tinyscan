@@ -7,6 +7,7 @@ export class SerialDevice {
   // port: an already-granted SerialPort (e.g. after flashing); otherwise ask the user.
   async connect(baudRate = 115200, port = null) {
     this.port = port ?? await navigator.serial.requestPort();
+    this.closing = false;
     await this.port.open({ baudRate });
     this.writer = this.port.writable.getWriter();
     this.link = new Link({ write: (b) => this.writer.write(b) });
@@ -17,27 +18,36 @@ export class SerialDevice {
   }
 
   async readLoop() {
-    while (this.port?.readable) {
+    // One reader for as long as the stream lasts. Take a new one only after a
+    // line error (noise, a break): those end the stream but the port stays open.
+    // Never loop on "done": port.readable would hand out a fresh stream and the
+    // loop could spin (and freeze the page) or keep the port locked.
+    while (!this.closing && this.port?.readable) {
       this.reader = this.port.readable.getReader();
+      let retry = false;
       try {
         for (;;) {
           const { value, done } = await this.reader.read();
           if (done) break;
           if (value) this.link.receive(value);
         }
-      } catch {
-        break;
+      } catch (e) {
+        retry = ['BreakError', 'FramingError', 'ParityError', 'BufferOverrunError'].includes(e?.name);
       } finally {
         this.reader.releaseLock();
       }
+      if (!retry) break;
+      await new Promise((r) => setTimeout(r, 10));
     }
     this.onDisconnect?.();
   }
 
   async disconnect() {
+    this.closing = true;
     try { await this.reader?.cancel(); } catch { /* ignore */ }
+    await this.reading;
     try { this.writer?.releaseLock(); } catch { /* ignore */ }
-    try { await this.port?.close(); } catch { /* ignore */ }
+    try { await this.port?.close(); } catch (e) { console.warn('serial close failed:', e); }
     this.port = null;
   }
 }

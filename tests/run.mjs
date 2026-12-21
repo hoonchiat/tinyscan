@@ -89,6 +89,36 @@ await t('single-file IDE build embeds everything', () => {
   for (const f of ['examples/rgb.tsn', 'firmware/manifest.json', 'firmware/esp32s3/tinyscan_esp.bin', 'firmware/esp32c6/bootloader.bin']) ok(html.includes(JSON.stringify(f)), `embeds ${f}`);
 });
 
+await t('serial link: disconnect closes the port; flasher refuses an open port', async () => {
+  // Chrome's SerialPort: after a cancel, `readable` hands out a fresh stream,
+  // and close() fails while a stream is locked.
+  class FakePort {
+    state = 'closed'; r = null; w = null;
+    getInfo() { return {}; }
+    async open() { if (this.state !== 'closed') throw new Error('already open'); this.state = 'open'; }
+    get readable() {
+      if (this.r || this.state !== 'open') return this.r;
+      return (this.r = new ReadableStream({ pull: () => new Promise(() => {}), cancel: () => { this.r = null; } }));
+    }
+    get writable() { return this.state !== 'open' ? null : (this.w ??= new WritableStream()); }
+    async close() {
+      if (this.r?.locked || this.w?.locked) throw new TypeError('locked');
+      this.r = this.w = null; this.state = 'closed';
+    }
+  }
+  const { SerialDevice } = await import('../ide/js/serial.js');
+  const { flashFirmware } = await import('../ide/js/flasher.js');
+  const port = new FakePort();
+  const dev = new SerialDevice();
+  await dev.connect(115200, port);
+  await dev.disconnect();
+  eq(port.state, 'closed', 'port closed after disconnect');
+  await port.open();
+  let msg = '';
+  await flashFirmware(port, { targets: {} }).catch((e) => { msg = e.message; });
+  ok(/already open/.test(msg), `flasher error: ${msg}`);
+});
+
 await t('every program in the user guide compiles cleanly', () => {
   const md = readFileSync(join(root, 'docs/USER_GUIDE.md'), 'utf8');
   const blocks = [...md.matchAll(/```tinyscan\n([\s\S]*?)```/g)].map((m) => m[1]);
