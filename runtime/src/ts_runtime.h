@@ -31,8 +31,17 @@ typedef struct {
      * set value) are refused with TS_E_LOCKED unless it returns non-zero.
      * Monitoring (INFO, STATUS, READ) always works. NULL = never locked. */
     int (*unlocked)(void);
+    /* How often changed retained variables are saved, in ms. 0 = TS_RETAIN_SAVE_MS. */
+    uint32_t retain_ms;
 } ts_rt_config_t;
 
+/* Retained variables are saved this often, when they have changed (and on
+ * stop, reset and before a new program is written). Each save is a write
+ * to flash/EEPROM: keep it long enough for the storage to last. A port can
+ * set its own interval in ts_rt_config_t.retain_ms. */
+#ifndef TS_RETAIN_SAVE_MS
+#define TS_RETAIN_SAVE_MS 60000u
+#endif
 #define TS_LINK_RX_TIMEOUT_MS 100u /* a frame must arrive without gaps longer than this */
 #define TS_INFO_PROTECTED 0x01u    /* INFO flags: write protection configured */
 #define TS_INFO_LOCKED    0x02u    /*             ... and changes refused now */

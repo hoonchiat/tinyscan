@@ -11,7 +11,26 @@ uint32_t ts_hal_micros(void);                                 /* only used for s
 void     ts_hal_tx(const uint8_t *buf, uint16_t len);         /* send bytes to the host  */
 int      ts_hal_store(const uint8_t *img, uint16_t len);      /* persist, 0 = ok         */
 uint16_t ts_hal_load(uint8_t *buf, uint16_t max);             /* at boot: length or 0    */
+/* retained variables (1.1): n cells saved under a layout key */
+int      ts_hal_retain_load(int32_t *cells, uint16_t n, uint32_t key); /* 1 = restored */
+int      ts_hal_retain_save(const int32_t *cells, uint16_t n, uint32_t key); /* 0 = ok */
 ```
+
+`ts_hal_retain_load` fills `cells` and returns 1 only if it has a valid
+record saved with the same `n` and `key`; otherwise it returns 0 and the
+program's initial values are used. `ts_hal_retain_save` must not leave the
+old record unreadable if power fails halfway: write the new record next to
+the old one and mark it valid last, or keep two copies. The runtime calls
+it only when the values changed, every `cfg.retain_ms` ms (0 =
+`TS_RETAIN_SAVE_MS`, one minute) and on stop, reset and upload, so pick an
+interval the storage can take: see the wear table in the
+[user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain).
+`ports/stm32/retain_log.h` is a power-safe log for NOR flash pages, the
+Arduino sketch keeps a ring of EEPROM slots, and the ESP-IDF port uses NVS.
+A port without storage returns 0 from load and 0 from save; the values then
+survive a RESET command but not a power cut. `TS_RETAIN_MAX` (64 cells, 16
+on AVR) sets how many cells a program may retain and the size of the
+buffer a port needs.
 
 Keep to the standard IO meanings ([IO_MAP.md](IO_MAP.md)) so programs
 move between boards unchanged:
@@ -51,7 +70,7 @@ Zero the whole `ts_rt_config_t` (an initializer like the one above, or
 `memset`) so optional fields you don't use, such as `unlocked`, are NULL.
 `unlocked` is a write-protect hook: see [SECURITY.md](../SECURITY.md).
 
-Beyond those buffers the runtime keeps about 320 bytes of static state (the
+Beyond those buffers the runtime keeps about 340 bytes of static state (the
 VM struct, a force table and the link's receive buffer), and the link needs
 about 300 bytes of stack while it handles a command. Making the buffers smaller limits the size of
 program the device accepts. The IDE reads the limits with INFO and refuses to
@@ -77,18 +96,18 @@ it pulls from libgcc and libm:
 
 | Build | Cortex-M4F (GD32F303, STM32F4) | Cortex-M3 (STM32F103) | AVR (ATmega328P) |
 |---|---|---|---|
-| everything | 42 KB | 44 KB | 18.6 KB (no `double` on AVR) |
-| no `double` | 21.8 KB | 24.2 KB | same |
-| no `double`, no math | 11.3 KB | | |
-| `float` and math, no 64-bit ints | | | 14.5 KB |
-| 64-bit ints, no floats | 7.9 KB | | |
-| 32-bit ints only | 6.3 KB | 6.2 KB | 9.8 KB |
+| everything | 42.8 KB | 44.3 KB | 19.9 KB (no `double` on AVR) |
+| no `double` | 22.4 KB | 24.8 KB | same |
+| no `double`, no math | 11.8 KB | 12.7 KB | |
+| `float` and math, no 64-bit ints | | | 15.7 KB |
+| 64-bit ints, no floats | 8.4 KB | 8.3 KB | |
+| 32-bit ints only | 6.9 KB | 6.8 KB | 11.1 KB |
 
 Most of the "everything" size is the double-precision math library. RAM
 is only the buffers you give the runtime plus under 1 KB: an 8 KB
 program buffer with 1024 variables and a 64-cell stack is about 13 KB, so
-a part with 64 KB of RAM has plenty left. Numbers measured with GCC 13
-(arm-none-eabi) and avr-gcc 7.3.
+a part with 64 KB of RAM has plenty left. Numbers measured for 1.1 with
+GCC 13 (arm-none-eabi) and avr-gcc 7.3.
 
 To run a fixed program without the link, compile it with **Export → C header**
 in the IDE and call `ts_load()`, `ts_reset()`, then `ts_cycle(&vm, dt_ms)`

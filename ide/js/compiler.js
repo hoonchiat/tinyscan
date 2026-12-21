@@ -1,7 +1,9 @@
 // TinyScan compiler: source text -> bytecode image (+ debug info).
 // Pure ES module, used by the IDE and by the node tools/tests.
 
-import { OP, OP_STACK, IO, IO_NAMES, IMAGE_VERSION, HEADER_SIZE, crc32, CALL_MAX, STEP_MAX } from './opcodes.js';
+import {
+  OP, OP_STACK, IO, IO_NAMES, IMAGE_VERSION, IMAGE_VERSION_MIN, HEADER_SIZE, EXT_SIZE, RETAIN_MAX, crc32, CALL_MAX, STEP_MAX,
+} from './opcodes.js';
 import {
   T, T_CELLS, X, UO, F, xbin as nxbin, xun as nxun, cvt as ncvt, toCells, typeFeature, xbinFeature, xunFeature,
 } from './num.js';
@@ -17,8 +19,11 @@ const cellsOf = (t) => (t === 'bool' ? 1 : t === 'void' ? 0 : T_CELLS[TCODE[t]])
 export const KEYWORDS = new Set([
   'program', 'cycle', 'input', 'output', 'var', 'const', 'timer', 'init', 'loop', 'end',
   'if', 'then', 'elsif', 'else', 'and', 'or', 'not', 'true', 'false',
-  ...TYPE_WORDS, 'pwm', 'func', 'return', 'switch', 'case',
+  ...TYPE_WORDS, 'pwm', 'func', 'return', 'switch', 'case', 'for', 'retain',
 ]);
+// Words with a meaning only in one place ('for i = 0 to 9 step 2'): still
+// usable as names elsewhere.
+export const CONTEXT_WORDS = new Set(['to', 'step']);
 
 // Built-in functions (for the compiler, the editor's highlighting and help).
 export const BUILTINS = {
@@ -129,7 +134,7 @@ export function lex(src) {
     }
     const two = src.substr(i, 2);
     if (['==', '!=', '<=', '>=', '<<', '>>', '..'].includes(two)) { toks.push({ t: 'op', v: two, line: l, col: cc, len: 2 }); adv(2); continue; }
-    if ('+-*/%&|^~<>=(),:@'.includes(c)) { toks.push({ t: 'op', v: c, line: l, col: cc, len: 1 }); adv(); continue; }
+    if ('+-*/%&|^~<>=(),:@[]'.includes(c)) { toks.push({ t: 'op', v: c, line: l, col: cc, len: 1 }); adv(); continue; }
     throw new CompileError(`unexpected character '${c}'`, l, cc);
   }
   toks.push({ t: 'eof', v: '<end of file>', line, col, len: 0 });
@@ -168,7 +173,7 @@ function parse(toks, { prelude = false } = {}) {
     try { return fn(); } finally { nest--; }
   };
   const node = (n) => {
-    n.d = 1 + Math.max(n.a?.d ?? 0, n.b?.d ?? 0, n.e?.d ?? 0);
+    n.d = 1 + Math.max(n.a?.d ?? 0, n.b?.d ?? 0, n.e?.d ?? 0, n.idx?.d ?? 0);
     if (n.d > MAX_DEPTH) fail(`expression too long (more than ${MAX_DEPTH} operators in a chain): split it with a variable`, n);
     return n;
   };
@@ -198,7 +203,11 @@ function parse(toks, { prelude = false } = {}) {
       if (isOp('=')) { next(); init = parseExpr(); }
       prog.decls.push({ k: kind, name: names[0].v, tok: names[0], ty, io: m ? IO[m[1]] : null, chan: m ? Number(m[2]) : 0, slotTok, init });
     } else if (isKw('var')) {
-      prog.decls.push(...parseVar());
+      prog.decls.push(...parseVar(true));
+    } else if (isKw('retain')) {
+      next();
+      if (!isKw('var')) fail(`expected 'var' after 'retain' (retain var name : type), found ${desc(peek())}`);
+      prog.decls.push(...parseVar(true).map((d) => ({ ...d, retain: tok })));
     } else if (isKw('const')) {
       next();
       const n = expectId('a constant name');
@@ -241,14 +250,35 @@ function parse(toks, { prelude = false } = {}) {
     if (allowPwm && isKw('pwm')) return next().v;
     return fail(`expected a type (${TYPE_WORDS.join(', ')}${allowPwm ? ', pwm' : ''}), found ${desc(peek())}`);
   }
-  function parseVar() {
+  function parseVar(top = false) {
     const tok = next();
     const names = parseNames();
-    let ty = null, init = null;
-    if (isOp(':')) { next(); ty = parseType(); }
-    if (isOp('=')) { next(); init = parseExpr(); }
+    let ty = null, init = null, size = null;
+    if (isOp(':')) {
+      next();
+      ty = parseType();
+      if (isOp('[')) {
+        const bt = next();
+        if (!top) fail('arrays must be declared at the top of the program, not inside a func', bt);
+        size = parseExpr();
+        expectOp(']');
+      }
+    }
+    if (isOp('=')) {
+      next();
+      if (isOp('[')) {
+        const lt = next();
+        const items = [];
+        if (!isOp(']')) {
+          items.push(parseExpr());
+          while (isOp(',')) { next(); items.push(parseExpr()); }
+        }
+        expectOp(']');
+        init = { k: 'list', items, line: lt.line, col: lt.col };
+      } else init = parseExpr();
+    }
     if (!ty && !init) fail(`give '${names[0].v}' a type (': int', ': float' …) or an initial value`);
-    return names.map((n) => ({ k: 'var', name: n.v, tok: n, ty, init, line: tok.line, col: tok.col }));
+    return names.map((n) => ({ k: 'var', name: n.v, tok: n, ty, size, init, line: tok.line, col: tok.col }));
   }
   function parseFunc() {
     const tok = next();
@@ -322,11 +352,25 @@ function parse(toks, { prelude = false } = {}) {
       expectKw('end');
       return { k: 'switch', sel, cases, elseBody, elseLine, line: tok.line, col: tok.col };
     }
+    if (isKw('for')) {
+      next();
+      const v = expectId('a loop variable name');
+      expectOp('=');
+      const start = parseExpr();
+      if (!(is('id', 'to'))) fail(`expected 'to' (for ${v.v} = first to last), found ${desc(peek())}`);
+      next();
+      const stop = parseExpr();
+      let by = null;
+      if (is('id', 'step')) { next(); by = parseExpr(); }
+      const body = parseBlock(['end']);
+      expectKw('end');
+      return { k: 'for', name: v.v, tok: v, start, stop, by, body, line: tok.line, col: tok.col };
+    }
     if (isKw('return')) {
       next();
       // a value follows unless the next token starts a new statement or ends the block
       const t = peek();
-      const startsStmt = t.t === 'eof' || (t.t === 'kw' && ['end', 'else', 'elsif', 'case', 'if', 'switch', 'return', 'var', 'timer'].includes(t.v))
+      const startsStmt = t.t === 'eof' || (t.t === 'kw' && ['end', 'else', 'elsif', 'case', 'if', 'switch', 'for', 'return', 'var', 'timer'].includes(t.v))
         || (t.t === 'id' && toks[p + 1].t === 'op' && toks[p + 1].v === '=');
       return { k: 'return', e: startsStmt ? null : parseExpr(), line: tok.line, col: tok.col };
     }
@@ -346,13 +390,16 @@ function parse(toks, { prelude = false } = {}) {
         const call = parsePrimary();
         return { k: 'callstmt', call, line: n.line, col: n.col };
       }
-      if (!isOp('=')) fail(`expected '=' after '${n.v}' (assignment), found ${desc(peek())}`);
+      let idx = null;
+      if (isOp('[')) { next(); idx = parseExpr(); expectOp(']'); }
+      if (!isOp('=')) fail(`expected '=' after '${n.v}${idx ? '[…]' : ''}' (assignment), found ${desc(peek())}`);
       next();
-      return { k: 'assign', name: n.v, tok: n, expr: parseExpr(), line: n.line, col: n.col };
+      return { k: 'assign', name: n.v, tok: n, idx, expr: parseExpr(), line: n.line, col: n.col };
     }
     if (isKw('loop') || isKw('init')) fail(`'${tok.v}' blocks cannot be nested; is an 'end' missing above?`);
     if (isKw('func')) fail("a 'func' must be declared outside init/loop and other funcs; is an 'end' missing above?");
-    return fail(`expected a statement (assignment, call, if, switch or return), found ${desc(tok)}`);
+    if (isKw('retain')) fail('declare retained variables at the top of the program');
+    return fail(`expected a statement (assignment, call, if, switch, for or return), found ${desc(tok)}`);
   }
 
   // precedence climbing, lowest first
@@ -405,6 +452,12 @@ function parse(toks, { prelude = false } = {}) {
     if (is('id')) {
       next();
       if (isOp('(')) return { k: 'call', name: t.v, args: parseArgs(), line: t.line, col: t.col };
+      if (isOp('[')) {
+        next();
+        const idx = parseExpr();
+        expectOp(']');
+        return node({ k: 'index', name: t.v, idx, line: t.line, col: t.col });
+      }
       return { k: 'name', name: t.v, line: t.line, col: t.col };
     }
     if (isOp('=')) fail("'=' is assignment; use '==' to compare");
@@ -414,11 +467,13 @@ function parse(toks, { prelude = false } = {}) {
 
 // ---------------------------------------------------------------- code emitter
 class Emitter {
-  constructor(depth = 0) { this.b = []; this.depth = depth; this.max = depth; this.feat = 0; this.ninstr = 0; this.calls = []; }
+  // ninstr: worst-case instructions run (code inside a for loop counts
+  // `mult` times); calls: { fn, mult } of every call made.
+  constructor(depth = 0) { this.b = []; this.depth = depth; this.max = depth; this.feat = 0; this.ninstr = 0; this.calls = []; this.mult = 1; this.v3 = false; }
   get pc() { return this.b.length; }
   raw(o, delta, ...bytes) {
     this.b.push(o, ...bytes);
-    this.ninstr++;
+    this.ninstr += this.mult;
     this.depth += delta;
     if (this.depth > this.max) this.max = this.depth;
   }
@@ -460,7 +515,16 @@ class Emitter {
   call(fn) {
     this.max = Math.max(this.max, this.depth - fn.argCells + fn.maxStack);
     this.raw(OP.CALL, fn.retCells - fn.argCells, fn.idx);
-    this.calls.push(fn);
+    this.calls.push({ fn, mult: this.mult });
+  }
+  // array element access: u16 base slot, u16 element count
+  arr(o, base, n) { this.v3 = true; this.op(o, base & 0xff, base >> 8, n & 0xff, n >> 8); }
+  // jump back to `target` (a for loop)
+  jback(target) {
+    const d = this.pc + 3 - target;
+    if (d > 0xffff) throw new CompileError('for loop body too large', 0, 0);
+    this.v3 = true;
+    this.op(OP.JBACK, d & 0xff, d >> 8);
   }
   jump(o) { this.op(o, 0, 0); return this.pc - 2; } // returns patch position
   patch(at, target = this.pc) {
@@ -551,7 +615,12 @@ function generate(prog, board, warn) {
 
   // symbol lookup: the current function's scope first
   let scope = null; // Map of locals while compiling a func
-  const lookup = (name) => scope?.get(name) ?? globals.get(name);
+  const loopScopes = []; // for-loop variables, innermost last
+  let loopDepth = 0;
+  const lookup = (name) => {
+    for (let i = loopScopes.length - 1; i >= 0; i--) { const s = loopScopes[i].get(name); if (s) return s; }
+    return scope?.get(name) ?? globals.get(name);
+  };
 
   // ---- typing: infer() sets e.ty (and e.cv for constants); coerce() fixes
   // untyped literals and inserts lossless promotions.
@@ -651,6 +720,7 @@ function generate(prog, board, warn) {
           err(`'${e.name}' is not declared`, e);
         }
         if (s.kind === 'timer') err(`timer '${e.name}' can only be used inside ton/tof/blink/elapsed`, e);
+        if (s.arr) err(`'${e.name}' is an array: use one element, e.g. ${e.name}[0]`, e);
         e.sym = s;
         if (s.kind === 'const') { e.hex = s.hex; return fold(e, s.ty, s.value); }
         e.ty = s.ty;
@@ -754,6 +824,22 @@ function generate(prog, board, warn) {
         return to;
       }
       case 'call': return inferCall(e);
+      case 'index': {
+        const s = lookup(e.name);
+        if (!s) err(`'${e.name}' is not declared`, e);
+        if (!s.arr) err(`'${e.name}' is not an array`, e);
+        e.sym = s;
+        const t = infer(e.idx);
+        if (t === 'ilit') e.idx = coerce(e.idx, 'int', 'an array index');
+        else if (t !== 'int' && t !== 'uint') err(`an array index must be int or uint, got ${tyName(t)}${isNum(t) ? '; convert with int(x)' : ''}`, e.idx);
+        if (e.idx.cv !== undefined) {
+          const i = e.idx.ty === 'uint' ? e.idx.cv >>> 0 : e.idx.cv;
+          if (i < 0 || i >= s.arr) err(`index ${i} is outside '${e.name}' (0..${s.arr - 1})`, e.idx);
+          e.ci = i;
+        }
+        e.ty = s.ty;
+        return e.ty;
+      }
     }
     return err('bad expression', e);
   }
@@ -866,9 +952,9 @@ function generate(prog, board, warn) {
     symList.push(sym);
     return sym;
   };
-  const alloc = (ty) => { const s = nslots; nslots += cellsOf(ty); features |= isNum(ty) ? typeFeature(TCODE[ty]) : 0; return s; };
+  const alloc = (ty, count = 1) => { const s = nslots; nslots += count * cellsOf(ty); features |= isNum(ty) ? typeFeature(TCODE[ty]) : 0; return s; };
 
-  const initVals = []; // [slot, ty, value]
+  const initVals = []; // [symbol, cell offset, ty, value]
   for (const d of prog.decls) {
     if (d.k === 'const') {
       const e = typed(d.init, d.ty, `const '${d.name}'`);
@@ -882,13 +968,31 @@ function generate(prog, board, warn) {
       continue;
     }
     let ty = d.ty === 'pwm' ? 'int' : d.ty;
-    let init = null;
-    if (d.init) {
+    let init = null, list = null, n = 0;
+    if (d.size) {
+      const z = typed(d.size, 'int', `the size of '${d.name}'`);
+      if (z.cv === undefined) err(`the size of array '${d.name}' must be a constant`, d.size);
+      n = Number(z.cv);
+      if (n < 1 || n > 65535) err(`an array has 1 to 65535 elements, not ${n}`, d.size);
+    }
+    if (d.init?.k === 'list') {
+      if (!n) err(`'${d.name}' is not an array, so its initial value is one value, not a list`, d.init);
+      if (d.init.items.length !== n) err(`'${d.name}' has ${n} elements but the list gives ${d.init.items.length}`, d.init);
+      list = d.init.items.map((it, i) => {
+        const e = typed(it, ty, `element ${i} of '${d.name}'`);
+        if (e.cv === undefined) err(`the initial values of '${d.name}' must be constants`, it);
+        return e.cv;
+      });
+    } else if (d.init) {
+      if (n) err(`the initial value of array '${d.name}' is a list: = [a, b, …]`, d.init);
       init = typed(d.init, ty, `the initial value of '${d.name}'`);
       if (init.cv === undefined) err(`the initial value of '${d.name}' must be a constant expression`, d.init);
       if (!ty) ty = init.ty;
     }
-    const sym = { kind: d.k, ty, slot: alloc(ty) };
+    // retained variables get their slots after the others, in one block
+    const sym = { kind: d.k, ty, slot: d.retain ? undefined : alloc(ty, n || 1) };
+    if (n) sym.arr = n;
+    if (d.retain) sym.retain = true;
     if (d.k === 'input' || d.k === 'output') {
       if (d.ty === 'pwm') nslots++; // frequency slot
       const tyOk = d.ty === 'bool' || d.ty === 'int' || d.ty === 'pwm';
@@ -922,8 +1026,16 @@ function generate(prog, board, warn) {
       sym.slotName = key;
     }
     declare(d, sym);
-    if (init && !isZero(init.cv)) initVals.push([sym.slot, ty, init.cv]);
+    if (init && !isZero(init.cv)) initVals.push([sym, 0, ty, init.cv]);
+    if (list) list.forEach((v, i) => { if (!isZero(v)) initVals.push([sym, i * cellsOf(ty), ty, v]); });
   }
+  const retained = symList.filter((x) => x.retain);
+  const retainBase = retained.length ? nslots : 0;
+  for (const x of retained) x.slot = alloc(x.ty, x.arr || 1);
+  const retainN = retained.length ? nslots - retainBase : 0;
+  if (retainN > RETAIN_MAX) err(`retained variables take ${retainN} cells; the limit is ${RETAIN_MAX} (int64, uint64 and double take 2)`, { line: retained[0].line, col: 1 });
+  // identifies the layout: saved values are only restored into the same names and types
+  const retainKey = retainN ? crc32(new TextEncoder().encode(`TSR1;${retained.map((x) => `${x.name}:${x.ty}${x.arr ? `[${x.arr}]` : ''};`).join('')}`)) : 0;
 
   // cycle time
   let cycleMs = 100;
@@ -989,6 +1101,14 @@ function generate(prog, board, warn) {
         return;
       }
       case 'call': genCall(em, e); return;
+      case 'index': {
+        const s = e.sym, w = cellsOf(s.ty);
+        s.reads++;
+        if (e.ci !== undefined) { em.load(s.slot + e.ci * w, w); return; }
+        genExpr(em, e.idx);
+        em.arr(w === 2 ? OP.LDX2 : OP.LDX, s.slot, s.arr);
+        return;
+      }
     }
   };
 
@@ -1001,6 +1121,7 @@ function generate(prog, board, warn) {
     const name = e.bi;
     switch (name) {
       case 'rise': case 'fall': {
+        if (loopDepth) warn(`${name}() inside a for loop has one memory for all passes: each pass compares with the pass before`, e);
         genExpr(em, e.args[0]);
         const slot = { slot: -1 };
         hidden.push(slot);
@@ -1011,6 +1132,7 @@ function generate(prog, board, warn) {
       }
       case 'ton': case 'tof': case 'blink': {
         const t = e.args[0].sym;
+        if (loopDepth) warn(`${name}() inside a for loop advances timer '${t.name}' on every pass`, e);
         t.calls++;
         if (t.calls === 2) warn(`timer '${t.name}' is used by more than one ton/tof/blink call; they will share (and disturb) its state`, e);
         for (const a of e.args.slice(1)) genExpr(em, a);
@@ -1065,6 +1187,7 @@ function generate(prog, board, warn) {
     if (s.kind === 'input') err(`'${st.name}' is an input; inputs are read-only`, st.tok);
     if (s.kind === 'const') err(`'${st.name}' is a constant`, st.tok);
     if (s.kind === 'timer') err(`'${st.name}' is a timer; use ton/tof/blink with it`, st.tok);
+    if (s.kind === 'loopvar') err(`'${st.name}' is the variable of a for loop: it can't be changed inside the loop`, st.tok);
     return s;
   };
 
@@ -1076,6 +1199,24 @@ function generate(prog, board, warn) {
         case 'assign': {
           here();
           const s = lookupAssign(st);
+          if (st.idx && !s.arr) err(`'${st.name}' is not an array`, st.tok);
+          if (!st.idx && s.arr) err(`'${st.name}' is an array: assign its elements, e.g. ${st.name}[0] = …`, st.tok);
+          if (st.idx) {
+            const ix = { k: 'index', name: st.name, idx: st.idx, line: st.line, col: st.col };
+            infer(ix);
+            const e = typed(st.expr, s.ty, `assignment to ${s.ty} '${st.name}[…]'`);
+            const w = cellsOf(s.ty);
+            if (ix.ci !== undefined) {
+              emitValue(em, e);
+              em.store(s.slot + ix.ci * w, w);
+            } else {
+              emitValue(em, ix.idx);
+              emitValue(em, e);
+              em.arr(w === 2 ? OP.STX2 : OP.STX, s.slot, s.arr);
+            }
+            s.writes++;
+            break;
+          }
           const e = typed(st.expr, s.ty, `assignment to ${s.ty} '${st.name}'`);
           assignTo(em, s, e, st);
           break;
@@ -1126,6 +1267,7 @@ function generate(prog, board, warn) {
           break;
         }
         case 'switch': genSwitch(em, st); break;
+        case 'for': here(); genFor(em, st); break;
         case 'return': {
           here();
           const fn = ctx.fn;
@@ -1145,6 +1287,54 @@ function generate(prog, board, warn) {
       }
     }
   };
+
+  // for i = a to b step s: a, b, s constants, so the number of passes is
+  // known (the worst-case instruction count stays exact). i is a new int,
+  // read-only inside the loop.
+  function genFor(em, st) {
+    const constInt = (e, what) => {
+      const x = typed(e, 'int', what);
+      if (x.cv === undefined) err(`${what} must be a constant, so the number of passes is fixed`, e);
+      return BigInt(x.cv);
+    };
+    const a = constInt(st.start, 'the start of a for loop');
+    const b = constInt(st.stop, 'the end of a for loop');
+    const step = st.by ? constInt(st.by, 'the step of a for loop') : 1n;
+    if (step === 0n) err('the step of a for loop cannot be 0', st.by);
+    const n = step > 0n ? (b >= a ? (b - a) / step + 1n : 0n) : (a >= b ? (a - b) / -step + 1n : 0n);
+    const last = a + (n - 1n) * step;
+    const taken = loopScopes.some((m) => m.has(st.name)) || (scope ? scope.has(st.name) : globals.has(st.name));
+    if (taken) err(`'${st.name}' is already declared (line ${lookup(st.name).line}); a for loop declares its own variable: use another name`, st.tok);
+    const vars = new Map();
+    const sym = declare({ name: st.name, tok: st.tok }, { kind: 'loopvar', ty: 'int', fn: ctx.fn?.name }, vars);
+    sym.slot = alloc('int');
+    sym.writes = 1;
+    loopScopes.push(vars);
+    loopDepth++;
+    em.push(Number(a));
+    em.store(sym.slot);
+    const mult = em.mult;
+    if (n === 0n) {
+      warn(`this for loop never runs (${a} to ${b}${st.by ? ` step ${step}` : ''})`, st);
+      const skip = em.jump(OP.JMP);
+      em.mult = 0;
+      genBlock(em, st.body);
+      em.patch(skip);
+    } else {
+      em.mult = mult * Number(n);
+      const top = em.pc;
+      genBlock(em, st.body);
+      if (!ctx.fn?.prelude) lineMap.push({ sec: ctx.sec, pc: em.pc, line: st.line });
+      em.load(sym.slot); em.push(Number(last)); em.op(OP.NE);
+      const done = em.jump(OP.JZ);
+      em.load(sym.slot); em.push(Number(step)); em.op(OP.ADD); em.store(sym.slot);
+      em.jback(top);
+      em.patch(done);
+    }
+    em.mult = mult;
+    loopDepth--;
+    loopScopes.pop();
+  }
 
   function genSwitch(em, st) {
     if (!ctx.fn?.prelude) lineMap.push({ sec: ctx.sec, pc: em.pc, line: st.line });
@@ -1211,7 +1401,7 @@ function generate(prog, board, warn) {
     if (!node || typeof node !== 'object') return out;
     if (Array.isArray(node)) { for (const n of node) callsIn(n, out); return out; }
     if (node.k === 'call' && funcs.has(node.name) && !(BUILTINS[node.name] && !funcs.get(node.name).prelude)) out.add(node.name);
-    for (const key of ['e', 'a', 'b', 'args', 'body', 'arms', 'cond', 'elseBody', 'expr', 'call', 'sel', 'cases', 'labels', 'lo', 'hi', 'decls', 'init']) {
+    for (const key of ['e', 'a', 'b', 'args', 'body', 'arms', 'cond', 'elseBody', 'expr', 'call', 'sel', 'cases', 'labels', 'lo', 'hi', 'decls', 'init', 'idx', 'start', 'stop', 'by']) {
       if (node[key]) callsIn(node[key], out);
     }
     return out;
@@ -1277,7 +1467,11 @@ function generate(prog, board, warn) {
   }
 
   const initEm = new Emitter();
-  for (const [slot, ty, v] of initVals) { pushConst(initEm, ty, v); initEm.store(slot, cellsOf(ty)); }
+  // initial values: the retained variables' first, skipped when the device restored them
+  const emitInit = ([sym, off, ty, v]) => { pushConst(initEm, ty, v); initEm.store(sym.slot + off, cellsOf(ty)); };
+  initVals.filter((x) => x[0].retain).forEach(emitInit);
+  const retainSkip = initEm.pc;
+  initVals.filter((x) => !x[0].retain).forEach(emitInit);
   const prologueLen = initEm.pc;
   const genSection = (em, sec, body) => {
     ctx = { sec, fn: null, returns: [], em };
@@ -1300,19 +1494,19 @@ function generate(prog, board, warn) {
   const linked = emitted.filter((f) => !f.unused);
   const depthOf = new Map(), costOf = new Map();
   for (const f of linked) {
-    depthOf.set(f, 1 + Math.max(0, ...f.em.calls.map((g) => depthOf.get(g))));
-    costOf.set(f, f.em.ninstr + f.em.calls.reduce((n, g) => n + costOf.get(g), 0));
+    depthOf.set(f, 1 + Math.max(0, ...f.em.calls.map((c) => depthOf.get(c.fn))));
+    costOf.set(f, f.em.ninstr + f.em.calls.reduce((n, c) => n + c.mult * costOf.get(c.fn), 0));
   }
-  const secDepth = (em) => Math.max(0, ...em.calls.map((g) => depthOf.get(g)));
-  const secCost = (em) => em.ninstr + em.calls.reduce((n, g) => n + costOf.get(g), 0);
+  const secDepth = (em) => Math.max(0, ...em.calls.map((c) => depthOf.get(c.fn)));
+  const secCost = (em) => em.ninstr + em.calls.reduce((n, c) => n + c.mult * costOf.get(c.fn), 0);
   const callDepth = Math.max(secDepth(initEm), secDepth(loopEm));
   if (callDepth > CALL_MAX) err(`functions call each other too deeply (${callDepth} levels, the device allows ${CALL_MAX})`, { line: 1, col: 1 });
   const worst = Math.max(secCost(initEm), secCost(loopEm));
-  if (worst > STEP_MAX) err(`one scan could run ${worst} instructions (limit ${STEP_MAX}): calls inside called functions multiply; simplify`, { line: 1, col: 1 });
+  if (worst > STEP_MAX) err(`one scan could run ${worst} instructions (limit ${STEP_MAX}): for loops and calls inside called functions multiply; simplify`, { line: 1, col: 1 });
 
   // warnings about usage
   for (const s of symList) {
-    if (s.kind === 'output' && s.writes === 0 && !initVals.some(([sl]) => sl === s.slot)) warn(`output '${s.name}' is never assigned`, { line: s.line, col: 1 });
+    if (s.kind === 'output' && s.writes === 0 && !initVals.some(([x]) => x === s)) warn(`output '${s.name}' is never assigned`, { line: s.line, col: 1 });
     if ((s.kind === 'var' || s.kind === 'input' || s.kind === 'local') && s.reads === 0) warn(`'${s.name}' is never read`, { line: s.line, col: 1 });
     if (s.kind === 'timer' && s.calls === 0) warn(`timer '${s.name}' is never used`, { line: s.line, col: 1 });
   }
@@ -1326,18 +1520,24 @@ function generate(prog, board, warn) {
   const init = initEm.b, loop = loopEm.b;
   const fcode = linked.map((f) => f.em.b);
   for (const c of [init, loop, ...fcode]) if (c.length > 0xffff) err('program too large', { line: 1, col: 1 });
-  const ftab = HEADER_SIZE + io.length * 4;
+  const v3 = retainN > 0 || [initEm, loopEm, ...linked.map((f) => f.em)].some((em) => em.v3);
+  const ext = v3 ? EXT_SIZE : 0;
+  const ftab = HEADER_SIZE + ext + io.length * 4;
   const len = ftab + 2 * linked.length + init.length + loop.length + fcode.reduce((n, c) => n + c.length, 0) + 4;
   if (len > 0xffff) err('program too large', { line: 1, col: 1 });
   const img = new Uint8Array(len);
   const w16 = (o, v) => { img[o] = v & 0xff; img[o + 1] = (v >> 8) & 0xff; };
-  img[0] = 0x54; img[1] = 0x53; img[2] = IMAGE_VERSION; img[3] = io.length;
+  img[0] = 0x54; img[1] = 0x53; img[2] = v3 ? IMAGE_VERSION : IMAGE_VERSION_MIN; img[3] = io.length;
   w16(4, cycleMs); w16(6, nslots); w16(8, init.length); w16(10, loop.length);
   img[12] = stackNeed;
   img[13] = features;
   img[14] = linked.length;
   img[15] = callDepth;
-  let o = HEADER_SIZE;
+  if (v3) {
+    w16(16, retainBase); w16(18, retainN); w16(20, retainN ? retainSkip : 0); w16(22, 0);
+    w16(24, retainKey & 0xffff); w16(26, retainKey >>> 16);
+  }
+  let o = HEADER_SIZE + ext;
   for (const s of io) { img[o] = s.io; img[o + 1] = s.chan; w16(o + 2, s.slot); o += 4; }
   for (const c of fcode) { w16(o, c.length); o += 2; }
   const initOff = o;
@@ -1352,7 +1552,8 @@ function generate(prog, board, warn) {
   const symbols = symList.filter((s) => s.slot !== undefined || s.kind === 'const').map((s) => ({
     name: s.fn ? `${s.fn}.${s.name}` : s.name, kind: s.kind, type: s.ty, slot: s.slot,
     // a pwm output has two slots: duty, then frequency
-    cells: s.ty === 'timer' || s.io === IO.PWM ? 2 : cellsOf(s.ty),
+    cells: s.ty === 'timer' || s.io === IO.PWM ? 2 : (s.arr ?? 1) * cellsOf(s.ty),
+    ...(s.arr ? { arr: s.arr } : {}), ...(s.retain ? { retain: true } : {}),
     value: typeof s.value === 'bigint' ? s.value.toString() : s.value, io: s.io, chan: s.chan, slotName: s.slotName, alias: s.alias,
     // parameters and locals of library functions (map, mapf) have no line in the program
     ...(s.fn && funcs.get(s.fn)?.prelude ? { lib: true } : { line: s.line }), fn: s.fn,
@@ -1365,6 +1566,8 @@ function generate(prog, board, warn) {
     lineMap,
     functions: linked.map((f, i) => ({ name: f.name, sec: `f${i}`, off: funcOffs[i], len: f.em.b.length, line: f.line, prelude: f.prelude })),
     sections: { initOff, initLen: init.length, loopOff, loopLen: loop.length, prologueLen },
+    version: v3 ? IMAGE_VERSION : IMAGE_VERSION_MIN,
+    retain: { base: retainBase, cells: retainN, key: retainKey },
     features,
     stats: {
       imageBytes: len,

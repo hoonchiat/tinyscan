@@ -42,11 +42,11 @@ static int8_t op_size(uint8_t op)
     case OP_PUSH8: case OP_LOAD: case OP_STORE: case OP_DROP:
     case OP_XBIN: case OP_XUN: case OP_CVT: case OP_CALL:
         return 1;
-    case OP_PUSH16: case OP_LOADW: case OP_STOREW: case OP_JMP: case OP_JZ:
+    case OP_PUSH16: case OP_LOADW: case OP_STOREW: case OP_JMP: case OP_JZ: case OP_JBACK:
     case OP_RISE: case OP_FALL: case OP_TON: case OP_TOF: case OP_BLINK:
     case OP_LOAD2: case OP_STORE2:
         return 2;
-    case OP_PUSH32:
+    case OP_PUSH32: case OP_LDX: case OP_STX: case OP_LDX2: case OP_STX2:
         return 4;
     case OP_PUSH64:
         return 8;
@@ -112,9 +112,10 @@ static int is_boundary(const uint8_t *code, uint16_t len, uint16_t target)
 
 /*
  * Verify a code section: known opcodes, operands inside the section, slots
- * in range, jumps forward only and onto instruction starts, calls only to
- * functions numbered below `max_call`. Forward-only jumps and calls that
- * only go "down" mean there is no loop and no recursion: every scan ends.
+ * in range, jumps onto instruction starts, calls only to functions numbered
+ * below `max_call`. Calls only go "down", so there is no recursion. Only
+ * JBACK jumps backwards (the compiler's for loops, whose count it knows);
+ * the TS_STEP_MAX instruction budget ends any scan, whatever the image.
  */
 static int verify(const uint8_t *code, uint16_t len, uint16_t n_vars, uint8_t max_call)
 {
@@ -144,6 +145,15 @@ static int verify(const uint8_t *code, uint16_t len, uint16_t n_vars, uint8_t ma
                 if (arg & 0x8000u || (uint32_t)next + arg > len) return TS_E_CODE;
                 if (pass && !is_boundary(code, len, (uint16_t)(next + arg))) return TS_E_CODE;
                 break;
+            case OP_JBACK:
+                if (arg > next) return TS_E_CODE;
+                if (pass && !is_boundary(code, len, (uint16_t)(next - arg))) return TS_E_CODE;
+                break;
+            case OP_LDX: case OP_STX: case OP_LDX2: case OP_STX2: {
+                uint32_t n = rd16(code + pc + 3), w = (op == OP_LDX2 || op == OP_STX2) ? 2u : 1u;
+                if (n == 0 || (uint32_t)arg + n * w > n_vars) return TS_E_CODE;
+                break;
+            }
             case OP_XBIN: case OP_XUN: case OP_CVT:
                 if ((r = check_typed(op, (uint8_t)arg)) != TS_OK) return r;
                 break;
@@ -178,14 +188,24 @@ int ts_load(ts_vm_t *vm, const ts_mem_t *mem, const uint8_t *img, uint16_t len)
     vm->mem = *mem;
     if (len < TS_HEADER_SIZE + TS_CRC_SIZE) return TS_E_SIZE;
     if (img[0] != 'T' || img[1] != 'S') return TS_E_MAGIC;
-    if (img[2] != TS_IMAGE_VERSION) return TS_E_VERSION;
+    if (img[2] < TS_IMAGE_VERSION_MIN || img[2] > TS_IMAGE_VERSION) return TS_E_VERSION;
     vm->n_io = img[3];
     vm->cycle_ms = rd16(img + 4);
     vm->n_vars = rd16(img + 6);
     vm->init_len = rd16(img + 8);
     vm->loop_len = rd16(img + 10);
     vm->n_funcs = img[14];
-    vm->ftab_off = (uint16_t)(TS_HEADER_SIZE + vm->n_io * TS_IO_ENTRY_SIZE);
+    vm->io_off = TS_HEADER_SIZE;
+    if (img[2] >= 3) {
+        if (len < TS_HEADER_SIZE + TS_EXT_SIZE + TS_CRC_SIZE) return TS_E_SIZE;
+        vm->io_off = TS_HEADER_SIZE + TS_EXT_SIZE;
+        vm->retain_base = rd16(img + 16);
+        vm->retain_n = rd16(img + 18);
+        vm->retain_skip = rd16(img + 20);
+        vm->retain_key = rd32(img + 24);
+        if (rd16(img + 22) != 0) return TS_E_SIZE;
+    }
+    vm->ftab_off = (uint16_t)(vm->io_off + vm->n_io * TS_IO_ENTRY_SIZE);
     need = (uint32_t)vm->ftab_off + 2u * vm->n_funcs;
     if (need + TS_CRC_SIZE > len) return TS_E_SIZE;
     total = need + vm->init_len + vm->loop_len;
@@ -195,8 +215,12 @@ int ts_load(ts_vm_t *vm, const ts_mem_t *mem, const uint8_t *img, uint16_t len)
     if (img[13] & ~TS_FEATURES) return TS_E_FEATURE;
     if (vm->n_vars > mem->vars_max) return TS_E_VARS;
     if (img[12] > mem->stack_max || img[15] > TS_CALL_MAX) return TS_E_STACK;
+    /* the program gets the stack its header asks for, as in the simulator */
+    vm->stack_n = img[12] < 2u ? 2u : img[12];
+    if (vm->stack_n > mem->stack_max) vm->stack_n = mem->stack_max;
     if (vm->cycle_ms == 0) return TS_E_SIZE;
-    vm->io_off = TS_HEADER_SIZE;
+    if (vm->retain_n > TS_RETAIN_MAX) return TS_E_RETAIN;
+    if ((uint32_t)vm->retain_base + vm->retain_n > vm->n_vars || vm->retain_skip > vm->init_len) return TS_E_SIZE;
     for (i = 0; i < vm->n_io; i++) {
         const uint8_t *e = img + vm->io_off + i * TS_IO_ENTRY_SIZE;
         uint32_t slots = e[0] == TS_IO_PWM ? 2u : 1u; /* PWM: duty, frequency */
@@ -208,6 +232,7 @@ int ts_load(ts_vm_t *vm, const ts_mem_t *mem, const uint8_t *img, uint16_t len)
     vm->func_off = (uint16_t)(vm->loop_off + vm->loop_len);
     vm->img = img;
     if ((r = verify(img + vm->init_off, vm->init_len, vm->n_vars, vm->n_funcs)) != TS_OK) return r;
+    if (!is_boundary(img + vm->init_off, vm->init_len, vm->retain_skip)) return TS_E_CODE;
     if ((r = verify(img + vm->loop_off, vm->loop_len, vm->n_vars, vm->n_funcs)) != TS_OK) return r;
     for (i = 0; i < vm->n_funcs; i++) {
         uint16_t fl, fo = func_at(vm, (uint8_t)i, &fl);
@@ -655,16 +680,15 @@ void ts_safe_outputs(ts_vm_t *vm)
     if (vm->loaded) io(vm, 2);
 }
 
-static int run(ts_vm_t *vm, uint16_t off, uint16_t len, int32_t dt)
+static int run(ts_vm_t *vm, uint16_t off, uint16_t len, uint16_t pc, int32_t dt)
 {
     struct { uint16_t off, len, pc; } fr[TS_CALL_MAX];
     uint8_t depth = 0;
     const uint8_t *c = vm->img + off;
     int32_t *v = vm->mem.vars;
     int32_t *st = vm->mem.stack;
-    const uint8_t smax = vm->mem.stack_max;
+    const uint8_t smax = vm->stack_n;
     uint32_t steps = 0;
-    uint16_t pc = 0;
     uint8_t sp = 0;
     int32_t a, b;
 
@@ -764,6 +788,35 @@ static int run(ts_vm_t *vm, uint16_t off, uint16_t len, int32_t dt)
             break;
 
         case OP_JMP: pc = (uint16_t)(pc + 2 + arg); break;
+        case OP_JBACK: pc = (uint16_t)(pc + 2 - arg); break;
+        case OP_LDX: case OP_LDX2: {
+            uint16_t n = rd16(c + pc + 2);
+            NEED(1);
+            a = st[--sp];
+            if (op == OP_LDX) {
+                st[sp++] = U(a) < n ? v[arg + U(a)] : 0;
+            } else {
+                if (sp + 2 > smax) goto fault;
+                if (U(a) < n) { st[sp] = v[arg + 2u * U(a)]; st[sp + 1] = v[arg + 2u * U(a) + 1u]; }
+                else { st[sp] = 0; st[sp + 1] = 0; }
+                sp = (uint8_t)(sp + 2);
+            }
+            pc += 4;
+            break;
+        }
+        case OP_STX: case OP_STX2: {
+            uint16_t n = rd16(c + pc + 2);
+            uint8_t w = op == OP_STX ? 1u : 2u;
+            NEED(w + 1u);
+            sp = (uint8_t)(sp - w - 1u);
+            a = st[sp];
+            if (U(a) < n) {
+                v[arg + w * U(a)] = st[sp + 1];
+                if (w == 2) v[arg + 2u * U(a) + 1u] = st[sp + 2];
+            }
+            pc += 4;
+            break;
+        }
         case OP_JZ:
             NEED(1);
             pc = (uint16_t)(pc + 2 + (st[--sp] == 0 ? arg : 0));
@@ -836,16 +889,44 @@ fault:
 #undef PUSH
 }
 
-int ts_reset(ts_vm_t *vm)
+static uint32_t retain_crc(const ts_vm_t *vm)
+{
+    return ts_crc32((const uint8_t *)(vm->mem.vars + vm->retain_base), 4u * vm->retain_n);
+}
+
+static int reset(ts_vm_t *vm, uint8_t cold)
 {
     int r;
+    uint16_t start = 0;
     if (!vm->loaded) return TS_E_NOPROG;
     memset(vm->mem.vars, 0, sizeof(int32_t) * vm->n_vars);
     vm->fault = TS_OK;
+    vm->retain_valid = 0;
+    if (vm->retain_n && !cold &&
+        ts_hal_retain_load(vm->mem.vars + vm->retain_base, vm->retain_n, vm->retain_key) == 1) {
+        start = vm->retain_skip; /* skip the retained variables' initial values */
+        vm->retain_crc = retain_crc(vm);
+        vm->retain_valid = 1;
+    }
     io(vm, 0);
-    r = run(vm, vm->init_off, vm->init_len, 0);
+    r = run(vm, vm->init_off, vm->init_len, start, 0);
     io(vm, r == TS_OK ? 1 : 2);
     return r;
+}
+
+int ts_reset(ts_vm_t *vm) { return reset(vm, 0); }
+int ts_reset_cold(ts_vm_t *vm) { return reset(vm, 1); }
+
+int ts_retain_save(ts_vm_t *vm)
+{
+    uint32_t c;
+    if (!vm->loaded || !vm->retain_n) return 0;
+    c = retain_crc(vm);
+    if (vm->retain_valid && c == vm->retain_crc) return 0;
+    if (ts_hal_retain_save(vm->mem.vars + vm->retain_base, vm->retain_n, vm->retain_key) != 0) return 0;
+    vm->retain_crc = c;
+    vm->retain_valid = 1;
+    return 1;
 }
 
 int ts_cycle(ts_vm_t *vm, uint16_t dt_ms)
@@ -854,7 +935,7 @@ int ts_cycle(ts_vm_t *vm, uint16_t dt_ms)
     if (!vm->loaded) return TS_E_NOPROG;
     if (vm->fault) return vm->fault;
     io(vm, 0);
-    r = run(vm, vm->loop_off, vm->loop_len, dt_ms);
+    r = run(vm, vm->loop_off, vm->loop_len, 0, dt_ms);
     io(vm, r == TS_OK ? 1 : 2);
     return r;
 }

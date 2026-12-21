@@ -13,6 +13,7 @@ static ts_vm_t vm;
 static uint8_t state = TS_ST_EMPTY;
 static uint32_t next_ms, last_ms;
 static uint32_t cycles, last_us, max_us;
+static uint32_t retain_ms;
 
 /* ---- link receive state ---- */
 static uint8_t rx_buf[TS_LINK_MAX + 3]; /* cmd len payload crc */
@@ -54,6 +55,7 @@ static void reply_status(uint8_t cmd, uint8_t st) { reply(cmd, &st, 1); }
 static void stop(void)
 {
     if (state == TS_ST_RUNNING) state = TS_ST_STOPPED;
+    ts_retain_save(&vm);
 }
 
 static void start(void)
@@ -65,13 +67,16 @@ static void start(void)
     }
 }
 
-static int load_and_reset(uint16_t len)
+static int load_and_reset(uint16_t len, uint8_t cold)
 {
-    int r = ts_load(&vm, &cfg.mem, cfg.prog, len);
+    int r;
+    if (!cold) ts_retain_save(&vm); /* keep what the running program retained */
+    r = ts_load(&vm, &cfg.mem, cfg.prog, len);
     if (r != TS_OK) { state = TS_ST_EMPTY; return r; }
     state = TS_ST_STOPPED;
     cycles = 0; max_us = 0;
-    r = ts_reset(&vm);
+    retain_ms = ts_hal_millis();
+    r = cold ? ts_reset_cold(&vm) : ts_reset(&vm);
     if (r != TS_OK) state = TS_ST_FAULT;
     return r;
 }
@@ -93,14 +98,17 @@ void ts_rt_init(const ts_rt_config_t *c)
     cfg = *c;
     state = TS_ST_EMPTY;
     len = ts_hal_load(cfg.prog, cfg.prog_max);
-    if (len && load_and_reset(len) == TS_OK) start();
+    if (len && load_and_reset(len, 0) == TS_OK) start();
 }
 
 void ts_rt_poll(void)
 {
-    uint32_t now;
+    uint32_t now = ts_hal_millis();
+    if (vm.loaded && now - retain_ms >= (cfg.retain_ms ? cfg.retain_ms : TS_RETAIN_SAVE_MS)) {
+        retain_ms = now;
+        ts_retain_save(&vm);
+    }
     if (state != TS_ST_RUNNING) return;
-    now = ts_hal_millis();
     if ((int32_t)(now - next_ms) < 0) return;
     {
         uint32_t dt = now - last_ms;
@@ -139,7 +147,8 @@ static void handle(uint8_t cmd, const uint8_t *p, uint8_t n)
         out[14] = cfg.mem.n_ch[TS_IO_PWM];
         out[15] = TS_FEATURES;
         out[16] = TS_CALL_MAX;
-        reply(cmd, out, 17);
+        out[17] = TS_RETAIN_MAX;
+        reply(cmd, out, 18);
         return;
     case TS_CMD_STATUS:
         out[0] = TS_OK;
@@ -158,7 +167,7 @@ static void handle(uint8_t cmd, const uint8_t *p, uint8_t n)
     case TS_CMD_RUN:
         if (state == TS_ST_EMPTY) { reply_status(cmd, TS_E_NOPROG); return; }
         if (state == TS_ST_FAULT) {
-            int r = load_and_reset(vm.img_len); /* restart from init */
+            int r = load_and_reset(vm.img_len, 0); /* restart from init */
             if (r != TS_OK) { reply_status(cmd, (uint8_t)r); return; }
         }
         start();
@@ -169,11 +178,12 @@ static void handle(uint8_t cmd, const uint8_t *p, uint8_t n)
         do_cycle(vm.cycle_ms);
         reply_status(cmd, vm.fault);
         return;
-    case TS_CMD_RESET:
+    case TS_CMD_RESET: /* [cold8]: 1 = retained variables back to their initial values too */
         if (state == TS_ST_EMPTY) { reply_status(cmd, TS_E_NOPROG); return; }
         {
             uint8_t was_running = state == TS_ST_RUNNING;
-            int r = load_and_reset(vm.img_len);
+            int r = load_and_reset(vm.img_len, (uint8_t)(n >= 1 && p[0] == 1));
+            if (r == TS_OK && n >= 1 && p[0] == 1) ts_retain_save(&vm);
             if (r == TS_OK && was_running) start();
             reply_status(cmd, (uint8_t)r);
         }
@@ -183,7 +193,10 @@ static void handle(uint8_t cmd, const uint8_t *p, uint8_t n)
         if (n < 2) { reply_status(cmd, TS_E_ARG); return; }
         off = rd16(p);
         if ((uint32_t)off + (n - 2u) > cfg.prog_max) { reply_status(cmd, TS_E_SIZE); return; }
-        if (state != TS_ST_EMPTY) ts_safe_outputs(&vm);
+        if (state != TS_ST_EMPTY) {
+            ts_safe_outputs(&vm);
+            ts_retain_save(&vm); /* before the program's image is overwritten */
+        }
         state = TS_ST_EMPTY;
         vm.loaded = 0;
         memcpy(cfg.prog + off, p + 2, n - 2u);
@@ -196,7 +209,7 @@ static void handle(uint8_t cmd, const uint8_t *p, uint8_t n)
         if (n < 3) { reply_status(cmd, TS_E_ARG); return; }
         len = rd16(p);
         if (len > cfg.prog_max) { reply_status(cmd, TS_E_SIZE); return; }
-        r = load_and_reset(len);
+        r = load_and_reset(len, 0);
         if (r == TS_OK && ts_hal_store(cfg.prog, len) != 0) r = TS_E_SIZE;
         if (r == TS_OK && p[2]) start();
         reply_status(cmd, (uint8_t)r);

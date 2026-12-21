@@ -13,8 +13,9 @@ Programs work like a PLC **scan cycle**. You choose a fixed interval
 3. writes every **output** variable to its pin.
 
 The language has `bool`, 32- and 64-bit signed and unsigned integers,
-`float` and `double`, functions, `if`/`switch`, PLC timers and edge
-detection, and a math library. IO uses standard slot names (`DI0`, `AI0`,
+`float` and `double`, arrays, functions, `if`/`switch`, bounded `for`
+loops, PLC timers and edge detection, retained variables that survive a
+power cut, and a math library. IO uses standard slot names (`DI0`, `AI0`,
 `PWM0` …) that every board maps to its own pins, so a program runs
 unchanged on any board: see the [IO map](docs/IO_MAP.md).
 
@@ -102,9 +103,9 @@ VM + runtime + serial link, `-Os`, with what it pulls from libgcc/libm:
 
 | | Cortex-M4F (e.g. GD32F303) | ATmega328P (Arduino Uno) |
 |---|---|---|
-| all types and math | 42 KB flash | 18.6 KB flash (no `double`) |
-| without `double` | 21.8 KB | – |
-| 32-bit ints only | 6.3 KB | 9.8 KB |
+| all types and math | 42.8 KB flash | 19.9 KB flash (no `double`) |
+| without `double` | 22.4 KB | – |
+| 32-bit ints only | 6.9 KB | 11.1 KB |
 | RAM | the buffers you give it + under 1 KB, e.g. 13 KB for 8 KB of program and 1024 variables | ~0.9 KB with a 384 B program buffer, 48 variables, stack of 16 |
 
 Leave out what you don't need with the `TS_CFG_*` build options: see
@@ -116,17 +117,18 @@ these numbers as you type. The example programs compile to 44–335 bytes.
 
 ## Design choices
 
-- **Every scan finishes.** The language has no `while`/`for` and no
-  recursion. The device's verifier accepts forward jumps only and calls to
-  earlier functions only, and caps each scan at 1,000,000 instructions. A
-  runaway loop can't happen.
+- **Every scan finishes.** The language has no `while` and no recursion; a
+  `for` loop runs a number of passes fixed when it compiles. The device's
+  verifier accepts calls to earlier functions only, and caps each scan at
+  1,000,000 instructions. A runaway loop can't happen.
 - **Untrusted bytecode is checked before it runs**: CRC, sizes, opcodes,
   operands, variable indexes, jump and call targets, and the stack depth. At
   run time the VM still counts instructions and call depth. A fault drives
   every output to 0/false.
 - **Same VM everywhere.** The simulator is a line-for-line port of the C VM,
-  and the test suite compares them bit for bit on 600 random programs
-  (including floats, 64-bit values, functions and `switch`).
+  and the test suite compares them bit for bit on 900 random programs
+  (including floats, 64-bit values, functions, `switch`, arrays, `for` loops
+  and retained variables through power cycles).
 - **No surprises in arithmetic.** Integers wrap on overflow and `x / 0` is 0.
   Types only mix where nothing is lost; elsewhere you write `int(x)`,
   `float(x)` … Float to int saturates instead of being undefined.

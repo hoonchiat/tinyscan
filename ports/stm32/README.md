@@ -10,9 +10,9 @@ newlib) and `make`.
 
 | Target | Chip | Clock | Program buffer | Variables | Flash used | RAM used |
 |---|---|---|---|---|---|---|
-| `stm32f103` | STM32F103x8/xB (64/128 KB flash, 20 KB RAM) | 64 MHz, internal oscillator | 4 KB | 512 | 45 KB | 6.7 KB + stack |
-| `gd32f303` | GD32F303xC and up (256 KB flash, 48 KB RAM or more) | 64 MHz, internal oscillator | 8 KB | 1024 | 43 KB | 12.9 KB + stack |
-| `qemu` | QEMU's `stm32vldiscovery` (for the automated test) | 24 MHz | 2 KB | 256 | | |
+| `stm32f103` | STM32F103x8/xB (64/128 KB flash, 20 KB RAM) | 64 MHz, internal oscillator | 4 KB | 512 | 46 KB | 7.0 KB + stack |
+| `gd32f303` | GD32F303xC and up (256 KB flash, 48 KB RAM or more) | 64 MHz, internal oscillator | 8 KB | 1024 | 45 KB | 13.1 KB + stack |
+| `qemu` | QEMU's `stm32vldiscovery` (for the automated test) | 24 MHz | 2 KB | 224 | | |
 
 Every build has every language feature (64-bit integers, `float`, `double`,
 the math library). On the F103, `make TARGET=stm32f103 EXTRA=-DTS_CFG_DOUBLE=0`
@@ -112,6 +112,13 @@ In the IDE choose the board (**STM32F103 Blue Pill** or **GD32F303**),
 kept in the last pages of flash (5 KB at the end of the F103's first 64 KB; 16 KB at the end of the GD32F303's first 256 KB) and
 starts again at power-up.
 
+Retained variables (`retain var`) are kept in the flash pages just before the
+program: 4 KB on the F103 (`0x0800DC00`), 8 KB on the GD32F303
+(`0x0803A000`). Each save appends a record and the pages are erased in turn,
+so a power cut during a save keeps the record before. The device saves
+changed values every 10 minutes (`cfg.retain_ms` in `main.c`) and when the
+program is stopped, reset or replaced. Up to 64 cells are retained.
+
 ## IO map (`board.h`)
 
 The same on both chips, on pins every package has (48-pin and up):
@@ -145,15 +152,18 @@ Other settings in `board.h`:
   [SECURITY.md](../../SECURITY.md).
 - `WATCHDOG_MS`: the independent watchdog restarts the chip if the main loop
   stops for this long (2 s). 0 turns it off.
-- `PROG_MAX`, `VARS_MAX`, `STACK_MAX` per chip.
+- `PROG_MAX`, `VARS_MAX`, `STACK_MAX` per chip. The flash layout (code,
+  retained values, program store) is in `ld/<chip>.ld`.
 
 ## Test in QEMU
 
 QEMU's `stm32vldiscovery` machine models the USART, SysTick and interrupt
 controller (not GPIO, ADC, timers or flash). The test uploads programs over
 the emulated USART and checks typed values, functions, the math library and
-PWM against the IDE's simulator, and that a program runs on its own at its
-cycle time:
+PWM, arrays, for loops and retained variables (through a reset and a cold
+reset) against the IDE's simulator, and that a program runs on its own at
+its cycle time. QEMU has no flash, so this build keeps retained values in RAM
+and retains up to 16 cells:
 
 ```bash
 make TARGET=qemu
@@ -168,6 +178,7 @@ CI runs it on every push.
 |---|---|
 | `board.h` | IO map and per-chip settings |
 | `main.c` | clock, GPIO, ADC, timers, USART, flash store, watchdog; the main loop |
+| `retain_log.h` | retained values as a power-safe log in flash pages |
 | `startup.c` | vector table and reset |
 | `ld/*.ld` | memory map per chip (where code, RAM and the program store are) |
 | `Makefile` | `make TARGET=stm32f103 / gd32f303 / qemu` |

@@ -20,6 +20,11 @@ Then open the IDE, choose **Device → Connect**, pick the board's serial port
 and press **Upload**. The program is stored in NVS (flash) and starts again at
 power-up.
 
+Retained variables (`retain var`) are kept in NVS too, as the blob `retain`.
+They are saved when they changed, once a minute, and when the program is
+stopped, reset or replaced. NVS spreads its writes over its flash pages, so
+this lasts for many years. Up to 64 cells are retained.
+
 ## Default IO map (`main/board.h`)
 
 | Slot | ESP32 DevKitC | ESP32-S3 DevKitC-1 | ESP32-C3 DevKitM-1 | ESP32-C6 DevKitC-1 |

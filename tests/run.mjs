@@ -578,6 +578,122 @@ var d : double = 0.25
   return src;
 }
 
+// 1.1 random programs: arrays of every type, for loops (nested, any step,
+// calls inside), indexes from expressions (often out of range), retained
+// variables; C and JS run them through simulated power cycles.
+function randomArrayProgram(rand) {
+  const pick = (a) => a[Math.floor(rand() * a.length)];
+  const ri = (lo, hi) => lo + Math.floor(rand() * (hi - lo + 1));
+  const ARR = { ai: ['int', 6], au: ['uint', 3], al: ['int64', 4], af: ['float', 5], ad: ['double', 3], ab: ['bool', 4], ri: ['int', 3], rl: ['int64', 2] };
+  const SCAL = { int: ['i', 'x0', 'cnt'], uint: ['u'], int64: ['l', 'hl'], float: ['f'], double: ['d'], bool: ['p'] };
+  const loopVars = [];
+  const idx = () => {
+    const r = rand();
+    if (r < 0.3 && loopVars.length) return pick(loopVars);
+    if (r < 0.5 && loopVars.length) return `${pick(loopVars)} ${pick(['+', '-', '*'])} ${ri(0, 3)}`;
+    if (r < 0.7) return String(ri(0, 1)); // constant indexes must be in range
+    if (r < 0.85) return `i % ${ri(2, 9)}`;
+    return pick(['i', 'x0', 'cnt', 'int(u)', 'int(l)']);
+  };
+  const elem = (t) => {
+    const names = Object.keys(ARR).filter((a) => ARR[a][0] === t);
+    return names.length ? `${pick(names)}[${idx()}]` : null;
+  };
+  const E = (t, d) => {
+    const r = rand();
+    if (d <= 0 || r < 0.3) {
+      const e = rand() < 0.5 ? elem(t) : null;
+      if (e) return e;
+      if (rand() < 0.5) return pick(SCAL[t]);
+      return t === 'bool' ? pick(['true', 'false']) : t === 'float' || t === 'double' ? pick(['0.5', '-1.25', '3.0', '100.0']) : String(ri(0, 1000));
+    }
+    if (t === 'bool') return `(${E('int', d - 1)} ${pick(['<', '>', '==', '!='])} ${E('int', d - 1)})`;
+    if (r < 0.5 && loopVars.length && t !== 'uint') return `(${E(t, d - 1)} + ${t}(${pick(loopVars)}))`;
+    const ops = t === 'float' || t === 'double' ? ['+', '-', '*'] : ['+', '-', '*', '/', '%', '^'];
+    return `(${E(t, d - 1)} ${pick(ops)} ${E(t, d - 1)})`;
+  };
+  const types = Object.keys(SCAL);
+  let lv = 0;
+  const stmts = (d, n) => {
+    let s = '';
+    for (let k = 0; k < n; k++) {
+      const r = rand();
+      if (d > 0 && r < 0.3) {
+        const v = `k${lv++}`;
+        const a = ri(-3, 6), b = ri(-3, 8), st = pick([1, 1, 2, -1, -2, 3]);
+        loopVars.push(v);
+        s += `for ${v} = ${a} to ${b}${st !== 1 ? ` step ${st}` : ''}\n${stmts(d - 1, ri(1, 3))}end\n`;
+        loopVars.pop();
+      } else if (d > 0 && r < 0.4) {
+        s += `if ${E('bool', 2)} then\n${stmts(d - 1, 2)}end\n`;
+      } else if (r < 0.75) {
+        const t = pick(types), e = elem(t);
+        if (e) s += `${e} = ${E(t, 2)}\n`;
+      } else if (r < 0.85 && loopVars.length) {
+        s += `cnt = cnt + 1\n`;
+      } else {
+        const t = pick(types), v = pick(SCAL[t].filter((x) => x !== 'x0'));
+        s += `${v} = ${E(t, 2)}\n`;
+      }
+    }
+    return s;
+  };
+  return `cycle 10ms
+input x0 : int @ AI0
+output o : int @ AO0
+retain var ri : int[3] = [7, 8, 9]
+retain var hl : int64 = 5
+retain var rl : int64[2]
+var ai : int[6] = [1, 2, 3, 4, 5, 6]
+var au : uint[3]
+var al : int64[4] = [-1, 2, -3, 4]
+var af : float[5]
+var ad : double[3] = [0.5, 1.5, 2.5]
+var ab : bool[4]
+var i = 3
+var cnt = 0
+var u : uint = 7
+var l : int64 = 11
+var f : float = 0.25
+var d : double = 0.125
+var p = false
+func tot(): int
+  var a = 0
+  for z = 0 to 5
+    a = a + ai[z]
+  end
+  return a
+end
+init
+${stmts(1, 2)}end
+loop
+${stmts(3, 7)}i = i + 1
+hl = hl + int64(tot() % 5)
+o = i
+end
+`;
+}
+function jsTraceP(r, stim, n, power) {
+  const io = mkIO();
+  const store = new Map();
+  const vm = new VM(r.image, io, undefined, { load: (k, key) => store.get(key) ?? null, save: (c, key) => store.set(key, c) });
+  const lines = [];
+  for (let i = 0; i <= n; i++) {
+    for (const s of stim) if (s.cyc === i) (s.kind === 'DI' ? io.di : io.ai)[s.chan] = s.val;
+    let boot = i === 0;
+    if (power.includes(i)) { vm.saveRetained(); boot = true; }
+    const res = boot ? vm.reset() : vm.cycle();
+    lines.push(`${i} ${res === 'fault' ? 9 : 0} ${Array.from(vm.vars).join(' ')}`);
+  }
+  return lines.join('\n');
+}
+function cTraceP(r, stim, n, power, tag) {
+  const img = join(tmp, `${tag}.tsb`), st = join(tmp, `${tag}.stim`);
+  writeFileSync(img, r.image);
+  writeFileSync(st, stim.map((s) => `${s.cyc} ${s.kind} ${s.chan} ${s.val}`).join('\n'));
+  return execFileSync(TSRUN, [img, '-n', String(n), '-s', st, ...power.flatMap((c) => ['-p', String(c)])], { encoding: 'utf8' }).trim();
+}
+
 await t('functions, switch, types: compile errors', () => {
   const P = (body, decl = '') => `cycle 10ms\nvar i = 0\nvar f = 1.5\n${decl}loop\n${body}\nend\n`;
   const fn = (n, call) => `func ${n}(x: int): int\n  return ${call}\nend\n`;
@@ -602,6 +718,113 @@ await t('functions, switch, types: compile errors', () => {
   vm.reset(); vm.cycle();
   const sym = (n) => r.symbols.find((x) => x.name === n).slot;
   eq([vm.vars[sym('big')], vm.vars[sym('big') + 1], vm.vars[sym('i')]], [0, 256, 2], '1 << 40 as int64, 1 << 33 as int (count & 31)');
+});
+
+await t('1.1: arrays, for loops, retain: compile errors and warnings', () => {
+  const P = (body, decl = '') => `cycle 10ms\nvar i = 0\nvar f = 1.5\nvar t : int[4]\n${decl}loop\n${body}\nend\n`;
+  const E = (body, decl, re, what) => { const m = errOf(P(body, decl)).msg; ok(re.test(m), `${what}: ${m}`); };
+  E('i = t[4]', '', /index 4 is outside 't' \(0..3\)/, 'constant index out of range');
+  E('t[-1] = 1', '', /index -1 is outside 't'/, 'negative constant index');
+  E('i = t[f]', '', /array index must be int or uint, got float/, 'float index');
+  E('i = t', '', /'t' is an array: use one element/, 'whole array as a value');
+  E('t = 1', '', /'t' is an array: assign its elements/, 'assign whole array');
+  E('i[0] = 1', '', /'i' is not an array/, 'index a scalar');
+  E('i = 0', 'var z : int[0]\n', /1 to 65535 elements, not 0/, 'empty array');
+  E('i = 0', 'var z : int[i]\n', /size of array 'z' must be a constant/, 'variable size');
+  E('i = 0', 'var z : int[3] = [1, 2]\n', /'z' has 3 elements but the list gives 2/, 'short list');
+  E('i = 0', 'var z : int = [1]\n', /'z' is not an array/, 'list for a scalar');
+  E('i = 0', 'var z : int[2] = 5\n', /initial value of array 'z' is a list/, 'scalar for an array');
+  E('for k = 0 to i\n  i = k\nend', '', /end of a for loop must be a constant/, 'variable bound');
+  E('for k = 0 to 9 step 0\n  i = k\nend', '', /step of a for loop cannot be 0/, 'step 0');
+  E('for k = 0 to 9\n  k = 1\nend', '', /variable of a for loop: it can't be changed/, 'assign the loop variable');
+  E('for i = 0 to 9\n  f = 1.0\nend', '', /'i' is already declared/, 'loop variable name taken');
+  E('for k = 0 to 9\n  for k = 0 to 2\n    i = k\n  end\nend', '', /'k' is already declared/, 'nested same name');
+  E('i = 0', 'func g(): int\n  var z : int[2]\n  return 0\nend\n', /arrays must be declared at the top/, 'local array');
+  E('retain var z = 1', '', /declare retained variables at the top/, 'retain in loop');
+  E('i = 0', 'retain var big : int64[33]\n', /retained variables take 66 cells; the limit is 64/, 'too much retained');
+  E('i = 0', 'retain input x : int @ AI0\n', /expected 'var' after 'retain'/, 'retain input');
+  E('for k = 0 to 999999\n  for j = 0 to 999\n    i = i + j\n  end\nend', '', /one scan could run \d+ instructions \(limit 1000000\)/, 'worst case counts the passes');
+  // the loop variable belongs to its loop: the name can be used again after it
+  ok(build(P('for k = 0 to 3\n  t[k] = k\nend\nfor k = 3 to 0 step -1\n  i = i + t[k]\nend')).ok, 'two loops, one name');
+  // 'to' and 'step' are still usable as names
+  ok(build(P('to = step + 1', 'var to = 0\nvar step = 2\n')).ok, "'to' and 'step' as variable names");
+  const w = (src) => compile(src).warnings.map((x) => x.msg).join('|');
+  ok(/this for loop never runs \(5 to 1\)/.test(w(P('for k = 5 to 1\n  i = k\nend'))), 'empty loop warned');
+  ok(/rise\(\) inside a for loop/.test(w(P('for k = 0 to 3\n  if rise(t[k] > 0) then\n    i = k\n  end\nend'))), 'rise in a loop warned');
+  ok(/ton\(\) inside a for loop advances timer 'tm'/.test(w(P('for k = 0 to 3\n  if ton(tm, true, 100) then\n    i = k\n  end\nend', 'timer tm\n'))), 'timer in a loop warned');
+});
+
+await t('1.1: image version, retained layout, loop semantics', () => {
+  const plain = build('cycle 10ms\nvar i = 0\nloop\n  i = i + 1\nend\n');
+  eq([plain.image[2], plain.version], [2, 2], 'programs without 1.1 features stay version 2 (they run on 1.0 firmware)');
+  eq(build('cycle 10ms\nvar t : int[3]\nvar i = 0\nloop\n  t[1] = 4\n  i = t[2]\nend\n').image[2], 2, 'constant indexes need no new instructions');
+  const src = `cycle 10ms
+retain var hours : int64 = 10
+var t : int[5] = [1, 2, 3, 4, 5]
+retain var sp : float[2] = [1.5, 2.5]
+var s = 0
+var n = 0
+var back : int[4]
+var j = 0
+loop
+  s = 0
+  n = 0
+  for i = 1 to 9 step 3
+    n = n + 1
+    s = s + i
+  end
+  for i = 3 to 0 step -1
+    back[3 - i] = t[i]
+  end
+  t[j] = 100
+  j = j + 1
+  hours = hours + 1
+end
+`;
+  const r = build(src);
+  eq(r.image[2], 3, 'version 3');
+  eq(r.retain.cells, 4, 'retained: hours (2 cells) and sp (2 floats)');
+  const hours = r.symbols.find((x) => x.name === 'hours'), sp = r.symbols.find((x) => x.name === 'sp');
+  eq([hours.slot, sp.slot], [r.retain.base, r.retain.base + 2], 'retained variables share one block, in order');
+  ok(hours.retain && sp.retain && sp.arr === 2 && sp.cells === 2, 'symbols say retain and arr');
+  const store = new Map();
+  const ret = { load: (n, key) => store.get(key) ?? null, save: (c, key) => store.set(key, c) };
+  const vm = new VM(r.image, mkIO(), undefined, ret);
+  vm.reset();
+  const v = (name, k = 0) => vm.vars[r.symbols.find((x) => x.name === name).slot + k];
+  vm.cycle();
+  eq([v('n'), v('s')], [3, 1 + 4 + 7], 'for 1 to 9 step 3: passes 1, 4, 7');
+  eq([0, 1, 2, 3].map((k) => v('back', k)), [4, 3, 2, 1], 'step -1');
+  for (let k = 0; k < 7; k++) vm.cycle();
+  eq([0, 1, 2, 3, 4].map((k) => v('t', k)), [100, 100, 100, 100, 100], 't[j] for j = 0..4');
+  eq(v('back', 0), 100, 'j >= 5 is out of range: the write does nothing, no fault');
+  eq(vm.fault, 0);
+  eq(v('hours'), 18, 'hours counted');
+  ok(vm.saveRetained(), 'saved');
+  ok(!vm.saveRetained(), 'not saved again while unchanged');
+  const vm2 = new VM(r.image, mkIO(), undefined, ret);
+  vm2.reset();
+  eq(vm2.vars[hours.slot], 18, 'restored after a "power cycle"');
+  eq(Array.from(vm2.vars.subarray(sp.slot, sp.slot + 2)), Array.from(vm.vars.subarray(sp.slot, sp.slot + 2)), 'sp restored');
+  eq(vm2.vars[r.symbols.find((x) => x.name === 't').slot], 1, 'other variables start at their initial values');
+  vm2.reset({ cold: true });
+  eq(vm2.vars[hours.slot], 10, 'cold reset: initial value');
+  // another layout (a retained variable renamed) does not take the saved values
+  const r2 = build(src.replace(/hours/g, 'hrs'));
+  ok(r2.retain.key !== r.retain.key, 'the key depends on the names');
+  const vm3 = new VM(r2.image, mkIO(), undefined, ret);
+  vm3.reset();
+  eq(vm3.vars[r2.symbols.find((x) => x.name === 'hrs').slot], 10, 'different layout: initial values');
+  // nested loops with a call inside
+  const nest = build('cycle 10ms\nvar s = 0\nfunc sq(x: int): int\n  return x * x\nend\nloop\n  for a = 1 to 10\n    for b = 1 to 10\n      s = s + sq(a + b)\n    end\n  end\nend\n');
+  const vmn = new VM(nest.image, mkIO());
+  vmn.reset(); vmn.cycle();
+  let want = 0;
+  for (let a = 1; a <= 10; a++) for (let b = 1; b <= 10; b++) want += (a + b) ** 2;
+  eq(vmn.vars[nest.symbols.find((x) => x.name === 's').slot], want, 'nested loops with a call');
+  // the disassembler shows the new instructions
+  const dis = disassemble(r.image, r.symbols, r.lineMap, r.functions);
+  ok(/JBACK +-> \d+/.test(dis) && /STX +\[\d+\] back\[4\]/.test(dis) && /; retain \[/.test(dis), 'disassembly');
 });
 
 await t('image header: features, functions, call depth', () => {
@@ -822,6 +1045,106 @@ end
       eq(cc ? Number(cc[1]) : 0, js, `corrupt byte ${at}`);
     }
     function HEADER_OR_CODE(r, rand) { return 2 + Math.floor(rand() * (r.image.length - 6)); }
+  });
+
+  await t('C VM == JS VM on 300 random 1.1 programs (arrays, for loops, retained variables, power cycles)', () => {
+    const rand = rng(4242);
+    let restored = 0;
+    for (let k = 0; k < 300; k++) {
+      const src = randomArrayProgram(rand);
+      const r = compile(src);
+      if (!r.ok) throw new Error(`generator made a bad program: ${r.errors[0].msg} (line ${r.errors[0].line})\n${src}`);
+      if (r.image[2] !== 3) throw new Error('expected version 3');
+      const stim = randomStim(r, 30, rand);
+      const power = [5 + Math.floor(rand() * 10), 18 + Math.floor(rand() * 10)];
+      const c = cTraceP(r, stim, 30, power, 'arand');
+      const j = jsTraceP(r, stim, 30, power);
+      if (c !== j) { writeFileSync(join(tmp, 'afail.tsn'), src); throw new Error(`mismatch on program ${k}, power cycles ${power} (saved ${join(tmp, 'afail.tsn')})`); }
+      // retained values really came back (hl starts at 5 and only grows by 0..4 per scan)
+      const hl = r.symbols.find((x) => x.name === 'hl').slot;
+      const at = j.split('\n')[power[0]].split(' ').slice(2).map(Number);
+      if (at[hl] !== 5) restored++;
+    }
+    ok(restored > 200, `retained values restored in only ${restored} of 300 programs`);
+  });
+
+  await t('C verifier agrees with JS verifier on corrupted 1.1 images', () => {
+    const rand = rng(99);
+    const base = build('cycle 10ms\nretain var h : int64 = 1\nvar t : int[4]\nvar d : double[2]\nvar s = 0\nloop\n  for i = 0 to 3\n    t[i] = t[i] + i\n    s = s + t[s % 5]\n  end\n  d[s % 3] = 1.5\n  h = h + 1\nend\n');
+    for (let k = 0; k < 400; k++) {
+      const img = Uint8Array.from(base.image);
+      const at = 2 + Math.floor(rand() * (img.length - 6));
+      img[at] = rand() < 0.3 ? img[at] ^ (1 << Math.floor(rand() * 8)) : Math.floor(rand() * 256);
+      const c = crc32(img, img.length - 4);
+      img.set([c & 0xff, (c >>> 8) & 0xff, (c >>> 16) & 0xff, c >>> 24], img.length - 4);
+      let js = 0;
+      try { new VM(img, mkIO(), { vars: 4096, stack: 255, ch: [255, 255, 255, 255] }); } catch (e) { js = e.code; }
+      const p = join(tmp, 'bad3.tsb');
+      writeFileSync(p, img);
+      const out = spawnSync(TSRUN, [p, '-n', '3'], { encoding: 'utf8' }).stdout;
+      const cc = /load error (\d+)/.exec(out);
+      eq(cc ? Number(cc[1]) : 0, js, `corrupt byte ${at}`);
+      if (!js) { // it loads: C and JS must still run it the same way
+        const r = { image: img };
+        eq(cTraceP(r, [], 3, [2], 'bad3r'), jsTraceP(r, [], 3, [2]), `run after corrupting byte ${at}`);
+      }
+    }
+  });
+
+  await t('STM32 flash log and Arduino EEPROM ring keep retained values through power cuts', () => {
+    const cc = (args, out) => execFileSync('cc', [...args, '-o', out], { cwd: root, encoding: 'utf8' });
+    const ex1 = join(tmp, 'rlt');
+    cc(['-std=c99', '-O2', '-Wall', '-Wextra', '-Werror', '-Iruntime/src', 'tests/c/retain_log_test.c', 'runtime/src/tinyscan_vm.c', '-lm'], ex1);
+    const o1 = execFileSync(ex1, { encoding: 'utf8' });
+    ok(/^ok: 20000 saves, \d{3,} power cuts/.test(o1), o1);
+    // the sketch, as on an Uno (16 retained cells)
+    const vm = join(tmp, 'vm16.o'), rt = join(tmp, 'rt16.o'), ex2 = join(tmp, 'srt');
+    execFileSync('cc', ['-std=c99', '-O2', '-DTS_RETAIN_MAX=16u', '-c', '-Iruntime/src', 'runtime/src/tinyscan_vm.c', '-o', vm], { cwd: root });
+    execFileSync('cc', ['-std=c99', '-O2', '-DTS_RETAIN_MAX=16u', '-c', '-Iruntime/src', 'runtime/src/ts_runtime.c', '-o', rt], { cwd: root });
+    execFileSync('c++', ['-std=c++11', '-O2', '-DTS_RETAIN_MAX=16u', '-Wall', '-Wextra', '-Werror', '-Itests/c/arduino', '-Iruntime/src', 'tests/c/sketch_retain_test.cpp', vm, rt, '-o', ex2], { cwd: root });
+    const o2 = execFileSync(ex2, { encoding: 'utf8' });
+    ok(/^ok: 20000 saves, \d{3,} power cuts, 7 slots of 80 bytes/.test(o2), o2);
+  });
+
+  await t('serial link: 1.1 program, retained values through reset, cold reset and a new upload', async () => {
+    const dev = spawn(TSDEV, [], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const link = new Link({ write: (b) => new Promise((res) => dev.stdin.write(b, res)) });
+    dev.stdout.on('data', (d) => link.receive(d));
+    try {
+      const info = await link.info();
+      eq([info.imageVersion, info.retainMax], [3, 64], 'INFO: image version 3, 64 retained cells');
+      const src = 'cycle 10ms\nretain var n : int64 = 100\nretain var keep : int[2]\nvar t : int[3]\nloop\n  n = n + 1\n  for i = 0 to 2\n    t[i] = t[i] + i\n  end\n  keep[1] = int(n)\nend\n';
+      const r = build(src);
+      await link.upload(r.image, { run: false });
+      const n = sym(r, 'n');
+      for (let k = 0; k < 5; k++) await link.step();
+      eq((await link.readVars(n, 1))[0], 105);
+      await link.reset();
+      eq((await link.readVars(n, 1))[0], 105, 'warm reset keeps n');
+      eq((await link.readVars(sym(r, 't'), 3)), [0, 0, 0], '…and clears the others');
+      await link.step();
+      await link.reset({ cold: true });
+      eq((await link.readVars(n, 1))[0], 100, 'cold reset: back to 100');
+      await link.step(); await link.step();
+      // the same retained variables in a changed program: uploading keeps them
+      const r2 = build(src.replace('n = n + 1', 'n = n + 10'));
+      eq(r2.retain.key, r.retain.key, 'same layout, same key');
+      await link.upload(r2.image, { run: false });
+      eq((await link.readVars(sym(r2, 'n'), 1))[0], 102, 'new upload restores n');
+      await link.step();
+      eq((await link.readVars(sym(r2, 'n'), 1))[0], 112);
+      // a different layout starts from its initial values
+      const r3 = build(src.replace(/\bn\b/g, 'count'));
+      await link.upload(r3.image, { run: false });
+      eq((await link.readVars(sym(r3, 'count'), 1))[0], 100, 'renamed: initial value');
+      let code = 0;
+      const tooMuch = Uint8Array.from(r.image);
+      tooMuch[18] = 65; // 65 retained cells
+      const c = crc32(tooMuch, tooMuch.length - 4);
+      tooMuch.set([c & 0xff, (c >>> 8) & 0xff, (c >>> 16) & 0xff, c >>> 24], tooMuch.length - 4);
+      await link.upload(tooMuch).catch((e) => { code = e.code; });
+      eq(code, 14, 'more retained cells than the device keeps');
+    } finally { dev.kill(); }
   });
 
   await t('serial link end to end (upload, run, read, force)', async () => {

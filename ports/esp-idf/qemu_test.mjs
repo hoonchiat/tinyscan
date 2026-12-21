@@ -1,6 +1,7 @@
 // Smoke test of the ESP32 firmware in Espressif's QEMU, over UART0, using the IDE's link code.
 // It checks: INFO, upload, running at the programmed cycle, typed values, functions and PWM
-// against the simulator, and that the program comes back from NVS after a power cycle.
+// against the simulator, and that the program and its retained variables come back from
+// NVS after a power cycle.
 // (QEMU does not model GPIO/ADC pins.)
 //
 //   idf.py build
@@ -39,7 +40,10 @@ async function info(link) {
   for (let i = 0; ; i++) { try { return await link.info(); } catch (e) { if (i > 10) throw e; await sleep(500); } }
 }
 
-const src = readFileSync(new URL('../../ide/examples/blink.tsn', import.meta.url), 'utf8');
+// blink, plus retained variables (1.1): a boot counter and an array filled by a for loop
+const src = readFileSync(new URL('../../ide/examples/blink.tsn', import.meta.url), 'utf8')
+  .replace('timer  flash', 'timer  flash\nretain var boots : int\nretain var seen : int[3]\ninit\n  boots = boots + 1\nend')
+  .replace('busy = button', 'busy = button\n  for i = 0 to 2\n    seen[i] = boots * 10 + i\n  end');
 const BOARD = { name: 'esp32', DI: 5, DO: 4, AI: 4, AO: 2, PWM: 2 };
 const r = compile(src, BOARD);
 if (!r.ok) throw new Error(JSON.stringify(r.errors));
@@ -49,7 +53,7 @@ let q = boot();
 let { s, link } = await connect();
 const i1 = await info(link);
 console.log('boot 1 info:', JSON.stringify(i1));
-if (i1.proto !== 2 || i1.imageVersion !== 2 || i1.ch[4] !== 2 || i1.features !== 15 || i1.callMax !== 8) fail('INFO: expected protocol 2, 2 PWM channels, all features, 8 calls');
+if (i1.proto !== 2 || i1.imageVersion !== 3 || i1.ch[4] !== 2 || i1.features !== 15 || i1.callMax !== 8) fail('INFO: expected protocol 2, 2 PWM channels, all features, 8 calls');
 
 // Typed values, a function, the math library and PWM, stepped cycle by cycle on the
 // device and in the simulator. Integers must match exactly; the math library's
@@ -108,6 +112,9 @@ for (let k = 0; k < 8; k++) { const [led] = await link.readVars(slot('led'), 1);
 console.log('led values seen:', [...seen].sort().join(','));
 if (st.state !== 2 || st.cycles < 50) fail('program is not running after upload');
 if (seen.size !== 2) fail('led did not blink');
+const [b1] = await link.readVars(slot('boots'), 1);
+if (b1 !== 1) fail(`boots is ${b1} after the first start, expected 1`);
+await link.stop();                                  // saves the retained variables
 s.destroy(); q.kill(); await sleep(500);
 
 // Power cycle: the program must come back from NVS and run on its own.
@@ -118,6 +125,9 @@ await sleep(1000);
 const st2 = await link.status();
 console.log('boot 2 state:', ['empty', 'stopped', 'running', 'fault'][i2.state], 'cycles after 1s:', st2.cycles, 'scan us:', st2.lastUs);
 if (i2.state !== 2 || st2.cycles < 50) fail('program did not restart from NVS after reboot');
+const rv = await link.readVars(slot('boots'), 4);
+console.log('retained after the power cycle: boots', rv[0], 'seen', rv.slice(1).join(','));
+if (rv[0] !== 2 || rv[3] !== 22) fail('retained variables were not restored from NVS');
 console.log('PASS');
 s.destroy(); q.kill();
 process.exit(0);

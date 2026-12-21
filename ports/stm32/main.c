@@ -189,6 +189,24 @@ uint16_t ts_hal_load(uint8_t *buf, uint16_t max)
     memcpy(buf, store, store_len);
     return store_len;
 }
+/* retained variables: in RAM too (kept across a link RESET, not a power cycle) */
+static int32_t kept[TS_RETAIN_MAX];
+static uint16_t kept_n;
+static uint32_t kept_key;
+int ts_hal_retain_load(int32_t *cells, uint16_t n, uint32_t key)
+{
+    if (!kept_n || n != kept_n || key != kept_key) return 0;
+    memcpy(cells, kept, 4u * n);
+    return 1;
+}
+int ts_hal_retain_save(const int32_t *cells, uint16_t n, uint32_t key)
+{
+    if (n > TS_RETAIN_MAX) return -1;
+    memcpy(kept, cells, 4u * n);
+    kept_n = n;
+    kept_key = key;
+    return 0;
+}
 #else
 /* In flash at __store_start (linker script): a 4-byte header (magic, length),
  * then the image. The image has its own CRC, checked when it is loaded. */
@@ -213,28 +231,39 @@ static int flash_halfword(uint32_t a, uint16_t v)
     return r || *(volatile uint16_t *)(uintptr_t)a != v ? -1 : 0;
 }
 
+static void flash_unlock(void)
+{
+    REG(FLASHC + 0x04u) = 0x45670123u;
+    REG(FLASHC + 0x04u) = 0xCDEF89ABu;
+}
+static void flash_lock(void) { REG(FLASHC + 0x10u) = 1u << 7; }
+static int flash_erase(uint32_t a)
+{
+    int r;
+    REG(FLASHC + 0x10u) = 2u;       /* PER */
+    REG(FLASHC + 0x14u) = a;
+    REG(FLASHC + 0x10u) = 2u | (1u << 6); /* STRT */
+    r = flash_wait();
+    REG(FLASHC + 0x10u) = 0;
+    REG(IWDG) = 0xAAAAu;            /* erasing takes a while */
+    return r;
+}
+
 int ts_hal_store(const uint8_t *img, uint16_t len)
 {
     uint32_t base = (uint32_t)(uintptr_t)__store_start, a;
     uint16_t i;
     int r = 0;
     if ((uint32_t)len + 4u > (uint32_t)(__store_end - __store_start)) return -1;
-    REG(FLASHC + 0x04u) = 0x45670123u; /* unlock */
-    REG(FLASHC + 0x04u) = 0xCDEF89ABu;
-    for (a = base; a < base + 4u + len && !r; a += FLASH_PAGE) {
-        REG(FLASHC + 0x10u) = 2u;       /* PER */
-        REG(FLASHC + 0x14u) = a;
-        REG(FLASHC + 0x10u) = 2u | (1u << 6); /* STRT */
-        r = flash_wait();
-        REG(FLASHC + 0x10u) = 0;
-        REG(IWDG) = 0xAAAAu;            /* erasing takes a while */
-    }
+    flash_unlock();
+    for (a = base; a < base + 4u + len && !r; a += FLASH_PAGE)
+        r = flash_erase(a);
     /* the image first, the header last: a power cut leaves no valid header */
     for (i = 0; i < len && !r; i += 2u)
         r = flash_halfword(base + 4u + i, (uint16_t)(img[i] | (i + 1u < len ? (unsigned)img[i + 1u] << 8 : 0xFF00u)));
     if (!r) r = flash_halfword(base + 2u, len);
     if (!r) r = flash_halfword(base, STORE_MAGIC);
-    REG(FLASHC + 0x10u) = 1u << 7;      /* lock */
+    flash_lock();
     return r;
 }
 
@@ -246,6 +275,20 @@ uint16_t ts_hal_load(uint8_t *buf, uint16_t max)
     memcpy(buf, __store_start + 4, len);
     return len;
 }
+
+/* Retained variables: a log in a ring of flash pages (retain_log.h). */
+extern const uint8_t __retain_start[], __retain_end[];
+#define RT_BASE ((uintptr_t)__retain_start)
+#define RT_PAGE FLASH_PAGE
+#define RT_PAGES ((uint32_t)(__retain_end - __retain_start) / FLASH_PAGE)
+static int rt_begin(void) { flash_unlock(); return 0; }
+static void rt_end(void) { flash_lock(); }
+#define rt_prog16 flash_halfword
+#define rt_erase flash_erase
+#include "retain_log.h"
+
+int ts_hal_retain_load(int32_t *cells, uint16_t n, uint32_t key) { return rt_load(cells, n, key); }
+int ts_hal_retain_save(const int32_t *cells, uint16_t n, uint32_t key) { return rt_save(cells, n, key); }
 #endif
 
 #if PROTECT_PIN >= 0
@@ -373,6 +416,7 @@ int main(void)
     cfg.mem.n_ch[TS_IO_PWM] = N_PWM;
     cfg.prog = prog;
     cfg.prog_max = PROG_MAX;
+    cfg.retain_ms = 600000u;             /* save changed retained values every 10 min (flash wear) */
 #if PROTECT_PIN >= 0
     cfg.unlocked = unlocked;
 #endif

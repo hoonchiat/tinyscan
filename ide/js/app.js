@@ -3,7 +3,7 @@
 import { compile, BUILTINS } from './compiler.js';
 import { BOARDS, ALIAS_LABELS, boardByName, matchBoard } from './boards.js';
 import { VM } from './vm.js';
-import { IO, IO_NAMES, ERR, STATE_NAMES, IMAGE_VERSION } from './opcodes.js';
+import { IO, IO_NAMES, ERR, STATE_NAMES, IMAGE_VERSION, IMAGE_VERSION_MIN } from './opcodes.js';
 import { T, F, fromCells, toCells, formatValue } from './num.js';
 import { Editor } from './editor.js';
 import { disassemble } from './disasm.js';
@@ -12,6 +12,7 @@ import { VERSION } from './version.js';
 
 const $ = (s) => document.querySelector(s);
 const STORE_KEY = 'tinyscan.source';
+const RETAIN_KEY = 'tinyscan.retain';
 const BP_KEY = 'tinyscan.breakpoints';
 const MAX_SOURCE_BYTES = 1 << 20;   // a source over 1 MB is not a TinyScan program
 
@@ -127,13 +128,38 @@ const simIO = {
   },
 };
 
-function loadSim() {
+// The simulator's retained variables, kept in localStorage like a device
+// keeps them in flash: { "<key>": [cells…] } for the last few programs.
+// Anything on this origin can write there, so the values are checked.
+const simRetain = {
+  all() {
+    try {
+      const o = JSON.parse(localStorage.getItem(RETAIN_KEY) ?? '{}');
+      return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    } catch { return {}; }
+  },
+  load(n, key) {
+    const v = simRetain.all()[key];
+    return Array.isArray(v) && v.length === n && v.every((x) => Number.isInteger(x) && x >= -(2 ** 31) && x < 2 ** 32) ? v : null;
+  },
+  save(cells, key) {
+    const o = simRetain.all();
+    delete o[key];
+    o[key] = cells;
+    const keys = Object.keys(o);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 8))) delete o[k];
+    try { localStorage.setItem(RETAIN_KEY, JSON.stringify(o)); } catch { /* full: not kept */ }
+  },
+};
+
+function loadSim({ cold = false } = {}) {
   S.pending = false;
   S.paused = false;
   editor.setExecLine(null);
+  S.vm?.saveRetained();
   if (!S.build) { S.vm = null; return; }
   const keep = S.vm ? new Map(S.vm.forces) : new Map();
-  S.vm = new VM(S.build.image, simIO);
+  S.vm = new VM(S.build.image, simIO, undefined, simRetain);
   for (const [slot, v] of keep) if (slot < S.vm.vars.length) S.vm.force(slot, v);
   S.vmImage = S.build.image;
   S.simMs = 0;
@@ -142,7 +168,8 @@ function loadSim() {
   S.outputs.ao.fill(0);
   S.outputs.pwm.fill(0);
   S.outputs.pwmHz.fill(0);
-  S.vm.reset();
+  S.vm.reset({ cold });
+  if (cold) S.vm.saveRetained();
   if (S.vm.fault) log(`simulator fault in init: ${ERR[S.vm.fault]}`);
   S.prevVals = Int32Array.from(S.vm.vars);
 }
@@ -207,6 +234,7 @@ function simStart() {
 }
 function simStop() {
   S.running = false;
+  S.vm?.saveRetained();
   cancelAnimationFrame(raf);
   updateButtons();
   renderAll();
@@ -246,8 +274,9 @@ async function devConnect(port = null) {
     }
     const i = S.devInfo;
     log(`connected: protocol ${i.proto}, max program ${i.progMax} B, ${i.varsMax} vars, stack ${i.stackMax}, IO DI${i.ch[0]} DO${i.ch[1]} AI${i.ch[2]} AO${i.ch[3]} PWM${i.ch[4]}, state ${STATE_NAMES[i.state]}${i.protected ? `, write-protected (${i.locked ? 'locked: changes refused' : 'unlocked now'})` : ''}`);
-    if (i.imageVersion !== IMAGE_VERSION) log(`this firmware runs programs of version ${i.imageVersion}; this IDE makes version ${IMAGE_VERSION}. Install the new firmware (Flash…) to upload.`);
-    else log(`firmware supports: ${['32-bit ints', ...featureNames(i.features)].join(', ')}; calls ${i.callMax} deep`);
+    if (i.imageVersion < IMAGE_VERSION) log(`this firmware is TinyScan 1.0: it runs programs without arrays, for loops and retained variables. Install the new firmware (Flash…) for those.`);
+    if (i.imageVersion < IMAGE_VERSION_MIN) log(`this firmware runs programs of version ${i.imageVersion}; this IDE makes version ${IMAGE_VERSION_MIN} and up. Install the new firmware (Flash…) to upload.`);
+    else log(`firmware supports: ${['32-bit ints', ...featureNames(i.features)].join(', ')}; calls ${i.callMax} deep${i.retainMax ? `; ${i.retainMax} retained cells` : ''}`);
     // A known board with the same slot counts keeps its named slots (BOOT, LED_R …).
     let devBoard = matchBoard(i.ch, S.board);
     if (devBoard) log(`board profile: ${devBoard.name}`);
@@ -381,7 +410,10 @@ async function devUpload() {
   if (st.imageBytes > i.progMax) return log(`program is ${st.imageBytes} B, device accepts ${i.progMax} B`);
   if (st.vars > i.varsMax) return log(`program needs ${st.vars} variable slots, device has ${i.varsMax}`);
   if (st.stack > i.stackMax) return log(`program needs stack ${st.stack}, device has ${i.stackMax}`);
-  if (i.imageVersion !== IMAGE_VERSION) return log(`the device's firmware is too old for this IDE (program version ${i.imageVersion}, not ${IMAGE_VERSION}): install the new firmware with Flash…`);
+  if (S.build.version > i.imageVersion) {
+    return log(`the device's firmware is too old for this program (it runs version ${i.imageVersion}; arrays, for loops and retained variables need version ${S.build.version}): install the new firmware with Flash…`);
+  }
+  if (S.build.retain.cells > i.retainMax) return log(`the program retains ${S.build.retain.cells} cells, the device keeps ${i.retainMax}`);
   const missing = featureNames(S.build.features & ~i.features);
   if (missing.length) return log(`the program uses ${missing.join(', ')}, which this firmware was built without (TS_CFG_* options)`);
   if (st.calls > i.callMax) return log(`program calls functions ${st.calls} deep, device allows ${i.callMax}`);
@@ -456,11 +488,11 @@ const act = {
     if (r === 'fault') log(`runtime fault: ${ERR[S.vm.fault]}`);
     renderAll();
   },
-  reset: () => {
-    if (S.target === 'dev') return devCmd(() => S.link.reset(), 'reset');
+  reset: (cold = false) => {
+    if (S.target === 'dev') return devCmd(() => S.link.reset({ cold }), cold ? 'cold reset' : 'reset');
     const was = S.running;
     simStop();
-    loadSim();
+    loadSim({ cold });
     if (was) simStart();
     renderAll();
   },
@@ -475,6 +507,7 @@ function updateButtons() {
   $('#btnStepCycle').disabled = !can || (!sim && devRunning);
   $('#btnStepLine').disabled = !sim || !S.vm;
   $('#btnReset').disabled = !can;
+  $('#btnCold').disabled = !can || !S.build?.retain.cells;
   $('#speed').disabled = !sim;
   $('#btnConnect').textContent = S.dev ? 'Disconnect' : 'Connect';
   $('#btnUpload').disabled = !S.link || !S.build;
@@ -604,14 +637,32 @@ function buildIO() {
   }
 }
 
+// Watch rows: one per variable, one per element of an array (the first 64).
+const WATCH_ELEMS = 64;
+function watchSyms() {
+  const out = [];
+  for (const s of S.build?.symbols ?? []) {
+    if (s.kind === 'timer' || s.kind === 'const' || s.lib) continue;
+    if (!s.arr) { out.push(s); continue; }
+    const w = s.cells / s.arr;
+    for (let i = 0; i < Math.min(s.arr, WATCH_ELEMS); i++) {
+      out.push({ ...s, name: `${s.name}[${i}]`, slot: s.slot + i * w, cells: w, arr: undefined, of: s });
+    }
+  }
+  return out;
+}
+const kindText = (s) => [s.retain ? 'retain' : '', s.kind === 'var' ? '' : s.kind === 'loopvar' ? 'for' : s.kind].filter(Boolean).join(' ');
+
 function buildWatch() {
   const tb = $('#watch tbody');
   tb.innerHTML = '';
-  for (const s of S.build?.symbols ?? []) {
-    if (s.kind === 'timer' || s.kind === 'const' || s.lib) continue;
+  S.watch = new Map();
+  for (const s of watchSyms()) {
+    S.watch.set(s.slot, s);
     const tr = document.createElement('tr');
     tr.dataset.slot = s.slot;
-    tr.innerHTML = `<td title="slot ${s.slot}">${s.name}</td><td class="k">${s.kind === 'var' ? '' : s.kind} ${s.io === IO.PWM ? 'pwm' : s.type}</td><td class="v" title="click to change"></td>` +
+    const more = s.of && s.of.arr > WATCH_ELEMS && s.name === `${s.of.name}[${WATCH_ELEMS - 1}]` ? ` (of ${s.of.arr})` : '';
+    tr.innerHTML = `<td title="slot ${s.slot}">${s.name}${more}</td><td class="k">${kindText(s)} ${s.io === IO.PWM ? 'pwm' : s.type}</td><td class="v" title="click to change"></td>` +
       '<td><input type="checkbox" class="fc" title="force"> <input type="text" class="fv" placeholder="value"></td><td><input type="checkbox" class="pl"></td>';
     const vcell = tr.querySelector('.v');
     vcell.onclick = () => {
@@ -686,8 +737,8 @@ function renderAll() {
   // watch
   for (const tr of document.querySelectorAll('#watch tbody tr')) {
     const slot = Number(tr.dataset.slot);
-    const s = syms.find((x) => x.slot === slot);
-    if (!s) continue; // the build failed (e.g. after a board change): keep the old row
+    const s = S.watch?.get(slot);
+    if (!s || !syms.length) continue; // the build failed (e.g. after a board change): keep the old row
     const cell = tr.querySelector('.v');
     cell.textContent = vals ? fmt(s, symVal(s, vals)) : '–';
     let changed = false;
@@ -729,7 +780,7 @@ function drawTrace() {
   const g = cv.getContext('2d');
   g.scale(dpr, dpr);
   g.clearRect(0, 0, w, h);
-  const syms = (S.build?.symbols ?? []).filter((s) => S.plot.has(s.name));
+  const syms = (S.build ? watchSyms() : []).filter((s) => S.plot.has(s.name));
   g.font = '11px ui-monospace, monospace';
   if (!syms.length || !S.history.length) {
     g.fillStyle = '#8a93a3';
@@ -785,7 +836,11 @@ function showHover(h) {
     const vals = currentVals();
     if (s.kind === 'const') text = `const ${s.name} : ${s.type} = ${fmt(s, constVal(s))}`;
     else if (s.kind === 'timer') text = `timer ${s.name}: elapsed ${vals ? vals[s.slot] : '–'} ms`;
-    else text = `${s.kind} ${s.name} : ${s.io === IO.PWM ? 'pwm' : s.type}${s.slotName ? ' @ ' + s.slotName : ''} = ${vals ? fmt(s, symVal(s, vals)) : '–'}`;
+    else if (s.arr) {
+      const w = s.cells / s.arr, n = Math.min(s.arr, 16);
+      const items = vals ? Array.from({ length: n }, (_, i) => fmt(s, symVal({ ...s, slot: s.slot + i * w }, vals))) : ['–'];
+      text = `${kindText(s) || 'var'} ${s.name} : ${s.type}[${s.arr}] = [${items.join(', ')}${s.arr > n ? ', …' : ''}]`;
+    } else text = `${kindText(s) || 'var'} ${s.name} : ${s.io === IO.PWM ? 'pwm' : s.type}${s.slotName ? ' @ ' + s.slotName : ''} = ${vals ? fmt(s, symVal(s, vals)) : '–'}`;
   } else if (bi) text = bi.doc;
   if (!text) { tip.hidden = true; return; }
   tip.textContent = text;
@@ -846,6 +901,9 @@ var    n    = 0              // keeps its value between cycles
 var    a, b : bool
 var    t    : float = 21.5
 const  LIMIT = 100
+var    t8   : int[8]         // an array: t8[0] … t8[7] (out of range: reads 0, writes nothing)
+var    k    : int[3] = [1, 2, 3]
+retain var total : int64     // keeps its value through a power cut (saved when it changes, every few minutes)
 timer  t1, t2
 
 func half(x: float): float   // functions: before init/loop
@@ -870,7 +928,9 @@ else …
 end
 return / return value  // in a func; return in loop ends this cycle
 f(a, b)                // call a func and drop its result</pre>
-There are no while/for loops on purpose: every scan cycle always finishes.
+for i = 0 to 9 … end         // i counts 0, 1 … 9
+for i = 10 to 0 step -2 … end  // constant first, last and step
+There is no while loop on purpose: a for loop's count is fixed, so every scan cycle always finishes.
 Functions can call functions declared above them, not themselves (no recursion); <code>var</code> inside a func is local.
 <h3>Types and values</h3>
 <table>
@@ -933,7 +993,8 @@ async function init() {
   $('#btnPause').onclick = act.pause;
   $('#btnStepCycle').onclick = act.stepCycle;
   $('#btnStepLine').onclick = act.stepLine;
-  $('#btnReset').onclick = act.reset;
+  $('#btnReset').onclick = () => act.reset(false);
+  $('#btnCold').onclick = () => act.reset(true);
   $('#speed').onchange = (e) => { S.speed = Number(e.target.value); };
   $('#btnConnect').onclick = () => devConnect();
   $('#btnFlash').onclick = flashOpen;

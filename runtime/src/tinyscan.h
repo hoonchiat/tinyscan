@@ -14,8 +14,12 @@
 extern "C" {
 #endif
 
-#define TS_IMAGE_VERSION 2u
+/* Version 3 (TinyScan 1.1) adds arrays, for loops and retained variables;
+ * version 2 images (1.0) still load. */
+#define TS_IMAGE_VERSION 3u
+#define TS_IMAGE_VERSION_MIN 2u
 #define TS_HEADER_SIZE   16u
+#define TS_EXT_SIZE      12u /* v3, after the header: retain base, count, skip, 0 (u16 each), key (u32) */
 #define TS_IO_ENTRY_SIZE 4u
 #define TS_CRC_SIZE      4u
 
@@ -55,6 +59,16 @@ extern "C" {
 #define TS_STEP_MAX 1000000ul
 #endif
 
+/* Most retained cells a program may have (32-bit cells; int64/double take
+ * two). The port's ts_hal_retain_* hooks must hold this many. */
+#ifndef TS_RETAIN_MAX
+#if defined(__AVR__)
+#define TS_RETAIN_MAX 16u
+#else
+#define TS_RETAIN_MAX 64u
+#endif
+#endif
+
 /* Feature bits: image header byte 13 (what the program needs) and INFO. */
 #define TS_F_INT64  0x01u
 #define TS_F_FLOAT  0x02u
@@ -88,7 +102,8 @@ enum {
     TS_E_NOPROG = 10,  /* no valid program loaded              */
     TS_E_ARG = 11,     /* bad argument / request               */
     TS_E_LOCKED = 12,  /* changes refused: device is protected */
-    TS_E_FEATURE = 13  /* program needs a feature built out    */
+    TS_E_FEATURE = 13, /* program needs a feature built out    */
+    TS_E_RETAIN = 14   /* more retained cells than TS_RETAIN_MAX */
 };
 
 /* Opcodes. Operands follow the opcode, little endian. */
@@ -117,6 +132,7 @@ enum {
 
     OP_JMP = 0x28, /* i16, relative to next instruction, must be >= 0 */
     OP_JZ = 0x29,  /* i16, pops condition                             */
+    OP_JBACK = 0x2A, /* u16 distance back from the next instruction (for loops) */
 
     OP_MIN = 0x30, OP_MAX = 0x31, OP_ABS = 0x32, OP_CLAMP = 0x33,
 
@@ -129,7 +145,11 @@ enum {
     OP_XBIN = 0x40, /* u8 type<<5 | op (TS_X*): a b -> r                 */
     OP_XUN = 0x41,  /* u8 type<<5 | op (TS_U*): a -> r                   */
     OP_CVT = 0x42,  /* u8 from<<4 | to: convert between value types      */
-    OP_CALL = 0x43  /* u8 function index; a function may only call lower ones */
+    OP_CALL = 0x43, /* u8 function index; a function may only call lower ones */
+    /* Arrays: u16 base slot, u16 element count. The index (int) is popped
+     * first for LDX, below the value for STX. Out of range: LDX gives 0,
+     * STX does nothing. ...2: elements of two cells. */
+    OP_LDX = 0x44, OP_STX = 0x45, OP_LDX2 = 0x46, OP_STX2 = 0x47
 };
 
 /* Value types of XBIN/XUN/CVT. 64-bit types use two cells / slots. */
@@ -171,8 +191,12 @@ typedef struct {
     uint16_t io_off, init_off, init_len, loop_off, loop_len;
     uint16_t ftab_off, func_off; /* function length table, first function's code */
     uint8_t n_funcs;
+    uint8_t stack_n;   /* stack cells the program may use: its header's need (at least 2) */
     uint8_t fault;     /* TS_OK or TS_E_RUNTIME */
     uint16_t fault_pc;
+    uint16_t retain_base, retain_n, retain_skip; /* retained slots; init code skipped when restored */
+    uint32_t retain_key, retain_crc;              /* layout key; CRC of the cells last saved */
+    uint8_t retain_valid;                         /* retain_crc is what storage holds */
     uint8_t n_forces;
     struct { uint16_t var; int32_t val; } forces[TS_MAX_FORCES];
 } ts_vm_t;
@@ -190,10 +214,26 @@ void ts_hal_write(uint8_t kind, uint8_t chan, int32_t value);
  * define it empty. */
 void ts_hal_pwm(uint8_t chan, int32_t duty, int32_t freq_hz);
 
+/*
+ * Retained variables. load: copy the n cells saved under `key` into cells and
+ * return 1, or return 0 (nothing saved, or saved for another key: the
+ * program's initial values are used). save: keep n cells under key, return
+ * 0 on success. n <= TS_RETAIN_MAX. Ports without storage: load returns 0,
+ * save does nothing.
+ */
+int ts_hal_retain_load(int32_t *cells, uint16_t n, uint32_t key);
+int ts_hal_retain_save(const int32_t *cells, uint16_t n, uint32_t key);
+
 /* Verify an image and bind it to the VM. The image must stay valid. */
 int ts_load(ts_vm_t *vm, const ts_mem_t *mem, const uint8_t *img, uint16_t len);
-/* Clear variables, read inputs, run the init section, write outputs. */
+/* Clear variables, restore retained ones, read inputs, run the init
+ * section, write outputs. */
 int ts_reset(ts_vm_t *vm);
+/* The same, but retained variables start at their initial values too. */
+int ts_reset_cold(ts_vm_t *vm);
+/* Save the retained variables if they changed since the last save (or load).
+ * Returns 1 if it saved. Call it now and then, and before a stop. */
+int ts_retain_save(ts_vm_t *vm);
 /* One scan: read inputs, run loop, write outputs. dt_ms = time since last. */
 int ts_cycle(ts_vm_t *vm, uint16_t dt_ms);
 /* Drive every mapped output to 0 / false. */

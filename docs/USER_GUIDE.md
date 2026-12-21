@@ -22,11 +22,13 @@ Contents
 11. [Choosing by value: switch](#11-choosing-by-value-switch)
 12. [Functions](#12-functions)
 13. [PWM outputs](#13-pwm-outputs)
-14. [Common patterns](#14-common-patterns)
-15. [Using the IDE](#15-using-the-ide)
-16. [Running on a board](#16-running-on-a-board)
-17. [Common mistakes and error messages](#17-common-mistakes-and-error-messages)
-18. [Limits and sizes](#18-limits-and-sizes)
+14. [Lists of values: arrays and for](#14-lists-of-values-arrays-and-for)
+15. [Values that survive a power cut: retain](#15-values-that-survive-a-power-cut-retain)
+16. [Common patterns](#16-common-patterns)
+17. [Using the IDE](#17-using-the-ide)
+18. [Running on a board](#18-running-on-a-board)
+19. [Common mistakes and error messages](#19-common-mistakes-and-error-messages)
+20. [Limits and sizes](#20-limits-and-sizes)
 
 ---
 
@@ -54,10 +56,11 @@ Three things follow from this:
 - **Variables keep their values** from one cycle to the next. That's how a
   program remembers things: counts, modes, whether a motor is running.
 
-There are no `while` or `for` loops. Every cycle always finishes, so a
-program can't hang the controller. To do something over time, spread it
-across cycles: count, use timers, or keep a state variable (see
-[section 14](#14-common-patterns)).
+There are no `while` loops, and a `for` loop runs a fixed number of times
+(see [section 14](#14-lists-of-values-arrays-and-for)). Every cycle always
+finishes, so a program can't hang the controller. To do something over time,
+spread it across cycles: count, use timers, or keep a state variable (see
+[section 16](#16-common-patterns)).
 
 ## 2. Your first program
 
@@ -646,7 +649,127 @@ Which boards have `PWM` slots, and on which pins, is in the
 [IO map](IO_MAP.md). On the Arduino sketch there are none, because Arduino
 cores have no portable way to set one pin's frequency; use `AO` there.
 
-## 14. Common patterns
+## 14. Lists of values: arrays and for
+
+*Needs TinyScan 1.1 firmware.*
+
+An **array** is a numbered list of values of one type. Give the number of
+elements in brackets:
+
+```tinyscan
+program average
+cycle 100ms
+
+input  level  : int @ AI0
+output smooth : int @ AO0
+
+const  N = 8
+var    samples : int[N]          // N ints, all 0 at start
+var    next = 0
+var    total = 0
+
+loop
+  samples[next] = level          // overwrite the oldest reading
+  next = (next + 1) % N
+  total = 0
+  for i = 0 to N - 1             // i = 0, 1, … 7
+    total = total + samples[i]
+  end
+  smooth = total / N
+end
+```
+
+- Elements are numbered from 0: `samples[0]` … `samples[N - 1]`.
+- Any integer expression can be the index. A constant index outside the
+  array is an error. An index computed while running that is outside the
+  array reads 0, and a write to it does nothing, so a wrong index can't
+  damage other variables.
+- Give start values as a list with one constant per element:
+  `var gain : float[3] = [0.5, 1.0, 2.0]`. Without a list, every element
+  starts at 0.
+- Arrays are declared at the top of the program, not inside a function.
+  Every element uses a variable slot (2 for `int64`, `uint64` and
+  `double`).
+- In the watch list an array opens into its elements, `samples[0]`,
+  `samples[1]` …, which you can change and force one by one.
+
+A **for loop** runs its body a fixed number of times, all within one scan:
+
+```
+for i = 0 to 9            // 0, 1, … 9 (both ends included)
+for i = 10 to 0 step -2   // 10, 8, … 0
+```
+
+- The start, end and step are constants, so the number of passes is
+  fixed and every scan still finishes. The compiler counts the passes when
+  it checks how long a scan can take.
+- `i` is a new `int` that exists only inside the loop, and the loop body
+  can't change it.
+- `for` is for working through arrays. To do something *over time*, spread
+  it across cycles as before (see [section 16](#16-common-patterns)).
+- `rise`, `fall` and timers inside a for loop share one memory for all
+  passes, so they rarely do what you want; the compiler warns.
+
+## 15. Values that survive a power cut: retain
+
+*Needs TinyScan 1.1 firmware.*
+
+Normally every variable starts again from its start value at power-up. Put
+`retain` in front of a `var` to keep its value through a power cut or a
+reset:
+
+```tinyscan
+program hourmeter
+cycle 100ms
+
+input  running : bool @ DI0
+output service : bool @ DO0
+
+retain var runMs  : int64        // kept in flash / EEPROM
+retain var starts : int
+
+loop
+  if rise(running) then
+    starts = starts + 1
+  end
+  if running then
+    runMs = runMs + 100
+  end
+  service = runMs > 3600000000   // more than 1000 hours
+end
+```
+
+- The start value (`= 0` if none) is used only the first time, when nothing
+  is saved yet.
+- The device saves the values when they have changed, every 10 minutes on
+  the STM32/GD32 and Arduino boards and every minute on the ESP32, and also
+  when you stop the program, reset it or upload a new one. A power cut loses
+  the changes since the last save.
+- **⟲ Reset** keeps retained values; **⟲ Cold** sets them back to their
+  start values too.
+- When you upload a program with different retained variables (other names,
+  types or sizes), they start from their start values. Adding or changing
+  other code keeps them.
+- Retained arrays work too. A device keeps up to 64 retained cells (16 on an
+  Arduino Uno); `int64`, `uint64` and `double` take 2.
+- The simulator keeps retained values in the browser, so you can try a
+  power cut with **⟲ Reset**.
+
+Every save wears the flash or EEPROM a little. With the save intervals
+above, and when the values change all the time:
+
+| Board | 4 retained cells | 16 cells | 64 cells |
+|---|---|---|---|
+| ESP32 (NVS) | decades | decades | about 10 years |
+| GD32F303 (8 KB of flash) | about 48 years | about 19 years | about 5 years |
+| STM32F103 (4 KB of flash) | about 24 years | about 9 years | about 2 years |
+| Arduino Uno (EEPROM) | about 13 years | about 13 years | — |
+
+(STM32 and GD32 figures count on 10 000 erases per flash page, the EEPROM
+100 000 writes per cell.) A board that keeps its values unchanged most of
+the time saves less often and lasts longer.
+
+## 16. Common patterns
 
 ### Start/stop latch (motor control)
 
@@ -807,7 +930,7 @@ loop
 end
 ```
 
-## 15. Using the IDE
+## 17. Using the IDE
 
 Start the IDE as described in the [installation guide](INSTALL.md#2-start-the-ide).
 
@@ -852,7 +975,8 @@ With **Simulator** selected:
    **Watch** list shows every variable.
 3. Change the speed with **×0.1 … ×100** to test long timers quickly.
 4. **❚❚ Pause** (F6) stops. **⟲ Reset** (Ctrl+R) clears all variables and
-   runs `init` again.
+   runs `init` again, like switching the board off and on: retained
+   variables keep their values. **⟲ Cold** resets those too.
 
 If you edit the program while it's running, the status shows *edited, reset
 to reload*. Press Reset to load the new version.
@@ -880,7 +1004,7 @@ can pause, step cycles, watch, write and force values.
 number, for building a fixed program into your own firmware (see
 [PORTING.md](PORTING.md)).
 
-## 16. Running on a board
+## 18. Running on a board
 
 A board needs the TinyScan firmware once. For an **ESP32-S3** or
 **ESP32-C6**, click **Flash…** in the toolbar, then **Flash**, and pick the
@@ -899,7 +1023,8 @@ see the [installation guide](INSTALL.md). Then:
    starts it. The Device log says *upload OK*.
 4. The Watch list and IO panel now show live values from the board, updated
    about 3 times a second, and the Trace tab plots them.
-5. **▶ Run**, **❚❚ Pause**, **Step cycle** and **⟲ Reset** control the board.
+5. **▶ Run**, **❚❚ Pause**, **Step cycle**, **⟲ Reset** and **⟲ Cold**
+   control the board.
    **Force** and value changes are sent to it.
 
 The program keeps running after you disconnect, and starts automatically at
@@ -910,7 +1035,7 @@ the board switches every output to off / 0. Forced values are cleared when
 you upload. Still, be careful about uploading to a board connected to
 machinery that is running.
 
-## 17. Common mistakes and error messages
+## 19. Common mistakes and error messages
 
 | Message | Cause and fix |
 |---|---|
@@ -926,8 +1051,15 @@ machinery that is running.
 | `statements must be inside the loop ... end` | A statement was written outside a block, often because an `end` closes the loop too early. |
 | `missing 'end'` | Every `if`, `init` and `loop` needs its own `end`. |
 | `argument 1 of ton must be a timer` | Declare it with `timer name` and pass that. |
+| `index 8 is outside 't' (0..7)` | Array elements are numbered from 0, so an array of 8 ends at `t[7]`. |
+| `'t' is an array: use one element, e.g. t[0]` | Arrays are used one element at a time. |
+| `'i' is the variable of a for loop: it can't be changed inside the loop` | Use another variable if you need to count differently, or change the `step`. |
+| `the end of a for loop must be a constant, so the number of passes is fixed` | Use a `const`, or loop to the largest value and skip the rest with `if`. |
+| `the device's firmware is too old for this program` | Arrays with a computed index, `for` and `retain` need TinyScan 1.1 firmware: install it with **Flash…**. |
+| `retained variables take 80 cells; the limit is 64` | Retain fewer or smaller variables (`int64`, `uint64`, `double` take 2 cells). |
 | warning: `timer 't' is used by more than one ton/tof/blink call` | Give each call its own timer. |
 | warning: `condition is always true` | The condition only uses constants; check for a typo. |
+| warning: `rise() inside a for loop has one memory for all passes` | Move the `rise`/`fall` or timer call out of the loop. |
 
 Problems that don't produce an error:
 
@@ -940,7 +1072,7 @@ Problems that don't produce an error:
 - **A value jumps to a huge negative number.** That's integer overflow:
   divide earlier, or use smaller units.
 
-## 18. Limits and sizes
+## 20. Limits and sizes
 
 | Item | Limit |
 |---|---|
@@ -953,6 +1085,8 @@ Problems that don't produce an error:
 | Variable slots | 48 on Uno, 512 on other Arduino boards and the STM32F103, 1024 on ESP32 and GD32F303 (configurable). Each `var`/IO uses 1 slot (`int64`, `uint64`, `double` and `pwm` outputs 2), each `timer` 2, each `rise`/`fall` call 1. Function parameters and locals use slots too. |
 | Expression depth | set by the firmware's stack: 16 (Arduino), 32 (ESP32, STM32F103) or 64 (GD32F303) |
 | Forced variables | 8 at a time |
+| Arrays | 1 – 65 535 elements, each using variable slots like a `var` |
+| Retained variables | 64 cells (16 on an Arduino Uno); `int64`, `uint64` and `double` take 2 |
 
 The examples that come with the IDE compile to 44–335 bytes, so even an Uno
 has room for real programs.

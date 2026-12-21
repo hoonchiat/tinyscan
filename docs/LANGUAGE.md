@@ -38,6 +38,40 @@ carry no meaning.
 | `var big : int64 = 0` | Any type: `bool int uint int64 uint64 float double`. |
 | `const NAME = 4 * 25` | Compile-time constant; uses no RAM. `const K : float = 0.5` gives a type. |
 | `timer t1, t2` | Timer instances for `ton`, `tof`, `blink`, `elapsed`. |
+| `var t : int[8]` | Array of 8 ints, `t[0]` … `t[7]`. Any type but timers and IO. The size is a constant (1 … 65535). |
+| `var k : float[3] = [0.5, 1.0, 2.0]` | Array with initial values: a list of constants, one per element. |
+| `retain var hours : int64` | Retained: keeps its value through a power cut and a reset (see below). Also for arrays. |
+
+### Arrays
+
+`t[i]` reads or writes one element. The index is an `int` or `uint`
+expression. A constant index outside the array is a compile error; at run
+time an index outside the array reads 0 and a write to it does nothing (no
+fault, like `x / 0 = 0`). Arrays are declared at the top of the program, not
+inside a `func`, and are used one element at a time: there is no whole-array
+assignment and no array parameters.
+
+### Retained variables
+
+`retain var` declares a variable whose value survives a power cut, like a
+PLC's retentive memory: hour meters, counters, setpoints. On start-up and on
+**Reset**, a retained variable gets the value the device saved; its initial
+value (`= …`) is used only when nothing was saved yet, after a **Cold**
+reset, or when the program's retained variables changed (names, types or
+sizes: saved values are only restored into the same layout, so you can edit
+the rest of the program and upload it without losing them).
+
+The device saves retained variables to flash or EEPROM when they have
+changed: every minute on the ESP32, every ten minutes on the STM32/GD32 and
+Arduino boards (a port can change this), and also when the program is stopped, reset or replaced. A power
+cut loses the changes since the last save. Each save wears the flash or
+EEPROM a little: how long it lasts depends on the board and on how many cells
+are retained (the [user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain)
+has a table). Values that change all the time are best kept small, or in a
+normal `var` copied to a retained one now and then.
+
+A program may retain at most 64 cells (`int64`, `uint64` and `double` take
+two; 16 on an Arduino Uno). Retained variables need TinyScan 1.1 firmware.
 
 ## Standard IO slots
 
@@ -147,13 +181,28 @@ end
 
 return                    // leaves init / loop (the cycle still ends normally)
 f(a, b)                   // call a func for its effect; a result is dropped
+
+for i = 0 to 9            // i = 0, 1 … 9
+  …
+end
+for i = 10 to 0 step -2   // i = 10, 8 … 0
+  …
+end
 ```
 
 `switch` runs the first matching case only (no fall-through). Case values
 are constants and may not overlap.
 
-There are no loops. Each `loop` block runs once per cycle, so to repeat
-something, count across cycles in a variable.
+`for` declares its own `int` variable, visible only inside the loop and
+read-only there. The first value, the last value and the `step` (default 1,
+may be negative, not 0) are constants, so the number of passes is fixed and
+every scan still finishes: there is no `while`. A loop whose first value is
+already past the last runs no pass (a warning). The compiler counts each
+pass in its worst-case instruction count (limit 1,000,000 per scan). Inside a
+loop, one `rise`/`fall` call or timer is one memory shared by all passes: the
+compiler warns.
+
+`to` and `step` are words only in a `for` line: they can still be names.
 
 ## Functions
 
@@ -246,7 +295,9 @@ once.
 
 ## What the device must support
 
-64-bit integers, `float`, `double` and the math library can each be left
+Arrays (with an index that isn't a constant), `for` loops and retained
+variables need TinyScan 1.1 firmware; programs without them also run on 1.0
+firmware. 64-bit integers, `float`, `double` and the math library can each be left
 out of a firmware build to save flash (see [PORTING.md](PORTING.md)). The
 compiler records what a program uses; a device without it refuses the
 program ("the program needs a feature this firmware was built without"), and the
@@ -257,8 +308,9 @@ everything, except `double` on AVR boards (Arduino Uno).
 
 The compiler stops at the first error and points at its line and column.
 Warnings cover variables that are never read, outputs that are never
-assigned, unused or shared timers, constant expressions that overflow, and
-conditions that are always true or always false.
+assigned, unused or shared timers, constant expressions that overflow,
+conditions that are always true or always false, `for` loops that never run,
+and edge detectors or timers inside a `for` loop.
 
 To keep the compiler (and the IDE, which compiles as you type) safe from
 pathological sources, brackets, unary operators and `if` blocks may nest at

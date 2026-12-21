@@ -24,6 +24,9 @@ jobs:
           avr-gcc -mmcu=atmega328p -Os -std=c99 -Wall -Wextra -Werror -c -Iruntime/src runtime/src/tinyscan_vm.c -o vm.o
           avr-gcc -mmcu=atmega328p -Os -std=c99 -Wall -Wextra -Werror -c -Iruntime/src runtime/src/ts_runtime.c -o rt.o
           avr-size vm.o rt.o
+          # the Arduino sketch, against a small API shim (tests/c/arduino): it compiles for the Uno
+          avr-g++ -mmcu=atmega328p -std=gnu++11 -Os -Wall -Wextra -Werror -Itests/c/arduino -Iruntime/src -include Arduino.h -include EEPROM.h -x c++ -c runtime/examples/tinyscan_basic/tinyscan_basic.ino -o sketch.o
+          avr-size sketch.o
       - name: Every TS_CFG_* build option combination (host, Cortex-M4F, AVR; warnings are errors)
         run: sh tools/check-configs.sh
       - name: IO map doc is current

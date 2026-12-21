@@ -99,6 +99,8 @@ export class Link {
       protected: !!(r[13] & 1), locked: !!(r[13] & 2),
       // value types and math the firmware was built with (TS_F_*), deepest call chain
       features: r[15] ?? 0, callMax: r[16] ?? 0,
+      // retained cells the firmware keeps (TS_RETAIN_MAX; 0 before 1.1)
+      retainMax: r[17] ?? 0,
     };
   }
   async status() {
@@ -110,7 +112,8 @@ export class Link {
   stop() { return this.request(CMD.STOP); }
   run() { return this.request(CMD.RUN); }
   step() { return this.request(CMD.STEP); }
-  reset() { return this.request(CMD.RESET); }
+  // Restart from init. cold: retained variables start from their initial values too.
+  reset({ cold = false } = {}) { return this.request(CMD.RESET, cold ? [1] : []); }
 
   // Upload an image, verify on the device, store it and (optionally) start it.
   async upload(img, { run = true, onProgress } = {}) {

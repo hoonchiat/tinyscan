@@ -38,6 +38,23 @@ void ts_hal_tx(const uint8_t *buf, uint16_t len)
     CHECK(len >= 5 && len <= TS_LINK_MAX + 4 && buf[0] == TS_LINK_SYNC && buf[2] == len - 4);
 }
 int ts_hal_store(const uint8_t *img, uint16_t len) { CHECK(len <= PROG_MAX); memcpy(store_buf, img, len); store_len = len; return 0; }
+static int32_t kept[TS_RETAIN_MAX];
+static uint16_t kept_n;
+static uint32_t kept_key;
+int ts_hal_retain_load(int32_t *cells, uint16_t n, uint32_t key)
+{
+    CHECK(n <= TS_RETAIN_MAX);
+    if (n != kept_n || key != kept_key) return 0;
+    memcpy(cells, kept, 4u * n);
+    return 1;
+}
+int ts_hal_retain_save(const int32_t *cells, uint16_t n, uint32_t key)
+{
+    CHECK(n <= TS_RETAIN_MAX);
+    memcpy(kept, cells, 4u * n);
+    kept_n = n; kept_key = key;
+    return 0;
+}
 uint16_t ts_hal_load(uint8_t *buf, uint16_t max) { if (store_len > max) return 0; memcpy(buf, store_buf, store_len); return store_len; }
 
 static uint8_t crc8(const uint8_t *p, size_t n)
@@ -54,6 +71,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         vars = malloc(sizeof(int32_t) * VARS); stack = malloc(sizeof(int32_t) * STACK);
     }
     store_len = 0;
+    kept_n = 0;
     now_ms = 1000;
     ts_rt_config_t cfg;
     memset(&cfg, 0, sizeof cfg);
@@ -98,6 +116,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
         ts_rt_poll();
         now_ms += 50;
         ts_rt_poll();
+        if ((cmd & 7) == 3) { now_ms += TS_RETAIN_SAVE_MS; ts_rt_poll(); } /* reach the retain save */
     }
     /* a stored program must reload cleanly after a "power cycle" */
     ts_rt_init(&cfg);

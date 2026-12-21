@@ -1,1 +1,1 @@
-["blink", "heater", "conveyor", "fan", {"name": "rgb", "board": "ESP32-C6 (IDF port)"}]
+["blink", "heater", "conveyor", "fan", "pump", {"name": "rgb", "board": "ESP32-C6 (IDF port)"}]

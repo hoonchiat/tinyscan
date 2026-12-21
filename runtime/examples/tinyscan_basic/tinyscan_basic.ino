@@ -6,7 +6,8 @@
  * 3. Open the TinyScan IDE, choose Device, Connect, Upload.
  *
  * The program is kept in EEPROM (or the core's emulated EEPROM) and starts
- * again after power-up. The IO follows the TinyScan standard (docs/IO_MAP.md),
+ * again after power-up. Retained variables ('retain var') are kept there
+ * too, after the program. The IO follows the TinyScan standard (docs/IO_MAP.md),
  * so a program runs the same on every board:
  * - DI: INPUT_PULLUP, active-low (a button to GND reads as true).
  * - AI: 0..1000 = 0 .. full scale of the ADC.
@@ -55,6 +56,23 @@ static const uint8_t AO_PINS[] = { 9, 10, 6, 11 };
 #endif
 #define STACK_MAX 16
 #define EEPROM_SIZE (PROG_MAX + 2)
+
+/* ---- retained variables: a ring of records after the program ----
+ * Record: seq u32, key u32, n u16, 0 u16, crc32 of the record (with crc 0),
+ * then n cells. A save writes the slot after the newest record: a power cut
+ * keeps the one before, and the writes are spread over all the slots. */
+#define RT_SLOT (16u + 4u * TS_RETAIN_MAX)
+#if defined(ARDUINO_ARCH_AVR)
+#define RT_SLOTS ((E2END + 1u - EEPROM_SIZE) / RT_SLOT) /* all the EEPROM left (7 on an Uno) */
+/* how often changed retained values are saved: EEPROM cells last ~100 000
+ * writes, and each save writes one of the slots */
+#define RETAIN_SAVE_MS 600000UL
+#else
+#define RT_SLOTS 2u
+/* emulated EEPROM rewrites a whole flash sector on every commit */
+#define RETAIN_SAVE_MS 600000UL
+#endif
+#define EEPROM_TOTAL (EEPROM_SIZE + RT_SLOTS * RT_SLOT)
 
 static uint8_t prog[PROG_MAX];
 static int32_t vars[VARS_MAX];
@@ -110,6 +128,76 @@ uint16_t ts_hal_load(uint8_t *buf, uint16_t max)
     return len; /* the VM checks the CRC before running it */
 }
 
+static uint8_t rt_rec[RT_SLOT];
+
+static uint32_t rt_u32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+/* Read slot s into rt_rec; 1 if it holds a valid record. */
+static int rt_read(uint16_t s)
+{
+    uint16_t a = (uint16_t)(EEPROM_SIZE + s * RT_SLOT), i, n;
+    uint32_t crc;
+    for (i = 0; i < 16; i++) rt_rec[i] = EEPROM.read(a + i);
+    n = (uint16_t)(rt_rec[8] | (rt_rec[9] << 8));
+    if (n > TS_RETAIN_MAX) return 0;
+    for (i = 0; i < 4u * n; i++) rt_rec[16 + i] = EEPROM.read(a + 16 + i);
+    crc = rt_u32(rt_rec + 12);
+    rt_rec[12] = rt_rec[13] = rt_rec[14] = rt_rec[15] = 0;
+    return ts_crc32(rt_rec, 16u + 4u * n) == crc;
+}
+
+/* The slot holding the newest record, or -1. */
+static int rt_newest(uint32_t *seq)
+{
+    int best = -1;
+    for (uint16_t s = 0; s < RT_SLOTS; s++) {
+        if (!rt_read(s)) continue;
+        uint32_t q = rt_u32(rt_rec);
+        if (best < 0 || (int32_t)(q - *seq) > 0) { best = (int)s; *seq = q; }
+    }
+    return best;
+}
+
+int ts_hal_retain_load(int32_t *cells, uint16_t n, uint32_t key)
+{
+    uint32_t seq = 0;
+    int s = rt_newest(&seq);
+    if (s < 0 || !rt_read((uint16_t)s)) return 0;
+    if (rt_rec[8] != (uint8_t)n || rt_rec[9] != (uint8_t)(n >> 8) || rt_u32(rt_rec + 4) != key) return 0;
+    for (uint16_t i = 0; i < n; i++) cells[i] = (int32_t)rt_u32(rt_rec + 16 + 4 * i);
+    return 1;
+}
+
+int ts_hal_retain_save(const int32_t *cells, uint16_t n, uint32_t key)
+{
+    uint32_t seq = 0, crc;
+    int s;
+    uint16_t a, i;
+    if (n > TS_RETAIN_MAX || RT_SLOTS < 2) return -1;
+    s = rt_newest(&seq);
+    seq = s < 0 ? 1u : seq + 1u;
+    s = s < 0 ? 0 : (int)((s + 1) % RT_SLOTS);
+    for (i = 0; i < 4; i++) {
+        rt_rec[i] = (uint8_t)(seq >> (8 * i));
+        rt_rec[4 + i] = (uint8_t)(key >> (8 * i));
+        rt_rec[12 + i] = 0;
+    }
+    rt_rec[8] = (uint8_t)n; rt_rec[9] = (uint8_t)(n >> 8); rt_rec[10] = rt_rec[11] = 0;
+    for (i = 0; i < 4u * n; i++) rt_rec[16 + i] = (uint8_t)((uint32_t)cells[i / 4] >> (8 * (i % 4)));
+    crc = ts_crc32(rt_rec, 16u + 4u * n);
+    for (i = 0; i < 4; i++) rt_rec[12 + i] = (uint8_t)(crc >> (8 * i));
+    a = (uint16_t)(EEPROM_SIZE + (uint16_t)s * RT_SLOT);
+    for (i = 0; i < 16u + 4u * n; i++)
+        if (EEPROM.read(a + i) != rt_rec[i]) EEPROM.write(a + i, rt_rec[i]);
+#if !defined(ARDUINO_ARCH_AVR)
+    if (!EEPROM.commit()) return -1;
+#endif
+    return 0;
+}
+
 } /* extern "C" */
 
 #if PROTECT_PIN >= 0
@@ -120,7 +208,7 @@ void setup()
 {
     Serial.begin(115200);
 #if !defined(ARDUINO_ARCH_AVR)
-    EEPROM.begin(EEPROM_SIZE);
+    EEPROM.begin(EEPROM_TOTAL);
 #endif
     for (uint8_t i = 0; i < COUNT(DI_PINS); i++) pinMode(DI_PINS[i], INPUT_PULLUP);
     for (uint8_t i = 0; i < COUNT(DO_PINS); i++) { pinMode(DO_PINS[i], OUTPUT); digitalWrite(DO_PINS[i], LOW); }
@@ -137,6 +225,7 @@ void setup()
     cfg.mem.n_ch[TS_IO_AO] = COUNT(AO_PINS);
     cfg.prog = prog;
     cfg.prog_max = PROG_MAX;
+    cfg.retain_ms = RETAIN_SAVE_MS;
 #if PROTECT_PIN >= 0
     pinMode(PROTECT_PIN, INPUT_PULLUP);
     cfg.unlocked = unlocked;

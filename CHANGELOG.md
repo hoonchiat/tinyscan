@@ -4,6 +4,45 @@
 
 In development; not released yet. The latest release is 1.0.0.
 
+**Language**
+- Arrays: `var t : int[8]`, of any value type, with initial values
+  (`= [1, 2, 3]`). Any integer expression can be the index; outside the
+  array a read gives 0 and a write does nothing.
+- `for i = a to b [step s] … end` with constant bounds, so every scan still
+  ends and the compiler still knows the worst-case scan length.
+- `retain var`: values that survive a power cut and a reset, saved to
+  flash, NVS or EEPROM. **Cold** reset sets them back to their initial
+  values. Saved values are only restored into the same layout of retained
+  variables.
+- New warnings: a `for` loop that never runs, and `rise`/`fall`/timers
+  inside a `for` loop.
+
+**Runtime**
+- Image version 3 (programs using the new features) and instructions JBACK,
+  LDX/STX/LDX2/STX2. Programs that don't use them still compile to version 2
+  and run on 1.0 firmware.
+- New port hooks `ts_hal_retain_load`/`ts_hal_retain_save`,
+  `TS_RETAIN_MAX` (64 cells, 16 on AVR), `cfg.retain_ms`, error 14. INFO
+  reports the retained cells; RESET takes an optional *cold* byte.
+- The VM limits its stack to the depth the image asks for, so a damaged
+  header faults the same way on every device and in the simulator.
+- About 0.6 KB more flash on Cortex-M, 1.5 KB on AVR.
+
+**Ports**
+- STM32F103/GD32F303: retained values in a power-safe log in 4/8 KB of flash
+  before the program store, saved every 10 minutes. The F103's code area is
+  now 55 KB.
+- ESP-IDF: retained values in NVS, saved every minute.
+- Arduino sketch: a ring of EEPROM slots after the program (7 on an Uno),
+  saved every 10 minutes.
+
+**IDE**
+- **⟲ Cold** button; the watch list opens arrays into their elements; the
+  simulator keeps retained values in the browser.
+- The IDE tells you when a board's firmware is too old for a program.
+- New example `pump`: an hour meter and start counter that survive power
+  cuts, and a moving average over an array.
+
 ## 1.0.0
 
 The first release.

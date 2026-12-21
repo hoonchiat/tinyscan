@@ -42,6 +42,25 @@ uint16_t ts_hal_load(uint8_t *buf, uint16_t max)
     return stored_len;
 }
 
+/* Retained variables: kept in memory while tsdev runs. */
+static int32_t kept[TS_RETAIN_MAX];
+static uint16_t kept_n;
+static uint32_t kept_key;
+int ts_hal_retain_load(int32_t *cells, uint16_t n, uint32_t key)
+{
+    if (!kept_n || n != kept_n || key != kept_key) return 0;
+    memcpy(cells, kept, 4u * n);
+    return 1;
+}
+int ts_hal_retain_save(const int32_t *cells, uint16_t n, uint32_t key)
+{
+    if (n > TS_RETAIN_MAX) return -1;
+    memcpy(kept, cells, 4u * n);
+    kept_n = n;
+    kept_key = key;
+    return 0;
+}
+
 int main(void)
 {
     ts_rt_config_t cfg;

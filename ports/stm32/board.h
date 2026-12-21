@@ -78,7 +78,7 @@ static const struct { uint8_t pin; uint32_t tim; uint8_t ch; } PWM_OUT[] = {
 #define CPU_HZ 24000000u
 #define FLASH_PAGE 1024u
 #define PROG_MAX 2048u
-#define VARS_MAX 256u
+#define VARS_MAX 224u
 #define STACK_MAX 32u
 #else
 #error "build with make TARGET=stm32f103, gd32f303 or qemu"

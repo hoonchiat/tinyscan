@@ -36,10 +36,27 @@ void ts_hal_write(uint8_t kind, uint8_t ch, int32_t v)
     if (kind == TS_IO_DO) CHECK(v == 0 || v == 1);
 }
 
+static uint8_t opt_g;
+int ts_hal_retain_load(int32_t *cells, uint16_t n, uint32_t key)
+{
+    CHECK(n <= TS_RETAIN_MAX);
+    for (uint16_t i = 0; i < n; i++) cells[i] = (int32_t)(key ^ (i * 0x9E3779B9u)); /* touches all n */
+    return (opt_g & 4) ? 1 : 0;
+}
+int ts_hal_retain_save(const int32_t *cells, uint16_t n, uint32_t key)
+{
+    volatile int32_t x = 0;
+    CHECK(n <= TS_RETAIN_MAX);
+    for (uint16_t i = 0; i < n; i++) x ^= cells[i]; /* reads all n */
+    (void)x; (void)key;
+    return 0;
+}
+
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
     if (size < 1 || size > 4096) return 0;
     uint8_t opt = data[0];
+    opt_g = opt;
     size_t len = size - 1;
     /* exact-size heap buffers: any overrun is caught by ASan */
     uint8_t *img = malloc(len ? len : 1);
@@ -47,7 +64,7 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
     int32_t *stack = malloc(sizeof(int32_t) * STACK);
     memcpy(img, data + 1, len);
     if (len >= TS_HEADER_SIZE + TS_CRC_SIZE && (opt & 1)) {
-        img[0] = 'T'; img[1] = 'S'; img[2] = TS_IMAGE_VERSION;
+        img[0] = 'T'; img[1] = 'S'; img[2] = (opt & 2) ? TS_IMAGE_VERSION : TS_IMAGE_VERSION_MIN;
         uint32_t c = ts_crc32(img, (uint32_t)(len - TS_CRC_SIZE));
         memcpy(img + len - TS_CRC_SIZE, &c, 4); /* little endian host */
     }
@@ -62,6 +79,8 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
             if (i == 30) ts_unforce(&vm, 0xFFFF);
             /* dt includes the largest step the scheduler can pass */
             ts_cycle(&vm, (uint16_t)(i % 7 == 0 ? 0xFFFF : (opt & 0x80 ? 1000 : 10)));
+            if (i % 16 == 3) ts_retain_save(&vm);
+            if (i == 40) ts_reset(&vm);
         }
         ts_safe_outputs(&vm);
     }

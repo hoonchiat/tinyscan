@@ -328,6 +328,28 @@ uint16_t ts_hal_load(uint8_t *buf, uint16_t max)
     return (uint16_t)len; /* the VM checks the CRC before running it */
 }
 
+/* Retained variables: an NVS blob of the key, then the cells. NVS spreads
+ * its writes over the partition's pages and survives a power cut. */
+int ts_hal_retain_load(int32_t *cells, uint16_t n, uint32_t key)
+{
+    uint32_t buf[1 + TS_RETAIN_MAX];
+    size_t len = sizeof buf;
+    if (n > TS_RETAIN_MAX || nvs_get_blob(nvs, "retain", buf, &len) != ESP_OK) return 0;
+    if (len != 4u * (1u + n) || buf[0] != key) return 0;
+    memcpy(cells, buf + 1, 4u * n);
+    return 1;
+}
+
+int ts_hal_retain_save(const int32_t *cells, uint16_t n, uint32_t key)
+{
+    uint32_t buf[1 + TS_RETAIN_MAX];
+    if (n > TS_RETAIN_MAX) return -1;
+    buf[0] = key;
+    memcpy(buf + 1, cells, 4u * n);
+    if (nvs_set_blob(nvs, "retain", buf, 4u * (1u + n)) != ESP_OK) return -1;
+    return nvs_commit(nvs) == ESP_OK ? 0 : -1;
+}
+
 static void storage_init(void)
 {
     esp_err_t e = nvs_flash_init();

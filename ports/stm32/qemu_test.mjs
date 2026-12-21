@@ -34,8 +34,8 @@ const { s, link } = await connect();
 let info;
 for (let i = 0; ; i++) { try { info = await link.info(); break; } catch (e) { if (i > 10) fail('no INFO: ' + e.message); await sleep(500); } }
 console.log('info:', JSON.stringify(info));
-if (info.proto !== 2 || info.imageVersion !== 2 || info.features !== 15 || info.callMax !== 8 ||
-    info.ch.join() !== '4,4,4,4,3') fail('INFO: expected protocol 2, channels 4,4,4,4,3, all features, 8 calls');
+if (info.proto !== 2 || info.imageVersion !== 3 || info.features !== 15 || info.callMax !== 8 || info.retainMax !== 16 ||
+    info.ch.join() !== '4,4,4,4,3') fail('INFO: expected protocol 2, image 3, channels 4,4,4,4,3, all features, 8 calls, 16 retained');
 
 const BOARD = { name: 'stm32', DI: 4, DO: 4, AI: 4, AO: 4, PWM: 3 };
 const tsrc = `cycle 10ms
@@ -82,6 +82,51 @@ for (const [n, t, eps] of [['d', T.F64, 2 ** -50], ['f', T.F32, 2 ** -21]]) {
   console.log(`  ${n}: device ${a}, simulator ${b}`);
   if (Math.abs(a - b) > eps * Math.abs(b)) fail(`${n} differs by more than a few ulp`);
 }
+
+// 1.1: arrays, for loops, retained variables (kept in RAM on QEMU)
+const asrc = `cycle 10ms
+retain var total : int64 = 5
+retain var hist : int[3]
+var t : int[8] = [3, 1, 4, 1, 5, 9, 2, 6]
+var d : double[4]
+var s = 0
+loop
+  s = 0
+  for i = 0 to 7
+    s = s + t[i]
+    t[i] = t[i] * 3 % 17
+  end
+  for j = 3 to 0 step -1
+    d[j] = double(t[j * 2]) / 4.0
+  end
+  total = total + int64(s)
+  hist[s % 3] = hist[s % 3] + 1
+end
+`;
+const ar = compile(asrc, BOARD);
+if (!ar.ok) fail(JSON.stringify(ar.errors));
+if (ar.image[2] !== 3) fail('expected an image of version 3');
+await link.upload(ar.image, { run: false });
+for (let k = 0; k < 20; k++) await link.step();
+const kept = new Map();
+const avm = new VM(ar.image, { read: () => 0, write: () => {} }, undefined, { load: (n, key) => kept.get(key) ?? null, save: (c, key) => kept.set(key, c) });
+avm.reset();
+for (let k = 0; k < 20; k++) avm.cycle();
+const same = async (what) => {
+  const dv = await link.readVars(0, ar.stats.vars);
+  for (let k = 0; k < ar.stats.vars; k++) if (dv[k] !== avm.vars[k]) fail(`${what}: slot ${k} device ${dv[k]}, simulator ${avm.vars[k]}`);
+  console.log(`  ${what}: ${ar.stats.vars} slots equal`);
+};
+await same('arrays and for loops');
+await link.reset();              // warm: retained values stay
+avm.saveRetained(); avm.reset();
+await same('after a warm reset');
+const tot = ar.symbols.find((x) => x.name === 'total').slot;
+if (avm.vars[tot] === 5) fail('total was not retained');
+await link.reset({ cold: true }); // cold: back to the initial values
+avm.reset({ cold: true });
+await same('after a cold reset');
+if (avm.vars[tot] !== 5) fail('cold reset kept total');
 
 // The blink example, running on its own at its cycle time.
 const src = readFileSync(new URL('../../ide/examples/blink.tsn', import.meta.url), 'utf8');

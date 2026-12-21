@@ -1,0 +1,47 @@
+// Pump with an hour meter that survives power cuts, a start counter and
+// a smoothed pressure reading (needs TinyScan 1.1 firmware).
+program pump
+cycle 100ms
+
+input  pressure : int  @ AI0     // 0..1000 = 0..10 bar
+input  runCmd   : bool @ DI0
+input  resetBtn : bool @ DI1     // hold 3 s to clear the meters
+output pump     : bool @ DO0
+output service  : bool @ DO1     // on after 1000 run hours
+
+// Kept in flash/EEPROM: they keep counting after a power cut.
+retain var runMs  : int64        // run time in ms
+retain var starts : int
+retain var hours  : int
+
+const  N = 8
+var    samples : int[N]          // the last N readings
+var    next    = 0
+var    smooth  = 0
+timer  hold
+
+loop
+  // moving average of the last N readings
+  samples[next] = pressure
+  next = (next + 1) % N
+  smooth = 0
+  for i = 0 to N - 1
+    smooth = smooth + samples[i]
+  end
+  smooth = smooth / N
+
+  pump = runCmd and smooth < 900   // stop above 9 bar
+  if rise(pump) then
+    starts = starts + 1
+  end
+  if pump then
+    runMs = runMs + 100
+  end
+  hours = int(runMs / 3600000)
+  service = hours >= 1000
+
+  if ton(hold, resetBtn, 3s) then
+    runMs = 0
+    starts = 0
+  end
+end

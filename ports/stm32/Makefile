@@ -20,7 +20,7 @@ else ifeq ($(TARGET),stm32f103)
   DEFS := -DTARGET_STM32F103
 else ifeq ($(TARGET),qemu)
   CPU := -mcpu=cortex-m3 -mthumb
-  DEFS := -DTARGET_QEMU
+  DEFS := -DTARGET_QEMU -DTS_RETAIN_MAX=16u # 8 KB of RAM
 else
   $(error TARGET must be stm32f103, gd32f303 or qemu)
 endif
@@ -37,7 +37,7 @@ vpath %.c . $(RT)
 all: $(OUT)/tinyscan.bin $(OUT)/tinyscan.hex
 	@$(SIZE) $(OUT)/tinyscan.elf
 
-$(OUT)/%.o: %.c board.h $(wildcard $(RT)/*.h) | $(OUT)
+$(OUT)/%.o: %.c board.h retain_log.h $(wildcard $(RT)/*.h) | $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(OUT)/tinyscan.elf: $(OBJS) $(wildcard ld/*.ld)

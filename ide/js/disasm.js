@@ -13,6 +13,7 @@ export function disassemble(img, symbols = [], lineMap = [], functions = []) {
   const names = new Map(symbols.filter((s) => s.slot !== undefined).map((s) => [s.slot, s.name]));
   const lines = [];
   lines.push(`; cycle ${h.cycleMs}ms, ${h.nVars} slots, stack ${h.stack}, ${h.nFuncs} functions, ${img.length} bytes`);
+  if (h.retainN) lines.push(`; retain [${h.retainBase}..${h.retainBase + h.retainN - 1}], init skips ${h.retainSkip} bytes when restored, key ${h.retainKey.toString(16).padStart(8, '0')}`);
   for (const e of h.io) lines.push(`; io ${IO_NAMES[e.kind]}${e.chan} <-> [${e.slot}] ${names.get(e.slot) ?? ''}`);
   const sections = [['init', 'init', h.initOff, h.initLen], ['loop', 'loop', h.loopOff, h.loopLen]];
   h.funcs.forEach((f, i) => sections.push([`f${i}`, `func ${functions[i]?.name ?? i}`, f.off, f.len]));
@@ -37,7 +38,11 @@ export function disassemble(img, symbols = [], lineMap = [], functions = []) {
         const v = img[a] | (img[a + 1] << 8);
         if (op === OP.PUSH16) arg = String((v << 16) >> 16);
         else if (op === OP.JMP || op === OP.JZ) arg = `-> ${pc + 3 + ((v << 16) >> 16)}`;
+        else if (op === OP.JBACK) arg = `-> ${pc + 3 - v}`;
         else arg = String(v);
+      } else if (sz === 4 && op !== OP.PUSH32) {
+        const base = img[a] | (img[a + 1] << 8), n = img[a + 2] | (img[a + 3] << 8);
+        arg = `[${base}] ${names.get(base) ?? ''}[${n}]`;
       } else if (sz === 4) arg = String(rd32(a));
       else if (sz === 8) {
         const lo = rd32(a), hi = rd32(a + 4);

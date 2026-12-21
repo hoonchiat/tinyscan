@@ -2,7 +2,9 @@
 // runtime/src/tinyscan_vm.c exactly (the test suite checks this).
 // It can run instruction by instruction, for breakpoints and stepping.
 
-import { OP, OP_SIZE, IO, HEADER_SIZE, IMAGE_VERSION, I, crc32, CALL_MAX, STEP_MAX } from './opcodes.js';
+import {
+  OP, OP_SIZE, IO, HEADER_SIZE, EXT_SIZE, IMAGE_VERSION, IMAGE_VERSION_MIN, RETAIN_MAX, I, crc32, CALL_MAX, STEP_MAX,
+} from './opcodes.js';
 import {
   T_CELLS, ALL_FEATURES, xbin, xun, cvt, toCells, fromCells, xbinValid, xunValid, xbinFeature, xunFeature, typeFeature,
 } from './num.js';
@@ -15,18 +17,25 @@ const rd16 = (b, o) => b[o] | (b[o + 1] << 8);
 const rd16s = (b, o) => (rd16(b, o) << 16) >> 16;
 const rd32 = (b, o) => b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24);
 
-const DEFAULT_LIMITS = { vars: 65535, stack: 255, ch: [256, 256, 256, 256, 256], features: ALL_FEATURES };
+const DEFAULT_LIMITS = { vars: 65535, stack: 255, ch: [256, 256, 256, 256, 256], features: ALL_FEATURES, retain: RETAIN_MAX };
 
 export function parseImage(img, limits = DEFAULT_LIMITS) {
   const lim = { ...DEFAULT_LIMITS, ...limits };
   if (img.length < HEADER_SIZE + 4) throw new VMError(3, 'image too short');
   if (img[0] !== 0x54 || img[1] !== 0x53) throw new VMError(1, 'bad magic');
-  if (img[2] !== IMAGE_VERSION) throw new VMError(2, 'unsupported version');
+  if (img[2] < IMAGE_VERSION_MIN || img[2] > IMAGE_VERSION) throw new VMError(2, 'unsupported version');
   const h = {
-    nIo: img[3], cycleMs: rd16(img, 4), nVars: rd16(img, 6), initLen: rd16(img, 8), loopLen: rd16(img, 10), stack: img[12],
-    features: img[13], nFuncs: img[14], callDepth: img[15],
+    version: img[2], nIo: img[3], cycleMs: rd16(img, 4), nVars: rd16(img, 6), initLen: rd16(img, 8), loopLen: rd16(img, 10), stack: img[12],
+    features: img[13], nFuncs: img[14], callDepth: img[15], retainBase: 0, retainN: 0, retainSkip: 0, retainKey: 0,
   };
-  const ioOff = HEADER_SIZE;
+  let ioOff = HEADER_SIZE;
+  if (h.version >= 3) {
+    if (img.length < HEADER_SIZE + EXT_SIZE + 4) throw new VMError(3, 'image too short');
+    ioOff += EXT_SIZE;
+    h.retainBase = rd16(img, 16); h.retainN = rd16(img, 18); h.retainSkip = rd16(img, 20); h.retainKey = rd32(img, 24) >>> 0;
+    if (rd16(img, 22) !== 0) throw new VMError(3, 'bad header');
+  }
+  h.ioOff = ioOff;
   h.ftabOff = ioOff + h.nIo * 4;
   h.initOff = h.ftabOff + 2 * h.nFuncs;
   if (h.initOff + 4 > img.length) throw new VMError(3, 'size mismatch');
@@ -44,6 +53,8 @@ export function parseImage(img, limits = DEFAULT_LIMITS) {
   if (h.nVars > lim.vars) throw new VMError(5, 'too many variables');
   if (h.stack > lim.stack || h.callDepth > CALL_MAX) throw new VMError(6, 'stack too large');
   if (h.cycleMs === 0) throw new VMError(3, 'cycle is 0');
+  if (h.retainN > lim.retain) throw new VMError(14, 'too many retained variables');
+  if (h.retainBase + h.retainN > h.nVars || h.retainSkip > h.initLen) throw new VMError(3, 'bad retain range');
   h.io = [];
   for (let i = 0; i < h.nIo; i++) {
     const o = ioOff + i * 4;
@@ -52,7 +63,8 @@ export function parseImage(img, limits = DEFAULT_LIMITS) {
     if (e.kind > 4 || e.chan >= (lim.ch[e.kind] ?? 0) || e.slot + slots > h.nVars) throw new VMError(8, 'bad IO map');
     h.io.push(e);
   }
-  verify(img, h.initOff, h.initLen, h.nVars, h.nFuncs, lim.features);
+  const initStarts = verify(img, h.initOff, h.initLen, h.nVars, h.nFuncs, lim.features);
+  if (!initStarts.has(h.retainSkip)) throw new VMError(7, 'bad retain skip');
   verify(img, h.loopOff, h.loopLen, h.nVars, h.nFuncs, lim.features);
   h.funcs.forEach((f, i) => verify(img, f.off, f.len, h.nVars, i, lim.features));
   return h;
@@ -87,6 +99,17 @@ function verify(img, off, len, nVars, maxCall, features) {
         targets.push(next + rel);
         break;
       }
+      case OP.JBACK: {
+        const d = rd16(img, a);
+        if (d > next) throw new VMError(7, 'bad jump');
+        targets.push(next - d);
+        break;
+      }
+      case OP.LDX: case OP.STX: case OP.LDX2: case OP.STX2: {
+        const n = rd16(img, a + 2), w = op === OP.LDX2 || op === OP.STX2 ? 2 : 1;
+        if (n === 0 || rd16(img, a) + n * w > nVars) throw new VMError(7, 'array out of range');
+        break;
+      }
       case OP.XBIN: typed(xbinValid, xbinFeature); break;
       case OP.XUN: typed(xunValid, xunFeature); break;
       case OP.CVT: {
@@ -101,11 +124,15 @@ function verify(img, off, len, nVars, maxCall, features) {
   }
   starts.add(len);
   for (const t of targets) if (!starts.has(t)) throw new VMError(7, 'jump into an instruction');
+  return starts;
 }
 
 // io: { read(kind, chan) -> int, write(kind, chan, value, freq) }
+// retain (optional): { load(n, key) -> array of n cells or null, save(cells, key) }
 export class VM {
-  constructor(img, io, limits) {
+  constructor(img, io, limits, retain = null) {
+    this.retain = retain;
+    this.retainCrc = null;
     this.img = img;
     this.h = parseImage(img, limits);
     this.io = io;
@@ -147,16 +174,40 @@ export class VM {
   unforce(slot) { if (slot === undefined) this.forces.clear(); else this.forces.delete(slot); }
 
   // ---- stepping API
-  begin(sec, dt) {
+  retainedCrc() {
+    const { retainBase: b, retainN: n } = this.h;
+    return crc32(new Uint8Array(this.vars.buffer, this.vars.byteOffset + 4 * b, 4 * n));
+  }
+  // Save the retained variables if they changed (like ts_retain_save).
+  saveRetained() {
+    if (!this.h.retainN || !this.retain) return false;
+    const c = this.retainedCrc();
+    if (c === this.retainCrc) return false;
+    const { retainBase: b, retainN: n } = this.h;
+    this.retain.save(Array.from(this.vars.subarray(b, b + n)), this.h.retainKey);
+    this.retainCrc = c;
+    return true;
+  }
+
+  begin(sec, dt, { cold = false } = {}) {
+    let start = 0;
     if (sec === 'init') {
       this.vars.fill(0);
       this.fault = 0;
       this.cycles = 0;
+      this.retainCrc = null;
+      const { retainBase: b, retainN: n, retainKey: key } = this.h;
+      const got = n && !cold ? this.retain?.load(n, key) : null;
+      if (got && got.length === n) {
+        this.vars.set(Int32Array.from(got), b);
+        start = this.h.retainSkip; // the retained variables keep their values
+        this.retainCrc = this.retainedCrc();
+      }
     } else if (this.fault) return false;
     this.ioIn();
     const off = sec === 'init' ? this.h.initOff : this.h.loopOff;
     const len = sec === 'init' ? this.h.initLen : this.h.loopLen;
-    this.active = { sec, off, len, pc: 0, sp: 0, dt: sec === 'init' ? 0 : dt | 0, frames: [], steps: 0, top: sec };
+    this.active = { sec, off, len, pc: start, sp: 0, dt: sec === 'init' ? 0 : dt | 0, frames: [], steps: 0, top: sec };
     return true;
   }
 
@@ -224,6 +275,25 @@ export class VM {
         case OP.GE: bin((x, y) => +(x >= y)); break;
         case OP.JMP: pc = pc + 2 + rd16s(c, o + pc); break;
         case OP.JZ: need(1); pc = st[--a.sp] === 0 ? pc + 2 + rd16s(c, o + pc) : pc + 2; break;
+        case OP.JBACK: pc = pc + 2 - rd16(c, o + pc); break;
+        case OP.LDX: case OP.LDX2: {
+          const base = rd16(c, o + pc), n = rd16(c, o + pc + 2);
+          need(1);
+          const i = st[--a.sp] >>> 0;
+          if (op === OP.LDX) push(i < n ? v[base + i] : 0);
+          else pushCells(i < n ? [v[base + 2 * i], v[base + 2 * i + 1]] : [0, 0]);
+          pc += 4;
+          break;
+        }
+        case OP.STX: case OP.STX2: {
+          const base = rd16(c, o + pc), n = rd16(c, o + pc + 2), w = op === OP.STX ? 1 : 2;
+          need(w + 1);
+          a.sp -= w + 1;
+          const i = st[a.sp] >>> 0;
+          if (i < n) { v[base + w * i] = st[a.sp + 1]; if (w === 2) v[base + 2 * i + 1] = st[a.sp + 2]; }
+          pc += 4;
+          break;
+        }
         case OP.MIN: bin(I.min); break;
         case OP.MAX: bin(I.max); break;
         case OP.ABS: un(I.abs); break;
@@ -329,13 +399,13 @@ export class VM {
     return 'done';
   }
 
-  runSection(sec, dt) {
-    if (!this.begin(sec, dt)) return 'fault';
+  runSection(sec, dt, opts) {
+    if (!this.begin(sec, dt, opts)) return 'fault';
     let r;
     do r = this.step(); while (r === 'run');
     return r;
   }
 
-  reset() { return this.runSection('init', 0); }
+  reset(opts) { return this.runSection('init', 0, opts); }
   cycle(dt = this.h.cycleMs) { return this.runSection('loop', dt); }
 }
