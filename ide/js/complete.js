@@ -10,6 +10,7 @@ import { ALL_FUNCS, TYPE_WORDS, CONSTANTS, DEFAULT_BOARD } from './compiler.js';
 import { KINDS } from './boards.js';
 
 const SNIPPETS = [
+  { label: 'struct', detail: 'struct Name … end', insert: 'struct $0\n  x : float\nend' },
   { label: 'if', detail: 'if … then … end', insert: 'if $0 then\n  \nend' },
   { label: 'elsif', detail: 'elsif … then', insert: 'elsif $0 then' },
   { label: 'for', detail: 'for i = 0 to 9 … end', insert: 'for i = 0 to $0\n  \nend' },
@@ -19,13 +20,40 @@ const SNIPPETS = [
   { label: 'init', detail: 'init … end', insert: 'init\n  $0\nend' },
 ];
 // Words that start a line (statements and declarations).
-const LINE_WORDS = ['program', 'cycle', 'input', 'output', 'var', 'const', 'timer', 'retain', 'end', 'else', 'case', 'return'];
+const LINE_WORDS = ['program', 'cycle', 'input', 'output', 'var', 'const', 'timer', 'retain', 'struct', 'end', 'else', 'case', 'return'];
 const DECL_RE = /^\s*(?:retain\s+)?(var|input|output|const|timer)\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?::\s*(\w+)(\s*\[[^\]]*\])?)?(?:\s*@\s*(\w+))?/;
+
+// The structs the program declares: name -> [{ name, type, arr }]
+export function structsIn(text) {
+  const out = new Map();
+  let cur = null;
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\/\/.*$/, '');
+    const m = /^\s*struct\s+([A-Za-z_]\w*)\s*$/.exec(line);
+    if (m) { cur = []; out.set(m[1], cur); continue; }
+    if (!cur) continue;
+    if (/^\s*end\b/.test(line)) { cur = null; continue; }
+    const f = /^\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*:\s*(\w+)\s*(\[[^\]]*\])?/.exec(line);
+    if (f) for (const n of f[1].split(',')) cur.push({ name: n.trim(), type: f[2], arr: f[3]?.replace(/\s/g, '') ?? '' });
+  }
+  return out;
+}
+
+// the type of the place written just before a '.', like zones[i].p
+function typeBefore(text, before, here) {
+  const m = /([A-Za-z_]\w*)((?:\s*\[[^\[\]]*\]|\s*\.\s*[A-Za-z_]\w*)*)\s*\.\s*$/.exec(before);
+  if (!m) return null;
+  const structs = structsIn(text);
+  const d = [...declared(text).values()].find((x) => x.label === m[1] && (!x.fn || x.fn === here));
+  let ty = d?.type;
+  for (const part of m[2].matchAll(/\.\s*([A-Za-z_]\w*)/g)) ty = structs.get(ty)?.find((f) => f.name === part[1])?.type;
+  return structs.get(ty) ? ty : null;
+}
 
 // Every name the program declares, with what it is.
 export function declared(text) {
   const out = new Map();
-  const add = (name, kind, detail, inFn = fn) => { if (!out.has(name)) out.set(name, { label: name, kind, detail, fn: inFn }); };
+  const add = (name, kind, detail, inFn = fn, type) => { if (!out.has(name)) out.set(name, { label: name, kind, detail, fn: inFn, type }); };
   const lines = text.split('\n');
   let fn = null;
   for (const raw of lines) {
@@ -35,8 +63,8 @@ export function declared(text) {
       fn = m[1];
       add(m[1], 'func', `func ${m[1]}(${m[2].trim()})${m[3] ? ': ' + m[3] : ''}`, null);
       for (const p of m[2].split(',')) {
-        const pm = /^\s*([A-Za-z_]\w*)\s*:\s*(\w+)/.exec(p);
-        if (pm) add(pm[1], 'param', `${pm[2]} (parameter of ${fn})`);
+        const pm = /^\s*(?:inout\s+)?([A-Za-z_]\w*)\s*:\s*(\w+)/.exec(p);
+        if (pm) add(pm[1], 'param', `${pm[2]} (parameter of ${fn})`, fn, pm[2]);
       }
       continue;
     }
@@ -48,7 +76,7 @@ export function declared(text) {
       const t = kind === 'timer' ? 'timer' : (type ?? (vm && /^\s*-?\d+\.\d|^\s*-?\d+e/i.test(vm[1]) ? 'float' : vm && /^\s*(true|false)\b/.test(vm[1]) ? 'bool' : 'int'));
       const where = fn ? ` (in ${fn})` : '';
       for (const n of names.split(',').map((x) => x.trim())) {
-        add(n, kind, kind === 'timer' ? 'timer' : `${/^\s*retain/.test(line) ? 'retain ' : ''}${kind} ${t}${arr ? arr.replace(/\s/g, '') : ''}${slot ? ' @ ' + slot : ''}${where}`);
+        add(n, kind, kind === 'timer' ? 'timer' : `${/^\s*retain/.test(line) ? 'retain ' : ''}${kind} ${t}${arr ? arr.replace(/\s/g, '') : ''}${slot ? ' @ ' + slot : ''}${where}`, fn, t);
       }
       continue;
     }
@@ -92,9 +120,12 @@ export function complete(text, pos, board = DEFAULT_BOARD) {
   if (/\/\//.test(before) || /^[0-9]/.test(word)) return null; // in a comment, or a number
 
   let items;
-  if (/@\s*$/.test(before)) items = slotNames(board);
-  else if (/:\s*$/.test(before) && !/^\s*case\b/.test(before)) items = [...TYPE_WORDS, 'pwm'].map((t) => ({ label: t, kind: 'type', detail: 'type' }));
-  else if (/^\s*(?:retain\s+)?(?:var|input|output|const|timer|func|program)\s+$/.test(before) || /^\s*for\s+$/.test(before)) return null; // a new name
+  const sty = /\.\s*$/.test(before) ? typeBefore(text, before, funcAt(text, lineStart)) : null;
+  if (sty) items = structsIn(text).get(sty).map((f) => ({ label: f.name, kind: 'var', detail: `${f.type}${f.arr} (field of ${sty})` }));
+  else if (/\.\s*$/.test(before)) return null; // a field of something we can't tell
+  else if (/@\s*$/.test(before)) items = slotNames(board);
+  else if (/:\s*$/.test(before) && !/^\s*case\b/.test(before)) items = [...TYPE_WORDS, 'pwm', ...structsIn(text).keys()].map((t) => ({ label: t, kind: 'type', detail: structsIn(text).has(t) ? 'struct' : 'type' }));
+  else if (/^\s*(?:retain\s+)?(?:var|input|output|const|timer|func|program|struct)\s+$/.test(before) || /^\s*for\s+$/.test(before)) return null; // a new name
   else {
     const atLineStart = /^\s*$/.test(before);
     const here = funcAt(text, lineStart);

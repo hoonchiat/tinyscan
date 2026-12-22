@@ -40,7 +40,8 @@ carry no meaning.
 | `timer t1, t2` | Timer instances for `ton`, `tof`, `blink`, `elapsed`. |
 | `var t : int[8]` | Array of 8 ints, `t[0]` … `t[7]`. Any type but timers and IO. The size is a constant (1 … 65535). |
 | `var k : float[3] = [0.5, 1.0, 2.0]` | Array with initial values: a list of constants, one per element. |
-| `retain var hours : int64` | Retained: keeps its value through a power cut and a reset (see below). Also for arrays. |
+| `retain var hours : int64` | Retained: keeps its value through a power cut and a reset (see below). Also for arrays and structs. |
+| `struct Zone … end` | A record type with named fields (see below); then `var z : Zone`, `var zones : Zone[8]`. |
 
 ### Arrays
 
@@ -49,7 +50,60 @@ expression. A constant index outside the array is a compile error; at run
 time an index outside the array reads 0 and a write to it does nothing (no
 fault, like `x / 0 = 0`). Arrays are declared at the top of the program, not
 inside a `func`, and are used one element at a time: there is no whole-array
-assignment and no array parameters.
+assignment and no array parameters (put an array in a struct to pass it).
+
+### Structs
+
+A `struct` groups values that belong together, like the setpoint,
+temperature and output of one zone:
+
+```
+struct Damper
+  pos : int
+  cmd : int
+end
+
+struct Zone
+  sp     : float = 21.0     // a default: every Zone starts with it
+  temp   : float
+  occ    : bool = true
+  hist   : int[4]           // fields may be arrays …
+  damper : Damper           // … or other structs, declared earlier
+end
+
+var zones : Zone[8]         // eight zones, each with its defaults
+var spare : Zone
+var raw : int[8]            // readings in tenths of a degree
+
+loop
+  for i = 0 to 7
+    zones[i].temp = float(raw[i]) / 10.0
+    zones[i].hist[0] = zones[i].hist[0] + 1
+  end
+  spare = zones[3]          // copies every field
+end
+```
+
+- Structs are declared at the top of the program, before the variables that
+  use them. A field may use only structs declared before it (so there is no
+  recursion).
+- Field types: any type, an array of one (`int[4]`), another struct or an
+  array of structs. A field's default is a constant, or a list for an array
+  field; fields without one start at 0/false.
+- `z.f`, `zones[i].f`, `q[i].p[j].b[k]`: any mix of fields and indexes.
+  Each index is checked as for arrays: a read outside any of them gives 0, a
+  write does nothing.
+- A whole struct can be assigned (`a = b`, both the same struct), passed to
+  a function, returned from one, and declared as a local (`var r : Zone`
+  starts at its defaults on every call).
+- Not allowed: `==` on whole structs (compare fields), struct constants and
+  initial values (`var z : Zone = …`: use the defaults), timer and IO
+  fields, `input`/`output` of a struct type, and a field of a call's result
+  (`f().x`: store it in a variable first).
+- Memory: a struct takes the sum of its fields; an `int64`, `uint64` or
+  `double` field sits on an even cell, so put wide fields together to save
+  padding. Structs need no new firmware: TinyScan 1.1 for computed indexes,
+  as for arrays.
 
 ### Retained variables
 
@@ -230,6 +284,11 @@ end
   directly or through others) share the memory of their parameters and
   locals, so many small functions cost little RAM.
 - Functions read and write global variables and IO.
+- An `inout` parameter changes the caller's variable: `func warm(inout z:
+  Zone, d: float)` gets a copy of the argument and, when it returns, copies
+  its final value back. The argument must be a variable, an element or a
+  field (`warm(zones[i], 0.5)`) of exactly the parameter's type, and not an
+  input or constant. Indexes in it are worked out once, before the call.
 - A function may call any other function, but not itself, directly or
   through others: recursion is an error, so every scan is sure to finish.
   Calls may nest 8 deep.

@@ -944,6 +944,7 @@ await t('docs/IO_MAP.md is up to date (node tools/gen-io-doc.mjs)', async () => 
 
 await (await import('./ai_tests.mjs')).aiTests({ t, eq, ok, root });
 await (await import('./hvac_tests.mjs')).hvacTests({ t, eq, ok });
+await (await import('./struct_tests.mjs')).structTests({ t, eq, ok, cTrace, jsTrace });
 
 if (haveHost) {
   await t('C VM == JS VM on the examples', () => {

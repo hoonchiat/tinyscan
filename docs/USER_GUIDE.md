@@ -713,6 +713,46 @@ for i = 10 to 0 step -2   // 10, 8, … 0
 - `rise`, `fall` and timers inside a for loop share one memory for all
   passes, so they rarely do what you want; the compiler warns.
 
+### Grouping values: struct
+
+When several values belong together, such as each zone's setpoint,
+temperature and heating demand, a `struct` keeps them together instead of
+in separate arrays:
+
+```
+struct Zone
+  sp   : float = 21.0   // every Zone starts with this setpoint
+  temp : float
+  heat : float
+end
+
+var zones : Zone[4]
+var raw : int[4]        // readings in tenths of a degree
+
+func demand(z: Zone): float
+  return clamp(z.sp - z.temp, 0.0, 5.0) * 20.0
+end
+
+loop
+  for i = 0 to 3
+    zones[i].temp = float(raw[i]) / 10.0
+    zones[i].heat = demand(zones[i])
+  end
+end
+```
+
+- `zones[i].temp` is one field of one element. Fields can be arrays or
+  other structs: `plant.chillers[2].hours`.
+- A struct can be copied whole (`a = b`), passed to a function and
+  returned from one. To let a function change the caller's struct, mark the
+  parameter `inout`: `func warm(inout z: Zone, d: float)` and call
+  `warm(zones[i], 0.5)`.
+- The watch list shows every field on its own row (`zones[2].temp`), and
+  hovering over a struct variable shows its first fields.
+- A struct with `retain var` keeps all its fields through a power cut.
+  Renaming or retyping a field changes the layout, so the saved values are
+  not restored into it (it starts at its defaults).
+
 ## 15. Values that survive a power cut: retain
 
 *Needs TinyScan 1.1 firmware.*
@@ -1210,6 +1250,7 @@ Problems that don't produce an error:
 | Expression depth | set by the firmware's stack: 16 (Arduino), 32 (ESP32, STM32F103) or 64 (GD32F303) |
 | Forced variables | 8 at a time |
 | Arrays | 1 – 65 535 elements, each using variable slots like a `var` |
+| Structs | up to 65 535 slots each: the sum of the fields, wide fields on an even slot |
 | Retained variables | 64 cells (16 on an Arduino Uno); `int64`, `uint64` and `double` take 2 |
 
 The examples that come with the IDE compile to 44–335 bytes, so even an Uno

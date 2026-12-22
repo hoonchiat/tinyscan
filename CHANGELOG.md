@@ -14,6 +14,12 @@ In development; not released yet. The latest release is 1.0.0.
   flash, NVS or EEPROM. **Cold** reset sets them back to their initial
   values. Saved values are only restored into the same layout of retained
   variables.
+- Structs: `struct Zone … end` with typed fields, defaults, array fields
+  and nested structs; `zones[i].hist[j]` for any mix of fields and
+  indexes; whole-struct copies, parameters, results and locals; `inout`
+  parameters that copy their value back to the caller's variable. Compiler
+  only: no firmware change, and programs without structs compile to the
+  same bytes as before.
 - New warnings: a `for` loop that never runs, and `rise`/`fall`/timers
   inside a `for` loop.
 - Functions that never run at the same time share the memory of their

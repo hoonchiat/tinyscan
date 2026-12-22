@@ -43,6 +43,7 @@ export function highlight(text) {
       if (w === 'true' || w === 'false') emit('t-num', w);
       else if (TYPES.has(w)) emit('t-type', w);
       else if (DECLS.has(w)) emit('t-decl', w);
+      else if ((w === 'struct' || w === 'inout') && /^[ \t]*[A-Za-z_]/.test(text.slice(m.index + w.length, m.index + w.length + 40))) emit('t-decl', w); // context words, before a name
       else if (w in CONSTANTS) emit('t-num', w);
       else if (KEYWORDS.has(w)) emit('t-kw', w);
       else if (ALL_FUNCS[w]) emit('t-fn', w);
@@ -242,7 +243,7 @@ export class Editor {
     let a = col, b = col;
     while (a > 0 && /\w/.test(text[a - 1])) a--;
     while (b < text.length && /\w/.test(text[b])) b++;
-    this.onHover({ word: text.slice(a, b), x: e.clientX, y: e.clientY });
+    this.onHover({ word: text.slice(a, b), line: line + 1, x: e.clientX, y: e.clientY });
   }
 
   // ---- autocomplete

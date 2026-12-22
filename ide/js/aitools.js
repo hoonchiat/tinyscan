@@ -19,6 +19,7 @@ import { compile, DEFAULT_BOARD } from './compiler.js';
 import { BOARDS, KINDS } from './boards.js';
 import { VM } from './vm.js';
 import { disassemble } from './disasm.js';
+import { leafRows } from './symbols.js';
 import { T, fromCells, toCells, formatValue } from './num.js';
 import { IO } from './opcodes.js';
 import { LANGUAGE_REFERENCE } from './langref.js';
@@ -139,21 +140,32 @@ function compileText(r, board) {
       (r.version > 2 ? ', needs TinyScan 1.1 firmware (arrays with computed index, for or retain)' : ''),
     ...diagText(r),
     'Declared:', ...vars,
+    ...structText(r),
   ].join('\n');
 }
 
-// one watched value: a variable, or one element of an array
+// the structs the variables use, with their fields
+function structText(r) {
+  const seen = new Map();
+  const add = (l) => { if (seen.has(l.name)) return; seen.set(l.name, l); for (const f of l.fields) if (f.struct) add(f.struct); };
+  for (const x of r.symbols) if (x.struct) add(x.struct);
+  if (!seen.size) return [];
+  return ['Structs:', ...[...seen.values()].map((l) => `  struct ${l.name} (${l.cells} slots): ${l.fields.map((f) => `${f.name} : ${f.type}${f.arr ? `[${f.arr}]` : ''}`).join(', ')}`)];
+}
+
+// one watched value: a variable, or one element of an array or struct
 function watchList(r, names) {
   const all = [];
   for (const s of r.symbols) {
     // a function's parameters and locals share slots with other functions': no value between scans
     if (s.lib || s.kind === 'const' || s.kind === 'timer' || s.fn) continue;
-    if (!s.arr) { all.push(s); continue; }
-    const w = s.cells / s.arr;
-    for (let i = 0; i < Math.min(s.arr, 16); i++) all.push({ ...s, name: `${s.name}[${i}]`, slot: s.slot + i * w, arr: undefined });
+    all.push(...leafRows(s, 16)); // arrays and structs: one value per row
   }
   if (!names?.length) return all;
-  return names.map((n) => {
+  return names.flatMap((n) => {
+    // a whole array or struct: all its rows
+    const part = all.filter((x) => x.name.startsWith(`${n}.`) || x.name.startsWith(`${n}[`));
+    if (part.length && !all.some((x) => x.name === n)) return part;
     const s = all.find((x) => x.name === n) ?? r.symbols.find((x) => x.name === n && x.kind === 'timer');
     if (!s && r.symbols.some((x) => x.name === n && x.fn)) throw new ToolError(`'${n}' belongs to a function and only has a value while it runs: watch a global it writes`);
     if (!s) throw new ToolError(`'${n}' is not a variable of this program`);

@@ -10,6 +10,7 @@ import { Editor } from './editor.js';
 import { complete } from './complete.js';
 import { initAI } from './aipanel.js';
 import { disassemble } from './disasm.js';
+import { leafRows, leafCount } from './symbols.js';
 import { SerialDevice, serialSupported, findPort } from './serial.js';
 import { VERSION } from './version.js';
 
@@ -652,17 +653,17 @@ function buildIO() {
   }
 }
 
-// Watch rows: one per variable, one per element of an array (the first 64).
+// Watch rows: one per variable, one per element of an array or field of a
+// struct (the first 64 of each variable).
 const WATCH_ELEMS = 64;
 function watchSyms() {
   const out = [];
   for (const s of S.build?.symbols ?? []) {
     if (s.kind === 'timer' || s.kind === 'const' || s.lib) continue;
-    if (!s.arr) { out.push(s); continue; }
-    const w = s.cells / s.arr;
-    for (let i = 0; i < Math.min(s.arr, WATCH_ELEMS); i++) {
-      out.push({ ...s, name: `${s.name}[${i}]`, slot: s.slot + i * w, cells: w, arr: undefined, of: s });
-    }
+    const rows = leafRows(s, WATCH_ELEMS);
+    const n = leafCount(s);
+    if (n > rows.length) rows[rows.length - 1] = { ...rows[rows.length - 1], more: n };
+    out.push(...rows);
   }
   return out;
 }
@@ -677,7 +678,7 @@ function buildWatch() {
     S.watch.set(i, s);
     const tr = document.createElement('tr');
     tr.dataset.row = i;
-    const more = s.of && s.of.arr > WATCH_ELEMS && s.name === `${s.of.name}[${WATCH_ELEMS - 1}]` ? ` (of ${s.of.arr})` : '';
+    const more = s.more ? ` (first ${WATCH_ELEMS} of ${s.more})` : '';
     tr.innerHTML = `<td title="slot ${s.slot}">${s.name}${more}</td><td class="k">${kindText(s)} ${s.io === IO.PWM ? 'pwm' : s.type}</td><td class="v" title="click to change"></td>` +
       '<td><input type="checkbox" class="fc" title="force"> <input type="text" class="fv" placeholder="value"></td><td><input type="checkbox" class="pl"></td>';
     const vcell = tr.querySelector('.v');
@@ -885,8 +886,10 @@ function initSplit() {
 function showHover(h) {
   const tip = $('#hoverTip');
   if (!h || !S.build) { tip.hidden = true; return; }
-  // a function's own names first while paused in it, then globals, then any function's
-  const fn = pausedIn(), sy = S.build.symbols.filter((x) => !x.lib);
+  // a function's own names first while paused in it, else of the function
+  // the word is in; then globals, then any function's
+  const inFn = S.build.functions?.find((f) => !f.prelude && f.line <= h.line && h.line <= f.endLine)?.name;
+  const fn = pausedIn() ?? inFn, sy = S.build.symbols.filter((x) => !x.lib);
   const s = (fn && sy.find((x) => x.name === `${fn}.${h.word}`)) ?? sy.find((x) => x.name === h.word) ?? sy.find((x) => x.fn && x.name === `${x.fn}.${h.word}`);
   const bi = ALL_FUNCS[h.word];
   let text = null;
@@ -894,7 +897,12 @@ function showHover(h) {
     const vals = currentVals();
     if (s.kind === 'const') text = `const ${s.name} : ${s.type} = ${fmt(s, constVal(s))}`;
     else if (s.kind === 'timer') text = `timer ${s.name}: elapsed ${vals ? vals[s.slot] : '–'} ms`;
-    else if (s.arr) {
+    else if (s.struct) {
+      // a struct, or an array of them: the first values by name
+      const rows = leafRows(s, 8), live = vals && isLive(s);
+      const items = rows.map((x) => `${x.name.slice(s.name.length).replace(/^\./, '')} = ${live ? fmt(x, symVal(x, vals)) : '–'}`);
+      text = `${kindText(s) || 'var'} ${s.name} : ${s.type}${s.arr ? `[${s.arr}]` : ''} = {${items.join(', ')}${leafCount(s) > rows.length ? ', …' : ''}}`;
+    } else if (s.arr) {
       const w = s.cells / s.arr, n = Math.min(s.arr, 16);
       const items = vals ? Array.from({ length: n }, (_, i) => fmt(s, symVal({ ...s, slot: s.slot + i * w }, vals))) : ['–'];
       text = `${kindText(s) || 'var'} ${s.name} : ${s.type}[${s.arr}] = [${items.join(', ')}${s.arr > n ? ', …' : ''}]`;
