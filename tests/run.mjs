@@ -71,9 +71,10 @@ await t('bundled ESP32 firmware: manifest, image files and MD5', async () => {
   }
   const fw = join(root, 'ide', 'firmware');
   const m = JSON.parse(readFileSync(join(fw, 'manifest.json'), 'utf8'));
-  eq(Object.values(m.targets).map((x) => x.chip).sort(), ['ESP32-C6', 'ESP32-S3', 'GD32F303', 'STM32F103']);
+  eq(Object.values(m.targets).map((x) => x.chip).sort(), ['ESP32', 'ESP32-C6', 'ESP32-S3', 'GD32F303', 'STM32F103']);
   for (const [name, tg] of Object.entries(m.targets).filter(([, x]) => x.family !== 'stm32')) {
-    eq(tg.files.map((f) => f.offset), [0, 0x8000, 0x10000], `${name} offsets`);
+    // the classic ESP32's ROM loads the bootloader from 0x1000, the newer chips' from 0
+    eq(tg.files.map((f) => f.offset), [name === 'esp32' ? 0x1000 : 0, 0x8000, 0x10000], `${name} offsets`);
     for (const f of tg.files) {
       const d = readFileSync(join(fw, f.path));
       eq(d.length, f.size, `${f.path} size`);
@@ -215,7 +216,7 @@ await t('single-file IDE build embeds everything', () => {
   for (const m of html.matchAll(/<script(?: type="module")?>([\s\S]*?)<\/script>/g)) {
     ok(csp.includes(`'sha256-${createHash('sha256').update(m[1], 'utf8').digest('base64')}'`), 'inline script hash in the CSP');
   }
-  for (const f of ['examples/rgb.tsn', 'firmware/manifest.json', 'firmware/esp32s3/tinyscan_esp.bin', 'firmware/esp32c6/bootloader.bin', 'firmware/stm32f103/tinyscan.bin', 'firmware/gd32f303/tinyscan.bin']) ok(html.includes(JSON.stringify(f)), `embeds ${f}`);
+  for (const f of ['examples/rgb.tsn', 'firmware/manifest.json', 'firmware/esp32s3/tinyscan_esp.bin', 'firmware/esp32c6/bootloader.bin', 'firmware/esp32/tinyscan_esp.bin', 'firmware/stm32f103/tinyscan.bin', 'firmware/gd32f303/tinyscan.bin']) ok(html.includes(JSON.stringify(f)), `embeds ${f}`);
 });
 
 await t('serial link: disconnect closes the port; flasher refuses an open port', async () => {

@@ -10,7 +10,7 @@ Contents
 1. [What you need](#1-what-you-need)
 2. [Start the IDE](#2-start-the-ide)
 3. [Try the simulator](#3-try-the-simulator)
-4. [Prepare a board: choose a path](#4-prepare-a-board-choose-a-path) (ESP32-S3 / C6: [flash from the IDE](#esp32-s3-or-esp32-c6-flash-from-the-ide))
+4. [Prepare a board: choose a path](#4-prepare-a-board-choose-a-path) (ESP32, ESP32-S3, ESP32-C6: [flash from the IDE](#esp32-esp32-s3-or-esp32-c6-flash-from-the-ide))
 5. [Path A: Arduino boards (Uno, Nano, Mega, ESP8266, ESP32, RP2040 …)](#5-path-a-arduino-boards)
 6. [Path B: ESP32 / ESP32-S3 / ESP32-C3 / ESP32-C6 with ESP-IDF](#6-path-b-esp32-with-esp-idf)
 7. [Connect the IDE to the board and upload](#7-connect-the-ide-to-the-board-and-upload)
@@ -29,7 +29,7 @@ Contents
 | | **Google Chrome or Microsoft Edge** (desktop). Uploading uses the Web Serial API, which Firefox and Safari don't have. The simulator works in any modern browser. |
 | | **Git** to download the code, or download a ZIP from GitHub |
 | A board | A USB cable that carries data (some cables only charge) |
-| | **ESP32-S3 / ESP32-C6:** nothing more, the IDE installs the firmware |
+| | **ESP32, ESP32-S3, ESP32-C6:** nothing more, the IDE installs the firmware |
 | | **STM32F103 / GD32F303:** a 3.3 V USB-serial adapter; the IDE installs the firmware through it |
 | | **Path A:** the [Arduino IDE 2](https://www.arduino.cc/en/software) |
 | | **Path B:** [ESP-IDF 5.x](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/get-started/index.html) (tested with v5.3) |
@@ -39,7 +39,7 @@ Contents
 ### Easiest: the single-file IDE
 
 `tinyscan-ide.html` is the whole IDE in one file, with the examples and the
-firmware for ESP32-S3/C6 and STM32F103/GD32F303 inside. Save it anywhere and double-click it: it opens in
+firmware for ESP32, ESP32-S3, ESP32-C6, STM32F103 and GD32F303 inside. Save it anywhere and double-click it: it opens in
 your browser from disk, with no server, no install and no internet (only
 the optional AI assistant goes online, to the provider you choose). For
 uploading and flashing, open it in **Chrome or Edge** (if another browser is
@@ -128,21 +128,23 @@ are uploaded from the IDE, with no more compiling or flashing.
 | Your board | Use |
 |---|---|
 | Arduino Uno, Nano, Mega, Leonardo | Path A |
-| ESP32-S3, ESP32-C6 | [Flash from the IDE](#esp32-s3-or-esp32-c6-flash-from-the-ide) (easiest, no tools), or Path B |
-| ESP32, ESP32-C3 | Path B (recommended), or Path A with the ESP32 Arduino core |
+| ESP32 (classic, e.g. DevKitC), ESP32-S3, ESP32-C6 | [Flash from the IDE](#esp32-esp32-s3-or-esp32-c6-flash-from-the-ide) (easiest, no tools), or Path B |
+| ESP32-C3 | Path B (recommended), or Path A with the ESP32 Arduino core |
 | Raspberry Pi Pico (RP2040), ESP8266 (Wemos D1 mini, NodeMCU), SAMD and other Arduino-compatible boards | Path A |
 | STM32F103 ("Blue Pill"), GD32F303 and their clones | [The bare-metal port](#stm32f103-or-gd32f303-the-bare-metal-port) |
 | Something else | Port the runtime yourself: see [PORTING.md](PORTING.md) |
 
-### ESP32-S3 or ESP32-C6: flash from the IDE
+### ESP32, ESP32-S3 or ESP32-C6: flash from the IDE
 
-The IDE carries ready-made TinyScan firmware for these two chips and installs
-it over USB. No compiler or Espressif tools are needed.
+The IDE carries ready-made TinyScan firmware for these three chips and
+installs it over USB. No compiler or Espressif tools are needed.
 
 1. Start the IDE ([section 2](#2-start-the-ide)) and open it in **Chrome or
    Edge**.
 2. Plug the board in with a data USB cable. Either USB port works: the one
-   marked *USB* (the chip's own port) or the one marked *UART* / *COM*.
+   marked *USB* (the chip's own port) or the one marked *UART* / *COM*. A
+   classic ESP32 board has only the second, through a CP210x or CH340
+   USB-serial chip: on Windows it may need that chip's driver.
 3. Click **Flash…** at the right of the toolbar, then **Flash**, and pick the
    board's port in the browser's list.
 4. The IDE detects the chip, writes the firmware (about 30 s), checks it, and
@@ -382,7 +384,7 @@ TinyScan sets outputs to off on a fault, but it isn't a safety controller.
 | Linux: permission denied | Add yourself to the serial group, then log out and back in: `sudo usermod -aG dialout $USER` (on Arch/Fedora the group may be `uucp`). |
 | "device did not answer (timeout)" | The TinyScan firmware isn't on the board, or the link setting differs: ESP-IDF port built with *UART* or *USB Serial/JTAG* only, but plugged into the other port. The baud rate is 115200 on both ports. |
 | **Flash…** says "Failed to connect" | Put the chip in download mode: hold BOOT, tap RESET, release BOOT, and click **Flash** again. Close any other program or tab using the port. |
-| **Flash…** says "This board is an ESP32-C3" (or another chip) | The IDE only carries firmware for the ESP32-S3 and ESP32-C6. Use Path B for other chips. |
+| **Flash…** says "This board is an ESP32-C3" (or another chip) | The IDE carries firmware for the ESP32, ESP32-S3 and ESP32-C6 only. Use Path B for other chips. |
 | STM32/GD32: "no answer from the chip's bootloader" | BOOT0 must be 1 while you press RESET. Check the wiring: adapter TX to PA10, RX to PA9, and GND. Some cheap adapters are 5 V: use a 3.3 V one. |
 | STM32/GD32: "the chip is read-protected" | Tick *Erase the whole flash first* and flash again: that removes the protection and erases the chip. |
 | STM32/GD32: works once, but not after a power cycle | Set BOOT0 back to 0. |
@@ -403,7 +405,7 @@ git pull
 
 Restart `node tools/serve.mjs` and reload the browser page. When the
 `runtime/` or `ports/` folders changed, rebuild and reflash the board
-firmware too (**Flash…** in the IDE for ESP32-S3/C6 and STM32F103/GD32F303, Path A step 5, Path B
+firmware too (**Flash…** in the IDE for ESP32, ESP32-S3/C6 and STM32F103/GD32F303, Path A step 5, Path B
 step 6), then upload your program again.
 
 ## 11. Optional: command-line tools and tests

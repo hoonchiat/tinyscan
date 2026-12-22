@@ -4,10 +4,10 @@ A native ESP-IDF 5.x app that runs TinyScan programs uploaded from the IDE.
 Builds for ESP32, ESP32-S3, ESP32-C3 and ESP32-C6. For another chip, add a pin
 map to `main/board.h`.
 
-**ESP32-S3 and ESP32-C6 need no toolchain:** the IDE carries prebuilt firmware
+**ESP32, ESP32-S3 and ESP32-C6 need no toolchain:** the IDE carries prebuilt firmware
 for them and installs it over USB with **Flash…** (see
-[Flashing from the IDE](#flashing-from-the-ide)). Build it yourself for the other
-chips, or to change settings:
+[Flashing from the IDE](#flashing-from-the-ide)). Build it yourself for the ESP32-C3,
+or to change pins or settings:
 
 ```bash
 cd ports/esp-idf
@@ -97,7 +97,7 @@ The IDE's **Flash…** button installs the firmware in `ide/firmware/` with
 Espressif's [esptool-js](https://github.com/espressif/esptool-js) over Web
 Serial (Chrome or Edge). It reads the chip type and picks the matching images
 from `ide/firmware/manifest.json`. Flash settings stay as the bootloader has
-them (`dio`, 80 MHz, 2 MB, so the image fits any S3 or C6 module). The stored
+them (`dio`, 80 MHz, 2 MB, so the image fits any ESP32, S3 or C6 module). The stored
 TinyScan program survives a firmware update unless **Erase the whole flash**
 is ticked. Each image is checked against the SHA-256 in the manifest before
 anything is written.

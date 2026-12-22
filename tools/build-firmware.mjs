@@ -3,7 +3,7 @@
 // ide/firmware/ together with a manifest the IDE reads.
 //
 //   . $IDF_PATH/export.sh                       (for the ESP32 targets)
-//   node tools/build-firmware.mjs [--out DIR] [esp32s3 esp32c6 stm32f103 gd32f303 ...]
+//   node tools/build-firmware.mjs [--out DIR] [esp32 esp32s3 esp32c6 stm32f103 gd32f303 ...]
 //
 // The STM32/GD32 targets need only arm-none-eabi-gcc: build just those with
 //   node tools/build-firmware.mjs stm32f103 gd32f303
@@ -19,7 +19,7 @@ const args = process.argv.slice(2);
 let outDir = join(root, 'ide', 'firmware');
 const oi = args.indexOf('--out');
 if (oi >= 0) { outDir = args[oi + 1]; args.splice(oi, 2); }
-const targets = args.length ? args : ['esp32s3', 'esp32c6', 'stm32f103', 'gd32f303'];
+const targets = args.length ? args : ['esp32', 'esp32s3', 'esp32c6', 'stm32f103', 'gd32f303'];
 // STM32/GD32: the bare-metal port, flashed through the ROM bootloader
 const STM = {
   stm32f103: { chip: 'STM32F103', pageSize: 1024, minFlashKB: 64 },
@@ -95,5 +95,9 @@ if (idfVersion) { // the ESP32 images; each STM32 target has its own
   manifest.built = new Date().toISOString().slice(0, 10);
   manifest.idf = idfVersion;
 }
+// a fixed order (the IDE lists the chips in it), whichever targets this run built
+const ORDER = ['esp32', 'esp32s3', 'esp32c3', 'esp32c6', 'stm32f103', 'gd32f303'];
+const rank = (k) => (ORDER.includes(k) ? ORDER.indexOf(k) : ORDER.length);
+manifest.targets = Object.fromEntries(Object.entries(manifest.targets).sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b)));
 writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
 console.log(`wrote ${join(outDir, 'manifest.json')}`);

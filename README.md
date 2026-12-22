@@ -53,7 +53,7 @@ end
 | Runtime (device) | `runtime/src` | C99 bytecode VM + scan scheduler + serial link. No heap, no recursion. 64-bit, float, double and math support can each be left out of a build. Also an Arduino library (`runtime/`). |
 | Compiler | `ide/js/compiler.js` | Source → bytecode image, in the browser (and in Node for the CLI). Comes with an HVAC library (`ide/js/hvac.js`): PID, staging, lead/lag, anti-short-cycle, reset schedules, trim & respond, economizer, psychrometrics, pulse and wave generators, random numbers. |
 | Simulator | `ide/js/vm.js` | The same VM in JavaScript, step by step. A test checks it gives exactly the same results as the C VM. |
-| IDE | `ide/` | Editor with syntax highlighting, autocomplete, undo/redo and live errors, simulated IO panel, watch/force (all value types), breakpoints (also in functions), trace plot, bytecode view, Web Serial upload and live debugging, firmware flashing for ESP32-S3/C6 and STM32F103/GD32F303, and an AI assistant (Claude, Gemini or ChatGPT, with your own key). Plain static files, no build step. |
+| IDE | `ide/` | Editor with syntax highlighting, autocomplete, undo/redo and live errors, simulated IO panel, watch/force (all value types), breakpoints (also in functions), trace plot, bytecode view, Web Serial upload and live debugging, firmware flashing for ESP32, ESP32-S3/C6 and STM32F103/GD32F303, and an AI assistant (Claude, Gemini or ChatGPT, with your own key). Plain static files, no build step. |
 | AI tools | `tools/mcp-server.mjs` | An MCP server that lets Claude Code, Claude Desktop, Gemini CLI, ChatGPT and other AI apps read the language reference and compile and simulate TinyScan programs. See [AI.md](docs/AI.md). |
 | ESP32 port | `ports/esp-idf` | Native ESP-IDF 5.x app for ESP32 / S3 / C3 / C6: GPIO, ADC, analog out (and the ESP32's DAC) and PWM with per-channel frequency, program kept in NVS, link over UART or built-in USB. |
 | STM32 / GD32 port | `ports/stm32` | Bare-metal firmware for STM32F103 ("Blue Pill") and GD32F303, register-level C with no vendor library: GPIO, ADC, analog out and PWM on timers, program kept in flash, link over USART1. Tested in QEMU in CI. |
@@ -78,9 +78,9 @@ node tools/build-single.mjs     # writes dist/tinyscan-ide.html
 Use Chrome or Edge to upload to a board (the Web Serial API needs `https://`
 or `http://localhost`). The simulator works in any modern browser.
 
-For ESP32-S3 and ESP32-C6 boards, click **Flash…** in the IDE: it carries
+For ESP32, ESP32-S3 and ESP32-C6 boards, click **Flash…** in the IDE: it carries
 prebuilt firmware (`ide/firmware/`) and installs it over USB with Espressif's
-esptool-js. For other ESP32 chips, build and flash the ESP-IDF port: see
+esptool-js. For the ESP32-C3, build and flash the ESP-IDF port: see
 [ports/esp-idf](ports/esp-idf/README.md). **Flash…** also installs the
 STM32F103 and GD32F303 firmware, through the chip's serial bootloader and a
 USB-serial adapter: see [ports/stm32](ports/stm32/README.md).

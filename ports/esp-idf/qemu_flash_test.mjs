@@ -8,8 +8,9 @@
 // the IDE's flasher. esptool-js's flasher stub doesn't start under QEMU, so the
 // ROM loader is used instead (see romOnly below); real boards use the stub.
 //
-//   node tools/build-firmware.mjs --out /tmp/fw-esp32 esp32      # with ESP-IDF exported
-//   node ports/esp-idf/qemu_flash_test.mjs /tmp/fw-esp32
+//   node ports/esp-idf/qemu_flash_test.mjs              # the IDE's bundled firmware
+//   node ports/esp-idf/qemu_flash_test.mjs /tmp/fw-esp32 # or a build of your own:
+//   node tools/build-firmware.mjs --out /tmp/fw-esp32 esp32      (with ESP-IDF exported)
 //
 // qemu-system-xtensa must be on PATH (idf_tools.py install qemu-xtensa), or set
 // QEMU=/path/to/qemu-system-xtensa. TRACE=1 logs the serial traffic; WITH_STUB=1
@@ -83,7 +84,8 @@ const manifest = await loadManifest(BASE);
 const chips = Object.values(manifest.targets).map((t) => t.chip).filter((c) => MACHINES[c]);
 if (!chips.length) fail(`no QEMU-testable chip in ${FW_DIR}/manifest.json`);
 let downloadStrap, bootStrap;
-[machine, downloadStrap, bootStrap] = MACHINES[chips[0]];
+// the ESP32 when there is one: QEMU's ESP32-S3 doesn't answer in download mode
+[machine, downloadStrap, bootStrap] = MACHINES[chips.includes('ESP32') ? 'ESP32' : chips[0]];
 console.log(`QEMU ${machine}, firmware from ${FW_DIR}`);
 
 // esptool-js's flasher stub does not start under QEMU, so talk to the ROM loader
