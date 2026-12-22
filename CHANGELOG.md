@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.2.0-dev
+
+In development; not released yet. The latest release is 1.1.0.
+
+**IDE**
+- Light and dark themes: the **◐ Auto** button in the top bar cycles
+  Auto (follows the system setting), Dark and Light. The editor, panels,
+  trace plot and dialogs all follow it.
+- Text size: **A−** and **A+** scale all the IDE's text, the editor
+  included, from 80 % to 200 %.
+- Both are remembered in the browser.
+
 ## 1.1.0
 
 2026-12-22. Arrays, `for` loops, retained values and structs; an HVAC

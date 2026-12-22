@@ -214,6 +214,14 @@ export class Editor {
     return { lh: parseFloat(cs.lineHeight), padT: parseFloat(cs.paddingTop), padL: parseFloat(cs.paddingLeft), cw: this._cw };
   }
 
+  // after the font size changed: measure the characters again and redraw
+  fontChanged() {
+    this._cw = 0;
+    this.closeComplete();
+    this.render();
+    this.syncScroll();
+  }
+
   revealLine(line) {
     const { lh, padT } = this.metrics();
     const y = padT + (line - 1) * lh;

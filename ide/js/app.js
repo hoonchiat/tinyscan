@@ -19,6 +19,8 @@ const STORE_KEY = 'tinyscan.source';
 const RETAIN_KEY = 'tinyscan.retain';
 const BP_KEY = 'tinyscan.breakpoints';
 const SPLIT_KEY = 'tinyscan.bottomHeight';
+const THEME_KEY = 'tinyscan.theme';
+const FONT_KEY = 'tinyscan.fontScale';
 const MAX_SOURCE_BYTES = 1 << 20;   // a source over 1 MB is not a TinyScan program
 
 // Saved breakpoints come from localStorage, which anything on this origin can
@@ -803,18 +805,22 @@ function drawTrace() {
   g.scale(dpr, dpr);
   g.clearRect(0, 0, w, h);
   const syms = (S.build ? watchSyms() : []).filter((s) => S.plot.has(s.name));
-  g.font = '11px ui-monospace, monospace';
+  // the theme's colours, read from the stylesheet
+  const css = getComputedStyle(document.documentElement);
+  const muted = css.getPropertyValue('--muted').trim() || '#8a93a3';
+  const colors = css.getPropertyValue('--plot').split(',').map((c) => c.trim()).filter(Boolean);
+  const k = Number(css.getPropertyValue('--k')) || 1;
+  g.font = `${Math.round(11 * k)}px ui-monospace, monospace`;
   if (!syms.length || !S.history.length) {
-    g.fillStyle = '#8a93a3';
+    g.fillStyle = muted;
     g.fillText('Tick 📈 next to variables in the Watch list, then run (device values are sampled every 300 ms).', 10, 20);
     return;
   }
   const hist = S.history.slice(-Math.floor(w - 90));
   const lane = Math.min(60, (h - 10) / syms.length);
-  const colors = ['#4fb3ff', '#5fd38d', '#f2c14e', '#ff6b6b', '#c792ea', '#89ddff', '#f78c6c'];
   syms.forEach((s, i) => {
     const y0 = 5 + i * lane, y1 = y0 + lane - 8;
-    g.fillStyle = '#8a93a3';
+    g.fillStyle = muted;
     g.fillText(s.name, 6, y0 + lane / 2);
     g.strokeStyle = colors[i % colors.length];
     g.lineWidth = 1.5;
@@ -843,6 +849,52 @@ function drawTrace() {
     });
     g.stroke();
   });
+}
+
+// ------------------------------------------------------------------ theme and text size
+// Theme: Auto follows the system (in style.css, so the page never flashes
+// the wrong colours), or Dark / Light as chosen. Text size scales every font
+// in the IDE through --k. Both are remembered in this browser.
+const THEMES = ['auto', 'dark', 'light'];
+const THEME_TEXT = { auto: ['◐ Auto', 'Auto (follows the system)'], dark: ['☾ Dark', 'Dark'], light: ['☀ Light', 'Light'] };
+const FONT_STEPS = [0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2];
+function applyTheme(t) {
+  if (!THEMES.includes(t)) t = 'auto';
+  if (t === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+  const next = THEMES[(THEMES.indexOf(t) + 1) % THEMES.length];
+  $('#btnTheme').textContent = THEME_TEXT[t][0];
+  $('#btnTheme').title = `Theme: ${THEME_TEXT[t][1]}. Click for ${THEME_TEXT[next][1]}.`;
+  return t;
+}
+function applyFont(k) {
+  if (!FONT_STEPS.includes(k)) k = 1;
+  document.documentElement.style.setProperty('--k', String(k));
+  $('#btnFontDown').disabled = k === FONT_STEPS[0];
+  $('#btnFontUp').disabled = k === FONT_STEPS[FONT_STEPS.length - 1];
+  const pct = `Text size ${Math.round(k * 100)} %`;
+  $('#btnFontDown').title = `Smaller text (${pct})`;
+  $('#btnFontUp').title = `Larger text (${pct})`;
+  editor.fontChanged();
+  return k;
+}
+{
+  let theme = applyTheme(localStorage.getItem(THEME_KEY) ?? 'auto');
+  let font = applyFont(Number(localStorage.getItem(FONT_KEY)) || 1);
+  $('#btnTheme').addEventListener('click', () => {
+    theme = applyTheme(THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]);
+    localStorage.setItem(THEME_KEY, theme);
+    drawTrace();
+  });
+  const step = (d) => {
+    font = applyFont(FONT_STEPS[Math.min(FONT_STEPS.length - 1, Math.max(0, FONT_STEPS.indexOf(font) + d))]);
+    localStorage.setItem(FONT_KEY, String(font));
+    drawTrace();
+  };
+  $('#btnFontDown').addEventListener('click', () => step(-1));
+  $('#btnFontUp').addEventListener('click', () => step(1));
+  // the system's choice changed while the theme is Auto: the canvas redraws
+  matchMedia('(prefers-color-scheme: light)').addEventListener?.('change', () => drawTrace());
 }
 
 // ------------------------------------------------------------------ editor / bottom panel splitter

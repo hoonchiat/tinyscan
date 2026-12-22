@@ -1,6 +1,6 @@
 {
   "name": "tinyscan",
-  "version": "1.1.0",
+  "version": "1.2.0-dev",
   "description": "A tiny scan-cycle scripting language for microcontrollers, with a browser IDE",
   "type": "module",
   "private": true,
