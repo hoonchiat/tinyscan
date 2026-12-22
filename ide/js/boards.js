@@ -43,6 +43,11 @@ export const BOARDS = [
     DI: gp(2, 3, 4, 5, 6, 7, 8, 9), DO: gp(10, 11, 12, 13, 14, 15, 16, 25),
     AI: gp(26, 27, 28), AO: gp(18, 19, 20, 21), PWM: [],
   }, { aliases: { LED: 'DO7' }, firmware: SKETCH }),
+  // Pico 2: the same header and the same sketch tables (ARDUINO_ARCH_RP2040)
+  board('RP2350 Pico 2', {
+    DI: gp(2, 3, 4, 5, 6, 7, 8, 9), DO: gp(10, 11, 12, 13, 14, 15, 16, 25),
+    AI: gp(26, 27, 28), AO: gp(18, 19, 20, 21), PWM: [],
+  }, { aliases: { LED: 'DO7' }, firmware: SKETCH }),
   // Wemos D1 mini / NodeMCU: GPIO5 D1, 4 D2, 0 D3 · 14 D5, 12 D6, 13 D7, 2 D4 · 15 D8
   board('ESP8266 (D1 mini)', {
     DI: gpio(5, 4, 0), DO: gpio(14, 12, 13, 2), AI: ['A0'], AO: gpio(15), PWM: [],

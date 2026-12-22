@@ -11,7 +11,7 @@ Contents
 2. [Start the IDE](#2-start-the-ide)
 3. [Try the simulator](#3-try-the-simulator)
 4. [Prepare a board: choose a path](#4-prepare-a-board-choose-a-path) (ESP32, ESP32-S3, ESP32-C6: [flash from the IDE](#esp32-esp32-s3-or-esp32-c6-flash-from-the-ide))
-5. [Path A: Arduino boards (Uno, Nano, Mega, ESP8266, ESP32, RP2040 …)](#5-path-a-arduino-boards)
+5. [Path A: Arduino boards (Uno, Nano, Mega, ESP8266, ESP32, Pico, Pico 2 …)](#5-path-a-arduino-boards)
 6. [Path B: ESP32 / ESP32-S3 / ESP32-C3 / ESP32-C6 with ESP-IDF](#6-path-b-esp32-with-esp-idf)
 7. [Connect the IDE to the board and upload](#7-connect-the-ide-to-the-board-and-upload)
 8. [Wiring the IO](#8-wiring-the-io)
@@ -130,7 +130,7 @@ are uploaded from the IDE, with no more compiling or flashing.
 | Arduino Uno, Nano, Mega, Leonardo | Path A |
 | ESP32 (classic, e.g. DevKitC), ESP32-S3, ESP32-C6 | [Flash from the IDE](#esp32-esp32-s3-or-esp32-c6-flash-from-the-ide) (easiest, no tools), or Path B |
 | ESP32-C3 | Path B (recommended), or Path A with the ESP32 Arduino core |
-| Raspberry Pi Pico (RP2040), ESP8266 (Wemos D1 mini, NodeMCU), SAMD and other Arduino-compatible boards | Path A |
+| Raspberry Pi Pico (RP2040), Pico 2 (RP2350), ESP8266 (Wemos D1 mini, NodeMCU), SAMD and other Arduino-compatible boards | Path A |
 | STM32F103 ("Blue Pill"), GD32F303 and their clones | [The bare-metal port](#stm32f103-or-gd32f303-the-bare-metal-port) |
 | Something else | Port the runtime yourself: see [PORTING.md](PORTING.md) |
 
@@ -222,7 +222,7 @@ static const uint8_t AI_PINS[] = { A0, A1, A2, A3 };      // AI0..AI3
 static const uint8_t AO_PINS[] = { 9, 10, 6, 11 };        // AO0..AO3 (must be PWM pins)
 ```
 
-(The RP2040 Pico has its own tables just above, under
+(The Raspberry Pi Pico and Pico 2 share their own tables just above, under
 `#if defined(ARDUINO_ARCH_RP2040)`, and the ESP8266 under
 `#elif defined(ARDUINO_ARCH_ESP8266)`: see [IO_MAP.md](IO_MAP.md) and the
 [ESP8266 wiring](WIRING.md#esp8266-wemos-d1-mini-nodemcu) for its boot-strap pins.)
@@ -244,15 +244,17 @@ Continue with [step 7](#7-connect-the-ide-to-the-board-and-upload).
 
 Memory notes: on AVR boards (Uno, Nano, Mega) the sketch accepts programs up
 to 384 bytes with 48 variable slots. Other boards get 4 KB (4094 bytes on
-the ESP8266 and RP2040, whose emulated EEPROM is one 4 KB sector) and 512 slots.
+the ESP8266, RP2040 and RP2350, whose emulated EEPROM is one 4 KB sector) and 512 slots.
 Change `PROG_MAX` and `VARS_MAX` in the sketch if needed. The program is
 kept in EEPROM (or the board's emulated EEPROM), so it survives power-off.
 
 **ESP8266:** install the core with the board manager URL
 `https://arduino.esp8266.com/stable/package_esp8266com_index.json`, choose
 *LOLIN(WEMOS) D1 R2 & mini* (or *NodeMCU 1.0*) and keep a flash size with a
-file system (the default) so the retained values have room. **Pico:** use
-Earle Philhower's *Raspberry Pi Pico/RP2040* core. On both, retained values
+file system (the default) so the retained values have room. **Pico and
+Pico 2:** use Earle Philhower's *Raspberry Pi Pico/RP2040/RP2350* core
+(board *Raspberry Pi Pico* or *Raspberry Pi Pico 2*; the Pico 2 builds for
+its Arm or RISC-V cores alike), and choose the matching board in the IDE. On both, retained values
 live in 8 flash sectors of their own (see the
 [user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain)).
 

@@ -56,6 +56,10 @@ In development; not released yet. The latest release is 1.1.0.
   DAC; move that wire when you update an ESP32. No other supported chip has a DAC to use: the ESP8266,
   ESP32-S3/C3/C6, RP2040, STM32F103 and AVR have none, and the GD32F303's
   (PA4, PA5) are its `AI2`, `AI3`.
+- **Raspberry Pi Pico 2 (RP2350)** in the Arduino sketch, on its Arm or
+  RISC-V cores: the same pins as the Pico (the core treats both alike), with
+  retained values in the same 8-sector flash log. New **RP2350 Pico 2** board
+  profile in the IDE; CI builds the sketch for it in both modes.
 - **Classic ESP32 firmware in the IDE:** **Flash…** now also installs
   TinyScan on an ESP32 (e.g. DevKitC, through its USB-serial chip), with the
   DAC outputs, as it does for the ESP32-S3 and ESP32-C6. The IDE detects the

@@ -69,7 +69,7 @@ export function ioMapDoc() {
   L.push('- **ESP32-C6**: PWM0/PWM1 are GPIO4/GPIO5, strapping pins. They are fine as');
   L.push('  outputs, but don\'t pull them to a fixed level with external parts.');
   L.push('- **ESP32-C3**: no PWM slots; its free pins are strapping, USB or console pins.');
-  L.push('- **Arduino Uno, RP2040 Pico**: no PWM slots, as Arduino cores have no portable');
+  L.push('- **Arduino Uno, RP2040 Pico, RP2350 Pico 2**: no PWM slots, as Arduino cores have no portable');
   L.push('  way to set one pin\'s PWM frequency. Use AO for dimming and speed.');
   L.push('- **STM32F103, GD32F303**: one pin map for both, on pins every package has.');
   L.push('  `LED` (DO0) is PC13, the Blue Pill\'s LED; the firmware inverts it, so `true`');

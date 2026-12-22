@@ -946,7 +946,7 @@ await t('IDE board profiles match the Arduino sketch, pin for pin', () => {
   const e8266 = ino.slice(at('#elif defined(ARDUINO_ARCH_ESP8266)'), at('#else'));
   const uno = ino.slice(at('#else'));
   const list = (part, k) => /\{([^}]*)\}/.exec(part.slice(part.indexOf(`${k}_PINS`)))[1].split(',').map((x) => x.trim());
-  for (const [part, name, fmt] of [[uno, 'Arduino Uno', (p) => (p.startsWith('A') ? p : `D${p}`)], [pico, 'RP2040 Pico', (p) => `GP${p}`],
+  for (const [part, name, fmt] of [[uno, 'Arduino Uno', (p) => (p.startsWith('A') ? p : `D${p}`)], [pico, 'RP2040 Pico', (p) => `GP${p}`], [pico, 'RP2350 Pico 2', (p) => `GP${p}`],
     [e8266, 'ESP8266 (D1 mini)', (p) => (p.startsWith('A') ? p : `GPIO${p}`)]]) {
     const b = boardByName(name);
     for (const k of ['DI', 'DO', 'AI', 'AO']) eq(b.pins[k], list(part, k).map(fmt), `${name} ${k}`);

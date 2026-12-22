@@ -37,12 +37,13 @@ const PROFILES = [
     ],
   },
   {
-    board: 'RP2040 Pico', file: 'rp2040-pico', title: 'Raspberry Pi Pico (RP2040)', ...V33, fs: 3.3, relay: 0,
+    board: 'RP2040 Pico', file: 'rp2040-pico', title: 'Raspberry Pi Pico and Pico 2 (RP2040, RP2350)', ...V33, fs: 3.3, relay: 0,
     power: { pin: 'VSYS', volts: '5 V', range: '1.8–5.5 V', fivePin: null, v3: '3V3(OUT)' },
     notes: [
+      'The Pico 2 (RP2350) has the same pinout and uses the same sketch tables: everything here applies to both. Choose **RP2350 Pico 2** in the IDE for it.',
       'Powered at **VSYS** (1.8–5.5 V). If USB may be plugged in at the same time, put a Schottky diode (e.g. 1N5819) from the 5 V supply to VSYS, as the Pico datasheet shows.',
       'The pins are **not 5 V tolerant**: never connect a 5 V signal straight to a GP pin.',
-      '`DO7` is GP25, the on-board LED, which is not on the header.',
+      '`DO7` is GP25, the on-board LED, which is not on the header. (On a Pico W or Pico 2 W the LED is on the Wi-Fi chip instead: GP25 does not light it.)',
       'The analog inputs are GP26–GP28 (ADC0–ADC2); their reference is the 3.3 V supply.',
       'No `PWM` slot: no servo on this board.',
     ],

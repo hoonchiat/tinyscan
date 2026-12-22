@@ -1,6 +1,6 @@
 /*
  * TinyScan runtime for Arduino-compatible boards (AVR, ESP8266, ESP32,
- * RP2040, SAMD...).
+ * RP2040, RP2350, SAMD...).
  *
  * 1. Edit the pin tables below for your board.
  * 2. Flash this sketch once.
@@ -9,7 +9,7 @@
  * The program is kept in EEPROM (or the core's emulated EEPROM) and starts
  * again after power-up. Retained variables ('retain var') are kept in a ring
  * of records: after the program in a real EEPROM (AVR), or on the ESP8266
- * and RP2040 in 8 flash sectors of their own (32 KB) just below the core's
+ * and RP2040/RP2350 in 8 flash sectors of their own (32 KB) just below the core's
  * file system / EEPROM area, so the flash lasts (see RT_FLASH below). The
  * IO follows the TinyScan standard (docs/IO_MAP.md), so a program runs the
  * same on every board:
@@ -19,7 +19,7 @@
  * - PWM slots (own frequency): none here, as Arduino cores have no portable
  *   way to set a pin's PWM frequency.
  * - DO_INVERT: DO slots wired active-low (an on-board LED lit by LOW).
- * The default pin tables are for an Arduino Uno/Nano, a Raspberry Pi Pico
+ * The default pin tables are for an Arduino Uno/Nano, a Raspberry Pi Pico or Pico 2
  * and an ESP8266 (Wemos D1 mini, NodeMCU); if you change them, change the
  * board profile in ide/js/boards.js too.
  */
@@ -28,7 +28,9 @@
 
 /* ---- IO map: slot number -> Arduino pin ---- */
 #if defined(ARDUINO_ARCH_RP2040)
-/* Raspberry Pi Pico: DO7 = on-board LED (GP25) */
+/* Raspberry Pi Pico and Pico 2 (RP2040, RP2350: the arduino-pico core defines
+ * ARDUINO_ARCH_RP2040 for both): DO7 = on-board LED (GP25; on a Pico W or
+ * Pico 2 W the LED is on the Wi-Fi chip, not GP25) */
 static const uint8_t DI_PINS[] = { 2, 3, 4, 5, 6, 7, 8, 9 };
 static const uint8_t DO_PINS[] = { 10, 11, 12, 13, 14, 15, 16, 25 };
 static const uint8_t AI_PINS[] = { 26, 27, 28 };
@@ -198,7 +200,7 @@ static int rt_unit(uintptr_t a, const uint8_t *p) /* program one unit */
     memcpy(w, p, RT_UNIT);
     return ESP.flashWrite((uint32_t)a, w, RT_UNIT) ? 0 : -1;
 }
-#else /* RP2040: flash is read through XIP; writes stop the other core and interrupts */
+#else /* RP2040/RP2350: flash is read through XIP; writes stop the other core and interrupts */
 #include <hardware/flash.h>
 #include <hardware/sync.h>
 extern "C" uint8_t _FS_start;

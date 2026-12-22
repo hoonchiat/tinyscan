@@ -85,10 +85,10 @@ esptool-js. For the ESP32-C3, build and flash the ESP-IDF port: see
 STM32F103 and GD32F303 firmware, through the chip's serial bootloader and a
 USB-serial adapter: see [ports/stm32](ports/stm32/README.md).
 
-For Arduino-compatible boards (Uno, Nano, Mega, ESP8266, RP2040 Pico …),
+For Arduino-compatible boards (Uno, Nano, Mega, ESP8266, Raspberry Pi Pico and Pico 2 …),
 flash `runtime/examples/tinyscan_basic/tinyscan_basic.ino`
 once (copy the `runtime` folder into your Arduino `libraries` folder as
-`TinyScan`; the pin tables in the sketch are ready for the Uno, Pico and
+`TinyScan`; the pin tables in the sketch are ready for the Uno, Pico, Pico 2 and
 ESP8266 D1 mini, edit them for other boards). Then in the IDE choose
 **Device → Connect → Upload**. The program is stored in EEPROM and runs again
 after power-up.

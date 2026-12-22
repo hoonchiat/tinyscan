@@ -16,7 +16,7 @@ resistor values change with the board's logic voltage.
 
 - [Common rules](#common-rules)
 - [The circuits](#the-circuits): [power](#power-supply), [button](#digital-input-button-or-dry-contact), [24 V input](#digital-input-24-v-sensor), [relay](#digital-output-relay), [0–10 V in](#analog-input-010-v-and-420-ma), [0–10 V out](#analog-output-010-v), [servo](#servo)
-- Boards: [Arduino Uno](#arduino-uno), [Raspberry Pi Pico (RP2040)](#raspberry-pi-pico-rp2040), [ESP8266 (Wemos D1 mini, NodeMCU)](#esp8266-wemos-d1-mini-nodemcu), [ESP32 (DevKitC)](#esp32-devkitc), [ESP32-S3 (DevKitC-1)](#esp32-s3-devkitc-1), [ESP32-C3 (DevKitM-1)](#esp32-c3-devkitm-1), [ESP32-C6 (DevKitC-1)](#esp32-c6-devkitc-1), [STM32F103 Blue Pill and GD32F303](#stm32f103-blue-pill-and-gd32f303)
+- Boards: [Arduino Uno](#arduino-uno), [Raspberry Pi Pico and Pico 2 (RP2040, RP2350)](#raspberry-pi-pico-and-pico-2-rp2040-rp2350), [ESP8266 (Wemos D1 mini, NodeMCU)](#esp8266-wemos-d1-mini-nodemcu), [ESP32 (DevKitC)](#esp32-devkitc), [ESP32-S3 (DevKitC-1)](#esp32-s3-devkitc-1), [ESP32-C3 (DevKitM-1)](#esp32-c3-devkitm-1), [ESP32-C6 (DevKitC-1)](#esp32-c6-devkitc-1), [STM32F103 Blue Pill and GD32F303](#stm32f103-blue-pill-and-gd32f303)
 
 ## Common rules
 
@@ -46,7 +46,7 @@ then makes its own 3.3 V.
 | Board | Supply pin | Voltage | The 5 V for relay coils |
 |---|---|---|---|
 | Arduino Uno | `VIN` | 7–12 V | the board's `5V` pin |
-| Raspberry Pi Pico (RP2040) | `VSYS` | 1.8–5.5 V | the buck converter's 5 V |
+| Raspberry Pi Pico and Pico 2 (RP2040, RP2350) | `VSYS` | 1.8–5.5 V | the buck converter's 5 V |
 | ESP8266 (Wemos D1 mini, NodeMCU) | `5V` | 4.75–5.25 V | the buck converter's 5 V |
 | ESP32 (DevKitC) | `5V` | 4.75–5.25 V | the buck converter's 5 V |
 | ESP32-S3 (DevKitC-1) | `5V` | 4.75–5.25 V | the buck converter's 5 V |
@@ -226,13 +226,14 @@ the table under each drawing lists them.
 | AO | `AO0` D9, `AO1` D10, `AO2` D6, `AO3` D11 |
 | PWM | none |
 
-### Raspberry Pi Pico (RP2040)
+### Raspberry Pi Pico and Pico 2 (RP2040, RP2350)
 
-![Raspberry Pi Pico (RP2040) wiring](wiring/rp2040-pico.svg)
+![Raspberry Pi Pico and Pico 2 (RP2040, RP2350) wiring](wiring/rp2040-pico.svg)
 
+- The Pico 2 (RP2350) has the same pinout and uses the same sketch tables: everything here applies to both. Choose **RP2350 Pico 2** in the IDE for it.
 - Powered at **VSYS** (1.8–5.5 V). If USB may be plugged in at the same time, put a Schottky diode (e.g. 1N5819) from the 5 V supply to VSYS, as the Pico datasheet shows.
 - The pins are **not 5 V tolerant**: never connect a 5 V signal straight to a GP pin.
-- `DO7` is GP25, the on-board LED, which is not on the header.
+- `DO7` is GP25, the on-board LED, which is not on the header. (On a Pico W or Pico 2 W the LED is on the Wi-Fi chip instead: GP25 does not light it.)
 - The analog inputs are GP26–GP28 (ADC0–ADC2); their reference is the 3.3 V supply.
 - No `PWM` slot: no servo on this board.
 
