@@ -128,7 +128,9 @@ static int32_t stack_mem[STACK_MAX];
 
 #define COUNT(a) (uint8_t)(sizeof(a) / sizeof((a)[0]))
 
-extern "C" {
+/* The ts_hal_* hooks below have C linkage from their declarations in
+ * tinyscan.h and ts_runtime.h. (No extern "C" block here: the Arduino
+ * builder's generated prototypes break on static functions inside one.) */
 
 int32_t ts_hal_read(uint8_t kind, uint8_t ch)
 {
@@ -327,7 +329,6 @@ int ts_hal_retain_save(const int32_t *cells, uint16_t n, uint32_t key)
 
 #endif /* RT_FLASH */
 
-} /* extern "C" */
 
 #if PROTECT_PIN >= 0
 static int unlocked(void) { return digitalRead(PROTECT_PIN) == LOW; }
