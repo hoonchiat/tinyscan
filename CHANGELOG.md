@@ -28,6 +28,10 @@ In development; not released yet. The latest release is 1.0.0.
   runs.
 
 **HVAC library**
+- Signal generators and random numbers: `pulse(en, on, off)` (a
+  multivibrator with separate on and off times), `saw`, `triangle` and
+  `sinewave` test waves, `random(lo, hi)` and `randomf(lo, hi)`. Each call
+  has its own timing or sequence; no timer needed.
 - Control blocks with their own memory per call: `pid`, `hyst`, `ramp`,
   `lag`, `minrun` (anti-short-cycle), `stage` (sequencer), `trim_respond`
   (ASHRAE Guideline 36) and `econ` (economizer enable).

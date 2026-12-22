@@ -50,7 +50,7 @@ end
 | Part | Where | What it is |
 |---|---|---|
 | Runtime (device) | `runtime/src` | C99 bytecode VM + scan scheduler + serial link. No heap, no recursion. 64-bit, float, double and math support can each be left out of a build. Also an Arduino library (`runtime/`). |
-| Compiler | `ide/js/compiler.js` | Source → bytecode image, in the browser (and in Node for the CLI). Comes with an HVAC library (`ide/js/hvac.js`): PID, staging, lead/lag, anti-short-cycle, reset schedules, trim & respond, economizer, psychrometrics. |
+| Compiler | `ide/js/compiler.js` | Source → bytecode image, in the browser (and in Node for the CLI). Comes with an HVAC library (`ide/js/hvac.js`): PID, staging, lead/lag, anti-short-cycle, reset schedules, trim & respond, economizer, psychrometrics, pulse and wave generators, random numbers. |
 | Simulator | `ide/js/vm.js` | The same VM in JavaScript, step by step. A test checks it gives exactly the same results as the C VM. |
 | IDE | `ide/` | Editor with syntax highlighting, autocomplete, undo/redo and live errors, simulated IO panel, watch/force (all value types), breakpoints (also in functions), trace plot, bytecode view, Web Serial upload and live debugging, firmware flashing for ESP32-S3/C6 and STM32F103/GD32F303, and an AI assistant (Claude, Gemini or ChatGPT, with your own key). Plain static files, no build step. |
 | AI tools | `tools/mcp-server.mjs` | An MCP server that lets Claude Code, Claude Desktop, Gemini CLI, ChatGPT and other AI apps read the language reference and compile and simulate TinyScan programs. See [AI.md](docs/AI.md). |

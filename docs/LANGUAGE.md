@@ -384,6 +384,26 @@ part) until the input is a number again.
 | `trim_respond(en, requests, sp0, spmin, spmax, trim, respond, maxresp, ignore, period)` | ASHRAE Guideline 36 trim & respond setpoint reset. Every `period` ms: with `requests <= ignore` it adds `trim`, otherwise `(requests - ignore) * respond`, at most `maxresp`; kept within `spmin` … `spmax`. `sp0` while `en` is false. For duct static pressure, supply air or chilled water temperature. |
 | `econ(toa, tra, limit, band)` | Economizer enable: true while outdoor air is below both the return air and the high limit; on again `band` below the lower of them. Takes temperatures (differential dry bulb with a high limit) or enthalpies. |
 
+**Signal generators and random numbers** are blocks too: each call has its
+own memory and its own timing, so call them every scan like the others.
+They need no `timer`.
+
+| Block | Result |
+|---|---|
+| `pulse(en, on, off)` | Multivibrator: `true` for `on` ms, `false` for `off` ms, and so on, starting `true` in the scan `en` goes true; `false` while `en` is false. Unlike `blink`, on and off times may differ, and there is no extra scan of delay at each edge. |
+| `saw(period, lo, hi)` | Sawtooth, a `float`: rises from `lo` to `hi` over `period` ms, then drops back to `lo`. |
+| `triangle(period, lo, hi)` | Triangle: from `lo` to `hi` in half the period, and back. |
+| `sinewave(period, lo, hi)` | Sine wave between `lo` and `hi`, starting at `lo`. |
+| `random(lo, hi)` | A pseudo-random `int` from `lo` to `hi`, both included; a new one at every call. |
+| `randomf(lo, hi)` | A pseudo-random `float` from `lo` up to, but not including, `hi`. |
+
+The waves start at `lo` on the first scan and use the real time between
+scans, so `saw(1m, 0.0, 100.0)` gives a 0–100 % test signal once a minute
+whatever the cycle time. A `period` of 0 or less gives `lo`. Each `random`
+or `randomf` call has its own sequence (two dice really are two dice); the
+sequences are the same after every reset, which makes simulations repeatable.
+They are for test signals, jitter and games, not for security.
+
 **Functions** keep no memory and may be called anywhere. They all take and
 give `float`s unless shown.
 

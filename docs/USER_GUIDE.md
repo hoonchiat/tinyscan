@@ -431,6 +431,29 @@ Rules and tips:
   if a cycle runs a little late. Their resolution is one cycle: with
   `cycle 100ms`, a `ton(..., 250ms)` turns true after 300 ms.
 
+### Pulses, test waves and random numbers
+
+These need no timer:
+
+```tinyscan
+cycle 100ms
+input  alarm : bool @ DI0
+output horn  : bool @ DO0
+var test, sway : float
+var dice : int
+
+loop
+  horn = pulse(alarm, 2s, 1s)          // 2 s on, 1 s off while alarm is true
+  test = saw(1m, 0.0, 100.0)           // 0 → 100 once a minute, to try a loop
+  sway = sinewave(10s, 20.0, 24.0)     // a smooth fake room temperature
+  dice = random(1, 6)                  // a new number every cycle
+end
+```
+
+`triangle(period, lo, hi)` and `randomf(lo, hi)` (a `float`) work the same
+way. Like timers, call them every cycle, not inside an `if`. The
+[language reference](LANGUAGE.md#hvac-library) has the details.
+
 ## 9. The init block
 
 `init ... end` is optional. It runs once, before the first cycle, every time

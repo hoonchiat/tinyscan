@@ -23,7 +23,43 @@ function prog(decl, body, cycle = 100) {
 }
 const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
-export async function hvacTests({ t, eq, ok }) {
+export async function hvacTests({ t, eq, ok, cTrace, jsTrace }) {
+  await t('generators: pulse, saw, triangle and sinewave keep time; C VM == JS VM', () => {
+    const p = prog('var en = true\nvar q : bool\nvar sw, tr, sn : float\nvar per = 1000',
+      'q = pulse(en, 300ms, 200ms)\n sw = saw(per, 0.0, 10.0)\n tr = triangle(per, -1.0, 1.0)\n sn = sinewave(per, 0.0, 10.0)');
+    const seq = [];
+    for (let i = 0; i < 10; i++) { p.step(); seq.push(p.get('q') ? 1 : 0); if (i < 6) ok(near(p.get('sw'), i, 1e-5) && near(p.get('tr'), [-1, -0.6, -0.2, 0.2, 0.6, 1][i], 1e-5), `scan ${i}: ${p.get('sw')} ${p.get('tr')}`); }
+    eq(seq.join(''), '1110011100', '300 ms on, 200 ms off, starting on');
+    ok(near(p.get('sn'), 10 * (0.5 - 0.5 * Math.cos(2 * Math.PI * 0.9)), 1e-4), `sinewave ${p.get('sn')}`);
+    p.set('en', 0); p.step(3);
+    eq(p.get('q'), 0, 'off while en is false');
+    p.set('en', 1); p.step();
+    eq(p.get('q'), 1, 'starts afresh, on');
+    p.set('per', 0); p.step();
+    eq(p.get('sw'), 0, 'period 0 gives lo');
+    if (cTrace) eq(cTrace(p.r, [], 40, 'gen'), jsTrace(p.r, [], 40), 'C VM');
+  });
+
+  await t('random: in range, every value about as often, a different sequence for each call', () => {
+    const p = prog('var d, e, big, one : int\nvar f : float', 'd = random(1, 6)\n e = random(1, 6)\n big = random(-2147483648, 2147483647)\n one = random(5, 5)\n f = randomf(2.0, 3.0)');
+    const n = new Array(7).fill(0); let same = 0, fmin = 9, fmax = 0, neg = 0;
+    for (let i = 0; i < 6000; i++) {
+      p.step();
+      n[p.get('d')]++; if (p.get('d') === p.get('e')) same++;
+      fmin = Math.min(fmin, p.get('f')); fmax = Math.max(fmax, p.get('f'));
+      if (p.get('big') < 0) neg++;
+      if (p.get('one') !== 5) throw new Error('random(5, 5)');
+    }
+    eq(n[0], 0, 'nothing outside 1..6');
+    ok(n.slice(1).every((c) => c > 850 && c < 1150), `counts ${n.slice(1)}`);
+    ok(same > 800 && same < 1200, `two calls are independent: ${same} equal of 6000`);
+    ok(fmin >= 2 && fmax < 3 && fmin < 2.01 && fmax > 2.99, `randomf ${fmin} … ${fmax}`);
+    ok(neg > 2700 && neg < 3300, `full int range: ${neg} negative`);
+    if (cTrace) eq(cTrace(p.r, [], 50, 'rand'), jsTrace(p.r, [], 50), 'C VM');
+    // a variable may still be called random, pulse or saw
+    ok(compile('var random = 1\nvar saw = 2.0\nloop\n random = random + 1\n saw = saw + 1.0\nend').ok, 'names stay free');
+  });
+
   await t('HVAC: pid acts on heating and cooling, holds its limits, resets when off', () => {
     const p = prog('var en = true\nvar sp = 21.0\nvar pv = 20.0\nvar heat, cool : float',
       'heat = pid(en, sp, pv, 10.0, 10s, 0, 0.0, 100.0)\n cool = pid(en, sp, pv, -10.0, 10s, 0, 0.0, 100.0)');
@@ -188,7 +224,8 @@ export async function hvacTests({ t, eq, ok }) {
     r = compile(`cycle 100ms\nvar y : float\nloop\n y = ${Object.keys(BLOCKS).map((b) => ({
       pid: 'pid(true, 1.0, 2.0, 1.0, 1s, 1s, 0.0, 1.0)', hyst: 'float(int(hyst(1.0, 2.0, 0.0)))', ramp: 'ramp(1.0, 1.0, 1s)', lag: 'lag(1.0, 1s)',
       minrun: 'float(int(minrun(true, 1s, 1s)))', stage: 'float(stage(1.0, 2, 1.0, 0.0, 1s))', trim_respond: 'trim_respond(true, 1, 1.0, 0.0, 2.0, 1.0, 1.0, 1.0, 0, 1s)',
-      econ: 'float(int(econ(1.0, 2.0, 3.0, 0.5)))' }[b])).join(' + ')} + ${Object.keys(FUNCS).map((f) => ({
+      econ: 'float(int(econ(1.0, 2.0, 3.0, 0.5)))',
+      pulse: 'float(int(pulse(true, 1s, 1s)))', saw: 'saw(1s, 0.0, 1.0)', triangle: 'triangle(1s, 0.0, 1.0)', sinewave: 'sinewave(1s, 0.0, 1.0)', random: 'float(random(1, 6))', randomf: 'randomf(0.0, 1.0)' }[b])).join(' + ')} + ${Object.keys(FUNCS).map((f) => ({
       seq_on: 'float(int(seq_on(0, 1, 0, 2)))',
     }[f] ?? `${f}(${FUNCS[f].doc.split('(')[1].split(')')[0].split(',').map((_, i) => `${i + 1}.0`).join(', ')})`)).join(' + ')}\nend`);
     ok(r.ok, JSON.stringify(r.errors));

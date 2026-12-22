@@ -245,6 +245,121 @@ func _S_(k: int, toa: float, tra: float, limit: float, band: float): bool
   return q
 end`,
   },
+
+  pulse: {
+    group: 'gen',
+    doc: 'pulse(en, on, off): multivibrator: true for on ms, false for off ms, again …, from the scan en goes true; false while en is false',
+    src: `
+var _S_t : int[_N_]
+var _S_on : bool[_N_]
+func _S_(k: int, en: bool, on: int, off: int): bool
+  if not en then
+    _S_on[k] = false
+    return false
+  end
+  var a = clamp(on, 0, 1000000000)
+  var t = 0
+  if _S_on[k] then
+    t = (_S_t[k] + _DT_) % max(a + clamp(off, 0, 1000000000), 1)
+  end
+  _S_on[k] = true
+  _S_t[k] = t
+  return t < a
+end`,
+  },
+  saw: {
+    group: 'gen',
+    doc: 'saw(period, lo, hi): sawtooth wave: rises from lo to hi over period ms, then drops back to lo',
+    src: `
+var _S_t : int[_N_]
+var _S_on : bool[_N_]
+func _S_(k: int, period: int, lo: float, hi: float): float
+  var t = 0
+  if _S_on[k] then
+    t = (_S_t[k] + _DT_) % max(period, 1)
+  end
+  _S_on[k] = true
+  _S_t[k] = t
+  return lo + (hi - lo) * float(t) / float(max(period, 1))
+end`,
+  },
+  triangle: {
+    group: 'gen',
+    doc: 'triangle(period, lo, hi): triangle wave: lo to hi in half the period (ms), and back to lo',
+    src: `
+var _S_t : int[_N_]
+var _S_on : bool[_N_]
+func _S_(k: int, period: int, lo: float, hi: float): float
+  var t = 0
+  if _S_on[k] then
+    t = (_S_t[k] + _DT_) % max(period, 1)
+  end
+  _S_on[k] = true
+  _S_t[k] = t
+  return lo + (hi - lo) * (1.0 - abs(1.0 - 2.0 * float(t) / float(max(period, 1))))
+end`,
+  },
+  sinewave: {
+    group: 'gen',
+    doc: 'sinewave(period, lo, hi): sine wave between lo and hi with period ms, starting at lo',
+    src: `
+var _S_t : int[_N_]
+var _S_on : bool[_N_]
+func _S_(k: int, period: int, lo: float, hi: float): float
+  var t = 0
+  if _S_on[k] then
+    t = (_S_t[k] + _DT_) % max(period, 1)
+  end
+  _S_on[k] = true
+  _S_t[k] = t
+  return lo + (hi - lo) * (0.5 - 0.5 * cos(2.0 * PI * float(t) / float(max(period, 1))))
+end`,
+  },
+  random: {
+    group: 'gen',
+    doc: 'random(lo, hi): a pseudo-random int from lo to hi (both included), a new one at every call; each call has its own sequence, the same after every reset',
+    src: `
+var _S_s : uint[_N_]
+var _S_n : uint
+func _S_(k: int, lo: int, hi: int): int
+  var s = _S_s[k]
+  if s == uint(0) then
+    _S_n = _S_n + uint(1)
+    s = uint(2463534242) + _S_n * uint(2654435769)
+  end
+  s = s ^ (s << 13)
+  s = s ^ (s >> 17)
+  s = s ^ (s << 5)
+  _S_s[k] = s
+  if hi <= lo then
+    return lo
+  end
+  var n = uint(hi - lo) + uint(1)
+  if n == uint(0) then
+    return int(s)
+  end
+  return lo + int(s % n)
+end`,
+  },
+  randomf: {
+    group: 'gen',
+    doc: 'randomf(lo, hi): a pseudo-random float from lo up to (not including) hi, a new one at every call; each call has its own sequence',
+    src: `
+var _S_s : uint[_N_]
+var _S_n : uint
+func _S_(k: int, lo: float, hi: float): float
+  var s = _S_s[k]
+  if s == uint(0) then
+    _S_n = _S_n + uint(1)
+    s = uint(1234567891) + _S_n * uint(2654435769)
+  end
+  s = s ^ (s << 13)
+  s = s ^ (s >> 17)
+  s = s ^ (s << 5)
+  _S_s[k] = s
+  return lo + (hi - lo) * float(s >> 8) / 16777216.0
+end`,
+  },
 };
 
 // Functions, by group. Psychrometrics follow ASHRAE Handbook Fundamentals
@@ -457,10 +572,10 @@ end
 ${Object.entries(CONV).map(([k, [, e]]) => `func ${k}(x: float): float\n  return ${e}\nend`).join('\n')}
 `;
 
-export const GROUPS = { block: 'Control blocks', psy: 'Psychrometrics', plant: 'Air side and plant', conv: 'Unit conversion' };
+export const GROUPS = { block: 'Control blocks', gen: 'Signal generators and random numbers', psy: 'Psychrometrics', plant: 'Air side and plant', conv: 'Unit conversion' };
 
 // docs for the editor, help and autocomplete
 export const LIBRARY = {
-  ...Object.fromEntries(Object.entries(BLOCKS).map(([k, v]) => [k, { doc: v.doc, block: true, group: 'block' }])),
+  ...Object.fromEntries(Object.entries(BLOCKS).map(([k, v]) => [k, { doc: v.doc, block: true, group: v.group ?? 'block' }])),
   ...FUNCS,
 };
