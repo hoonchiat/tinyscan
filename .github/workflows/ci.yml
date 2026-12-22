@@ -10,8 +10,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Build host runtime (warnings are errors)
@@ -39,7 +39,7 @@ jobs:
           cmp -s <(grep -v 'name="tinyscan-build"' dist/tinyscan-ide.html) <(grep -v 'name="tinyscan-build"' tinyscan-ide.html) ||
             { echo "::warning::tinyscan-ide.html is out of date: run node tools/build-single.mjs --out tinyscan-ide.html"
               node -e 'const fs=require("fs"),s=(f)=>fs.readFileSync(f,"latin1").replace(/<meta name="tinyscan-build"[^>]*>/,"");const a=s(process.argv[1]),b=s(process.argv[2]);let i=0;while(i<a.length&&a[i]===b[i])i++;console.log("sizes",a.length,b.length,"first difference at",i);console.log("built:    ",JSON.stringify(a.slice(i-80,i+80)));console.log("committed:",JSON.stringify(b.slice(i-80,i+80)))' dist/tinyscan-ide.html tinyscan-ide.html; }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tinyscan-ide
           path: dist/tinyscan-ide.html
@@ -47,8 +47,8 @@ jobs:
   fuzz:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Fuzz the VM and the serial link (libFuzzer + ASan + UBSan, 60 s each)
@@ -61,8 +61,8 @@ jobs:
     # were built with, so the check below compares like with like
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
       - name: Toolchain and QEMU
@@ -81,7 +81,7 @@ jobs:
             cmp -s ports/stm32/build/$t/tinyscan.bin ide/firmware/$t/tinyscan.bin ||
               echo "::warning::ide/firmware/$t/tinyscan.bin differs from a fresh build: run node tools/build-firmware.mjs stm32f103 gd32f303"
           done
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tinyscan-stm32
           path: |
@@ -95,7 +95,7 @@ jobs:
       matrix:
         target: [esp32, esp32s3, esp32c3, esp32c6]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build ESP-IDF port (${{ matrix.target }})
         uses: espressif/esp-idf-ci-action@9d38657f3d789ca759b2b37aaf5ceffbc42c4f0d # v1
         with:
