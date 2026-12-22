@@ -331,6 +331,9 @@ the other side is.
 | `mapf(x, in_lo, in_hi, out_lo, out_hi)` | the same for `float` |
 | `pwm_freq(out, hz)` | set the frequency of a `pwm` output (0 = the board's default) |
 
+Each function, the math library and every library block below is described
+in detail, with an example program, in the [Function reference](#function-reference).
+
 Math library, for `float` and `double` (the result has the argument's type):
 
 | Function | Result |
@@ -481,6 +484,672 @@ bytes, and each further call only its memory: 1 to 3 slots (4 to 12 bytes
 of RAM; `pid` 3) and a few bytes of code. The `ahu` and `chiller` examples
 need about 60 slots and 1.1 to 1.3 KB: fine on the ESP32 and STM32/GD32
 boards, still too much for an Arduino Uno.
+
+## Function reference
+
+Every function and block, with what it does in detail and a short program
+that uses it. Each program is complete: paste it into the IDE and run it in
+the simulator. The tables above are the quick overview.
+
+Results quoted as "scan by scan" come from the simulator with the program's
+`cycle` time; on a device they are the same within the timing of its scans.
+
+### Edges: `rise`, `fall`
+
+`rise(x)` is `true` in the one scan where the `bool` `x` is true and was
+false in the scan before; `fall(x)` in the scan where it is false and was
+true. Each call remembers the `x` it saw last time. At start-up that is
+`false`, so `rise(x)` fires in the first scan if `x` is already true, and
+`fall(x)` never fires in the first scan.
+
+With `x` false, false, true, true, false, false on six scans, `rise(x)`
+gives false, false, **true**, false, false, false and `fall(x)` false,
+false, false, false, **true**, false.
+
+The argument may be any `bool` expression: `rise(level > 80)` fires once
+when the level climbs past 80. The result has to be used (`if rise(b)` or
+`x = rise(b)`); a call on its own line is an error.
+
+```tinyscan
+program edges
+cycle 20ms
+input  btn   : bool @ DI0
+output lamp  : bool @ DO0
+var    count = 0
+loop
+  if rise(btn) then           // one press, one toggle, however long it is held
+    lamp = not lamp
+    count = count + 1
+  end
+end
+```
+
+### Timers: `ton`, `tof`, `blink`, `elapsed`
+
+A timer is declared with `timer name` and holds the milliseconds since it
+was last restarted. The functions that use it restart it themselves.
+`elapsed` stops at the preset (it never wraps), and timers count the real
+time between scans, not the number of scans.
+
+**`ton(t, in, time)`** is the on-delay: `false` while `in` is false (the
+timer is held at 0), and `true` once `in` has stayed true for `time` ms.
+With a 100 ms cycle, `ton(t, x, 300ms)` and `x` true from the second scan
+on: false, false, false, false, **true**, true, … and false again in the
+first scan `x` is false. A `time` of 0 or less is true as soon as `in` is.
+
+**`tof(t, in, time)`** is the off-delay: `true` while `in` is true and for
+`time` ms after it goes false. With a 100 ms cycle and `x` true for scans 2
+and 3 only: false, **true, true, true, true, true**, false.
+
+**`blink(t, time)`** is a square wave: `true` for `time`, `false` for
+`time`, and so on, starting `true`. With `blink(t, 300ms)` at 100 ms per
+scan: T T T F F F T T T F. It changes state only at a scan, so its period is
+a whole number of scans; for a short, uneven or exact wave use `pulse`.
+`blink(t, 0)` stays false.
+
+**`elapsed(t)`** is the timer's current value in ms, an `int`. For a `ton`
+it counts from 0 when `in` goes true and stops at `time`; for a `tof` it
+counts after `in` goes false. Use it to show progress or for several
+thresholds from one timer.
+
+One timer belongs to one call: two calls on the same timer restart each
+other (the compiler warns). Call timers on every scan, at the top level of
+`loop` (see the note at the end of this section).
+
+```tinyscan
+program timers
+cycle 50ms
+input  start  : bool @ DI0
+input  run_fb : bool @ DI1            // motor running feedback
+output motor  : bool @ DO0
+output fault  : bool @ DO1
+output led    : bool @ DO2
+timer  tStart, tStop, tFail, tLed
+var    starting : bool
+var    pct = 0
+loop
+  starting = ton(tStart, start, 2s)    // start must be held for 2 s
+  motor = tof(tStop, starting, 10s)    // runs on 10 s after it is let go
+  fault = ton(tFail, motor and not run_fb, 5s)   // no feedback in 5 s
+  pct = elapsed(tStart) * 100 / 2000   // 0..100 % while the button is held
+  led = fault and blink(tLed, 250ms)
+end
+```
+
+### Numbers: `min`, `max`, `abs`, `clamp`
+
+They work on every number type. When the arguments' types differ, the
+result has the wider type, as with `+`: `min(2, 2.5)` is the `float` 2.0.
+With only constants they are worked out by the compiler.
+
+- **`min(a, b)`** and **`max(a, b)`**: the smaller and the larger.
+  `min(3, -7)` is −7.
+- **`abs(x)`**: the absolute value. For `int`, `abs(-2147483648)` stays
+  −2147483648: it has no positive `int`.
+- **`clamp(x, lo, hi)`**: `x` limited to `lo` … `hi`, the same as
+  `min(max(x, lo), hi)`. `clamp(25.0, 0.0, 20.0)` is 20.0. If `lo > hi` the
+  result is `hi`.
+
+```tinyscan
+program numbers
+cycle 100ms
+input  a : int @ AI0
+input  b : int @ AI1
+output o : int @ AO0
+var    diff, peak = 0
+loop
+  diff = abs(a - b)
+  peak = max(peak, a)
+  o = clamp(2 * a - 500, 0, 1000)
+end
+```
+
+### Scaling: `map`, `mapf`
+
+**`map(x, in_lo, in_hi, out_lo, out_hi)`** rescales an `int` along the
+straight line through (`in_lo`, `out_lo`) and (`in_hi`, `out_hi`). It
+works it out as `out_lo + (x - in_lo) * (out_hi - out_lo) / (in_hi - in_lo)`
+in `int`, so:
+
+- the result is rounded toward zero: `map(500, 0, 1000, 0, 255)` is 127;
+- it is not limited: `map(1500, 0, 1000, 0, 255)` is 382, so wrap it in
+  `clamp` when `x` may leave its range;
+- the ranges may run backwards: `map(250, 0, 1000, 255, 0)` is 192;
+- `in_lo == in_hi` gives `out_lo`;
+- `(x - in_lo) * (out_hi - out_lo)` must fit in an `int` (about ±2.1
+  billion). For larger values use `mapf`, or `int64`.
+
+**`mapf(x, in_lo, in_hi, out_lo, out_hi)`** is the same for `float`s, with
+no rounding: a 4–20 mA sensor read as 0–10 V gives
+`mapf(2.5, 0.0, 10.0, 4.0, 20.0)` = 8.0 mA.
+
+```tinyscan
+program scaling
+cycle 100ms
+input  raw  : int @ AI0              // 0..1000 from a 0..10 V sensor
+output fan  : int @ AO0
+var    temp : float
+var    pct = 0
+loop
+  temp = mapf(float(raw), 0.0, 1000.0, -20.0, 80.0)   // -20..80 °C
+  pct  = map(raw, 200, 800, 0, 100)                   // 0 % at 2 V, 100 % at 8 V
+  fan  = clamp(map(raw, 200, 800, 300, 1000), 300, 1000)
+end
+```
+
+### PWM frequency: `pwm_freq`
+
+**`pwm_freq(out, hz)`** sets the frequency of a `pwm` output in Hz; the
+duty is the output's value, 0 … 1000. It is a statement, with no result,
+and works only on an output declared `: pwm @ PWMn`. `hz = 0` gives the
+board's default (1 kHz). The device changes its timer only when the
+frequency changes, so calling it on every scan is fine. The frequencies a
+board can reach, and how finely, depend on its timers: see
+[IO_MAP.md](IO_MAP.md).
+
+A hobby servo wants 50 Hz and a pulse of 1 to 2 ms, which is a duty of 50
+to 100 (5 to 10 % of the 20 ms period):
+
+```tinyscan
+program servo
+cycle 20ms
+input  knob  : int @ AI0
+output servo : pwm @ PWM0
+init
+  pwm_freq(servo, 50)
+end
+loop
+  servo = map(knob, 0, 1000, 50, 100)   // 1 ms .. 2 ms: 0 .. 180 degrees
+end
+```
+
+### Math library
+
+For `float` and `double`; the result has the argument's type (an `int`
+argument is an error: write `sqrt(float(n))`). Angles are in radians
+(degrees × 0.0174533).
+
+| Call | Result | Edge cases |
+|---|---|---|
+| `sqrt(2.0)` | 1.4142135 | `sqrt` of a negative number is NaN |
+| `pow(2.0, 10.0)` | 1024.0 | |
+| `exp(1.0)` | 2.7182817 | |
+| `ln(10.0)` | 2.3025851 | `ln(0.0)` is −inf; of a negative number, NaN |
+| `log10(1000.0)` | 3.0 | as `ln` |
+| `sin(x)`, `cos(x)`, `tan(x)` | | `x` in radians |
+| `asin(1.0)`, `acos(0.0)` | 1.5707964 (π/2) | outside −1 … 1, NaN |
+| `atan(1.0)` | 0.7853982 (π/4) | |
+| `atan2(1.0, -1.0)` | 2.3561945 (3π/4) | angle of the point (x, y): note `y` comes first; −π … π |
+| `floor(-2.2)`, `ceil(-2.2)` | −3.0, −2.0 | |
+| `trunc(-2.7)` | −2.0 | toward zero, like `int(x)` but stays a float |
+| `round(2.5)`, `round(-2.5)` | 3.0, −3.0 | halves away from zero |
+
+A NaN (not a number) result spreads through every calculation that uses
+it, and every comparison with it is false; test for it with `x != x`.
+`int(x)` of a NaN is 0. The rounding functions give a whole-number
+`float`; `int(round(x))` gives the nearest `int`.
+
+```tinyscan
+program trig
+cycle 100ms
+input  xr : int @ AI0
+input  yr : int @ AI1
+output o  : int @ AO0
+var    x, y, angle, dist : float
+loop
+  x = float(xr - 500)
+  y = float(yr - 500)
+  dist  = sqrt(x * x + y * y)
+  angle = atan2(y, x) * 57.29578          // degrees, -180 .. 180
+  o = int(round(clamp(dist, 0.0, 1000.0)))
+end
+```
+
+### Note on calling edges, timers and blocks
+
+`rise`, `fall`, the timers and the library's control blocks and generators
+keep memory between scans, and update it only when the call runs. A call
+inside an `if` that is skipped in some scans misses the changes made in
+those scans and can fire late; a call in a `for` loop or in a `func` called
+from several places shares one memory between them. So call them once per
+scan, at the top level of `loop`, store the result, and use the variable
+where you need it. The compiler warns about calls it can see are in the
+wrong place.
+
+### Control blocks
+
+#### `pid(en, sp, pv, kp, ti, td, lo, hi)`
+
+A PID controller giving a `float` from `lo` to `hi`. `sp` is the setpoint,
+`pv` the measured value, `kp` the gain (output units per unit of error),
+`ti` the integral time and `td` the derivative time, both in ms; 0 turns
+that part off. The sign of `kp` sets the direction: `kp > 0` raises the
+output while `pv` is below `sp` (heating), `kp < 0` while it is above
+(cooling).
+
+- With `kp = 10`, `ti = 0` and the error `sp - pv` = 2, the output is 20.
+- With `ti = 10s` and a 1 s cycle it then rises by `kp × error × 1 s / ti`
+  = 2 per second: 20, 22, 24, 26 … until the error goes or the output
+  reaches `hi`. The integral stops at the limits (anti-windup), so the
+  output leaves a limit as soon as the error changes sign.
+- The derivative acts on `pv`, not on the error, so a setpoint change gives
+  no kick.
+- `en = false` gives `lo` and clears the integral; enabled again, it starts
+  afresh. A NaN `pv` or `sp` (a failed sensor) holds the integral part.
+
+```tinyscan
+program pidloop
+cycle 500ms
+input  tRaw  : int @ AI0          // 0..1000 = 0..50 °C
+input  on    : bool @ DI0
+output valve : int @ AO0          // chilled water valve 0..1000
+var    temp, cmd : float
+loop
+  temp = lag(float(tRaw) / 20.0, 5s)
+  cmd = pid(on, 24.0, temp, -15.0, 3m, 0, 0.0, 100.0)   // cooling: kp < 0
+  valve = int(cmd * 10.0)
+end
+```
+
+#### `hyst(x, on, off)`
+
+A switch with a dead band. When `on > off` (cooling, high alarm) it turns on
+at `x >= on` and off at `x <= off`; between them it keeps its state. When
+`on < off` (heating, low alarm) it turns on at `x <= on` and off at
+`x >= off`. It starts off.
+
+With `hyst(x, 26.0, 24.0)` and `x` = 25, 26, 25, 24.5, 24, 25, 26: false,
+**true, true, true**, false, false, **true**.
+
+```tinyscan
+program thermostat
+cycle 1s
+input  tRaw : int @ AI0           // tenths of a degree
+output heat : bool @ DO0
+output fan  : bool @ DO1
+var    t : float
+loop
+  t = float(tRaw) / 10.0
+  heat = hyst(t, 20.0, 21.0)      // on at 20.0, off at 21.0
+  fan  = hyst(t, 26.0, 25.0)      // on at 26.0, off at 25.0
+end
+```
+
+#### `ramp(x, step, time)`
+
+Follows `x`, but changes by at most `step` every `time` ms, in both
+directions: a rate limiter. It starts at the first `x` it sees. With
+`ramp(x, 1.0, 1s)`, a 500 ms cycle and `x` jumping from 20 to 24: 20.0,
+20.5, 21.0, 21.5, … 24.0 four seconds later. Use it for soft starts and
+setpoint changes.
+
+```tinyscan
+program softstart
+cycle 100ms
+input  run   : bool @ DI0
+output speed : int @ AO0          // drive speed 0..1000
+var    target : float
+loop
+  target = 0.0
+  if run then
+    target = 1000.0
+  end
+  speed = int(ramp(target, 100.0, 1s))   // 0 to full in 10 s, and back
+end
+```
+
+#### `lag(x, tau)`
+
+A first-order low-pass filter with a time constant of `tau` ms: after a
+jump, the output covers 63 % of it in `tau`, 95 % in 3 × `tau`. It starts
+at the first `x`. With `tau = 1s`, a 100 ms cycle and a jump from 0 to 10:
+0.91, 1.74, 2.49, … about 6.1 after one second (the 63 % is reached a little
+later because the filter steps once a scan). Use it on noisy sensors; it also
+delays the signal, so keep `tau` well below the time the process itself
+takes to respond.
+
+```tinyscan
+program smooth
+cycle 100ms
+input  pRaw : int @ AI0
+output p    : int @ AO0
+loop
+  p = int(lag(float(pRaw), 2s))
+end
+```
+
+#### `minrun(req, min_on, min_off)`
+
+Follows the request `req`, but once on stays on for at least `min_on` ms,
+and once off stays off for at least `min_off` ms. A request shorter than
+that is stretched, or waits. The off time also counts from start-up, so
+after a power cut a compressor waits `min_off` before it starts. Use it to
+stop short-cycling.
+
+With a 100 ms cycle, `minrun(x, 300ms, 400ms)` and `x` on from the start:
+the output comes on in the fifth scan (after 400 ms off); if `x` goes off
+again sooner than 300 ms after that, the output stays on for the 300 ms.
+
+```tinyscan
+program compressor
+cycle 1s
+input  tRaw : int @ AI0
+output comp : bool @ DO0
+var    call : bool
+loop
+  call = hyst(float(tRaw) / 10.0, 7.0, 5.0)
+  comp = minrun(call, 3m, 5m)     // 3 min on, 5 min off at least
+end
+```
+
+#### `stage(demand, n, up, down, delay)`
+
+A sequencer: the number of stages to run, an `int` from 0 to `n`. One more
+stage after `demand > up` for `delay` ms, one fewer after `demand < down`
+for `delay`; each step restarts the delay. Between `down` and `up` it
+holds. If `n` drops below the count, the count drops with it; `n = 0` stops
+all at once.
+
+With `stage(d, 3, 80.0, 30.0, 300ms)` at 100 ms per scan and `d` = 90 for
+nine scans, then 20: 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, then 2, 1, 0 at
+300 ms steps. Combine with `seq_on` to choose which units those are.
+
+```tinyscan
+program boilers
+cycle 1s
+input  tRaw : int @ AI0           // flow temperature, tenths
+input  on   : bool @ DI0
+output b0   : bool @ DO0
+output b1   : bool @ DO1
+output b2   : bool @ DO2
+var    n = 0
+var    demand : float
+loop
+  demand = pid(on, 70.0, float(tRaw) / 10.0, 5.0, 2m, 0, 0.0, 100.0)
+  n = stage(demand, 3, 90.0, 20.0, 5m)
+  b0 = seq_on(0, n, 0, 3)         // boiler 0 leads
+  b1 = seq_on(1, n, 0, 3)
+  b2 = seq_on(2, n, 0, 3)
+end
+```
+
+#### `trim_respond(en, requests, sp0, spmin, spmax, trim, respond, maxresp, ignore, period)`
+
+ASHRAE Guideline 36 trim & respond setpoint reset. Every `period` ms it
+looks at `requests`, the number of zones asking for more (more pressure,
+colder air, …):
+
+- `requests <= ignore`: it adds `trim`, a small step toward the economical
+  end (negative to lower the setpoint);
+- otherwise it adds `(requests - ignore) × respond`, at most `maxresp`, in
+  the other direction;
+- the setpoint stays within `spmin` … `spmax`;
+- while `en` is false it is `sp0`, and it starts from `sp0` when enabled.
+
+With `sp0 = 500`, `trim = -10`, `respond = 15`, `maxresp = 40`,
+`ignore = 2` and a 1 s period: 500, 490, 480, … while no zone asks; with 5
+requests, +40 (the 45 is limited to 40) each second.
+
+```tinyscan
+program static
+cycle 1s
+input  fanOn : bool @ DI0
+input  z1    : bool @ DI1        // zone 1's damper is over 95 % open
+input  z2    : bool @ DI2
+input  z3    : bool @ DI3
+output sp    : int @ AO0         // duct static setpoint, Pa
+var    req = 0
+loop
+  req = 0
+  if z1 then
+    req = req + 1
+  end
+  if z2 then
+    req = req + 1
+  end
+  if z3 then
+    req = req + 1
+  end
+  sp = int(trim_respond(fanOn, req, 250.0, 100.0, 500.0, -10.0, 15.0, 40.0, 1, 2m))
+end
+```
+
+#### `econ(toa, tra, limit, band)`
+
+Economizer enable for "free cooling" with outdoor air. It turns on when
+`toa` is more than `band` below the lower of `tra` (the return air) and
+`limit` (the high limit), and off when `toa` rises above that lower value.
+It starts off. Give it temperatures (differential dry bulb with a high
+limit), or enthalpies from `enthalpy()` for an enthalpy economizer.
+
+With `econ(toa, 24.0, 21.0, 1.0)`: on when `toa` < 20.0, off when
+`toa` > 21.0.
+
+```tinyscan
+program economizer
+cycle 1s
+input  oaRaw : int @ AI0
+input  raRaw : int @ AI1
+output oaDmp : int @ AO0
+var    useOa : bool
+loop
+  useOa = econ(float(oaRaw) / 10.0, float(raRaw) / 10.0, 21.0, 1.0)
+  oaDmp = 200                     // minimum outdoor air
+  if useOa then
+    oaDmp = 1000
+  end
+end
+```
+
+### Signal generators and random numbers
+
+They keep their own clock, so they need no `timer`, and each call has its
+own. Call them every scan.
+
+#### `pulse(en, on, off)`
+
+`true` for `on` ms, `false` for `off` ms, and so on, starting `true` in the
+scan `en` goes true; `false` while `en` is false. With
+`pulse(true, 200ms, 500ms)` at 100 ms per scan: T T F F F F F T T F.
+
+```tinyscan
+program beacon
+cycle 50ms
+input  alarm : bool @ DI0
+output horn  : bool @ DO0
+output strobe : bool @ DO1
+loop
+  horn   = pulse(alarm, 1s, 2s)
+  strobe = pulse(alarm, 100ms, 900ms)
+end
+```
+
+#### `saw(period, lo, hi)`, `triangle(period, lo, hi)`, `sinewave(period, lo, hi)`
+
+Test waves, each a `float` from `lo` to `hi` with a period of `period` ms.
+All three start at `lo`. Over one 1 s period at 100 ms per scan, with
+`lo = 0.0`, `hi = 100.0`:
+
+| Scan | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| `saw` | 0 | 10 | 20 | 30 | 40 | 50 | 60 | 70 | 80 | 90 | 0 |
+| `triangle` | 0 | 20 | 40 | 60 | 80 | 100 | 80 | 60 | 40 | 20 | 0 |
+| `sinewave` | 0 | 9.5 | 34.5 | 65.5 | 90.5 | 100 | 90.5 | 65.5 | 34.5 | 9.5 | 0 |
+
+A `period` of 0 or less gives `lo`. Use them to exercise a control loop or a
+display without the real plant.
+
+```tinyscan
+program testwave
+cycle 100ms
+output a : int @ AO0
+output b : int @ AO1
+var    simTemp : float
+loop
+  a = int(saw(10s, 0.0, 1000.0))                 // 0..100 % every 10 s
+  simTemp = sinewave(1m, 18.0, 26.0)             // a fake room temperature
+  b = int(simTemp * 10.0)
+end
+```
+
+#### `random(lo, hi)`, `randomf(lo, hi)`
+
+`random(lo, hi)` is a pseudo-random `int` from `lo` to `hi`, both
+included; `randomf(lo, hi)` a `float` from `lo` up to, but not including,
+`hi`. Each call gives a new number. Each call in the program has its own
+sequence, and the sequences restart the same after every reset, so a
+simulation can be repeated exactly. They are not for security.
+
+```tinyscan
+program dice
+cycle 50ms
+input  roll : bool @ DI0
+output six  : bool @ DO0
+output show : int @ AO0
+var    die = 1
+var    r = 1
+var    level : float
+loop
+  r = random(1, 6)                 // drawn every scan: the press's timing makes it fair
+  if rise(roll) then
+    die = r
+  end
+  six = die == 6
+  level = float(die) * 150.0 + randomf(-5.0, 5.0)   // a little noise
+  show = int(level)
+end
+```
+
+### Psychrometrics
+
+All take `float`s, at standard sea-level pressure (101.325 kPa). SI
+functions use °C, %RH, Pa, g/kg, kJ/kg and m³/kg; each has an `_ip` twin
+in °F, psi, grains/lb, Btu/lb and ft³/lb. Some values (most at 24 °C and
+50 %RH, or 75 °F and 50 %RH in I-P):
+
+| Function | Example | Result |
+|---|---|---|
+| `psat(t)` | `psat(20.0)` | 2338.8 Pa |
+| `psat_ip(t)` | `psat_ip(68.0)` | 0.3392 psi |
+| `dewpoint(t, rh)` | `dewpoint(24.0, 50.0)` | 12.95 °C |
+| `dewpoint_ip(t, rh)` | `dewpoint_ip(75.0, 50.0)` | 55.12 °F |
+| `wetbulb(t, rh)` | `wetbulb(30.0, 40.0)` | 20.06 °C |
+| `humratio(t, rh)` | `humratio(24.0, 50.0)` | 9.30 g/kg |
+| `enthalpy(t, rh)` | `enthalpy(24.0, 50.0)` | 47.81 kJ/kg |
+| `enthalpy_ip(t, rh)` | `enthalpy_ip(75.0, 50.0)` | 28.11 Btu/lb |
+| `specvol(t, rh)` | `specvol(24.0, 50.0)` | 0.8544 m³/kg |
+| `rh_dp(t, dp)` | `rh_dp(24.0, 12.9)` | 49.8 % |
+| `rh_wb(t, wb)` | `rh_wb(30.0, 20.4)` | 41.7 % |
+| `rh_w(t, w)` | `rh_w(24.0, 9.3)` | 50.0 % |
+
+The other `_ip` twins (`wetbulb_ip`, `humratio_ip`, `specvol_ip`,
+`rh_dp_ip`, `rh_wb_ip`, `rh_w_ip`) work the same in I-P units. Notes:
+
+- `rh` is limited to 0 … 100 %; `rh_dp`, `rh_wb` and `rh_w` give 0 … 100 %.
+- For the humidity ratio or enthalpy at a dew point, pass the dew point as
+  `t` with `rh = 100`: `humratio(12.0, 100.0)` = 8.73 g/kg.
+- `dewpoint` and `wetbulb` search for their answer and cost a millisecond
+  or two on a small board: call each once a scan and keep the result.
+- Below 0.01 °C the saturation pressure is over ice, so `dewpoint` gives
+  the frost point.
+
+```tinyscan
+program psychro
+cycle 1s
+input  tRaw  : int @ AI0          // tenths of °C
+input  rhRaw : int @ AI1          // tenths of %RH
+output dryer : bool @ DO0
+var    t, rh, dp, h : float
+loop
+  t  = float(tRaw) / 10.0
+  rh = float(rhRaw) / 10.0
+  dp = dewpoint(t, rh)
+  h  = enthalpy(t, rh)
+  dryer = hyst(dp, 15.0, 13.0)    // dehumidify when the dew point is high
+end
+```
+
+### Air side and plant
+
+| Function | What it gives | Example |
+|---|---|---|
+| `reset_sched(x, x1, x2, y1, y2)` | `y1` when `x <= x1`, `y2` when `x >= x2`, a straight line between (any units; `x1 < x2`) | `reset_sched(17.5, 10.0, 25.0, 18.0, 13.0)` = 15.5 |
+| `oa_fraction(tma, tra, toa)` | outdoor air fraction 0 … 1 = (tra − tma) / (tra − toa), from mixed, return and outdoor air; −1 when `toa` and `tra` are within 0.5 degree | `oa_fraction(18.0, 24.0, 12.0)` = 0.5 |
+| `seq_on(unit, count, lead, n)` | `bool`: with `n` units numbered 0 … n−1, is `unit` one of the `count` that run, counting on from `lead` and wrapping round | `seq_on(0, 2, 2, 3)` = true (units 2 and 0 run) |
+| `chw_kw(flow, t_ret, t_sup)` | water-side load, kW = L/s × 4.18 × ΔT | `chw_kw(20.0, 12.0, 7.0)` = 418.0 |
+| `chw_tons(flow, t_ret, t_sup)` | the same in tons, from gpm and °F: gpm × ΔT / 24 | `chw_tons(400.0, 54.0, 44.0)` = 166.7 |
+| `air_kw(flow, t_in, t_out)` | sensible air-side load, kW, from L/s and °C | `air_kw(2000.0, 24.0, 13.0)` = 26.56 |
+| `air_btuh(flow, t_in, t_out)` | the same in Btu/h: 1.08 × cfm × ΔT | `air_btuh(4000.0, 75.0, 55.0)` = 86400 |
+
+The loads use `t_ret - t_sup` (or `t_in - t_out`), so they are positive
+for cooling and negative for heating.
+
+```tinyscan
+program plant
+cycle 1s
+input  flowRaw : int @ AI0        // 0..1000 = 0..50 L/s
+input  retRaw  : int @ AI1        // tenths of °C
+input  supRaw  : int @ AI2
+input  oatRaw  : int @ AI3
+output swSp    : int @ AO0        // supply water setpoint, tenths
+output pump1   : bool @ DO0
+output pump2   : bool @ DO1
+var    kw, oat : float
+var    duty = 0
+loop
+  kw  = chw_kw(float(flowRaw) / 20.0, float(retRaw) / 10.0, float(supRaw) / 10.0)
+  oat = float(oatRaw) / 10.0
+  swSp = int(reset_sched(oat, 15.0, 30.0, 10.0, 6.0) * 10.0)
+  duty = 1
+  if kw > 300.0 then
+    duty = 2
+  end
+  pump1 = seq_on(0, duty, 0, 2)
+  pump2 = seq_on(1, duty, 0, 2)
+end
+```
+
+### Unit conversion
+
+Each is `float` in, `float` out, and comes in both directions (`a_to_b`
+and `b_to_a`). One value of each, the other direction being its inverse:
+
+| Function | Example | Result |
+|---|---|---|
+| `c_to_f`, `f_to_c` | `c_to_f(21.0)` | 69.8 °F |
+| `c_to_k`, `k_to_c` | `c_to_k(25.0)` | 298.15 K |
+| `dc_to_df`, `df_to_dc` | `dc_to_df(5.0)` | 9.0: a temperature *difference*, no 32° offset |
+| `pa_to_inwc`, `inwc_to_pa` | `pa_to_inwc(250.0)` | 1.004 in. w.c. (duct static) |
+| `kpa_to_psi`, `psi_to_kpa` | `kpa_to_psi(100.0)` | 14.50 psi |
+| `bar_to_psi`, `psi_to_bar` | `bar_to_psi(1.0)` | 14.50 psi |
+| `kpa_to_ftwc`, `ftwc_to_kpa` | `kpa_to_ftwc(150.0)` | 50.18 ft (pump head) |
+| `kpa_to_inhg`, `inhg_to_kpa` | `kpa_to_inhg(101.325)` | 29.92 in. Hg (barometric) |
+| `lps_to_cfm`, `cfm_to_lps` | `lps_to_cfm(1000.0)` | 2118.9 cfm |
+| `m3h_to_cfm`, `cfm_to_m3h` | `m3h_to_cfm(1000.0)` | 588.6 cfm |
+| `lps_to_gpm`, `gpm_to_lps` | `lps_to_gpm(10.0)` | 158.5 US gpm |
+| `m3h_to_gpm`, `gpm_to_m3h` | `m3h_to_gpm(10.0)` | 44.03 US gpm |
+| `ms_to_fpm`, `fpm_to_ms` | `ms_to_fpm(2.5)` | 492.1 ft/min |
+| `kw_to_tons`, `tons_to_kw` | `kw_to_tons(350.0)` | 99.52 tons of refrigeration |
+| `kw_to_btuh`, `btuh_to_kw` | `kw_to_btuh(1.0)` | 3412.1 Btu/h |
+| `kw_to_hp`, `hp_to_kw` | `kw_to_hp(7.5)` | 10.06 hp |
+| `kwh_to_kbtu`, `kbtu_to_kwh` | `kwh_to_kbtu(100.0)` | 341.2 kBtu |
+| `gkg_to_grlb`, `grlb_to_gkg` | `gkg_to_grlb(10.0)` | 70.0 grains/lb |
+| `kjkg_to_btulb`, `btulb_to_kjkg` | `kjkg_to_btulb(50.0)` | 29.18 Btu/lb: includes the shift from the 0 °C to the 0 °F base |
+| `m3kg_to_ft3lb`, `ft3lb_to_m3kg` | `m3kg_to_ft3lb(0.85)` | 13.62 ft³/lb |
+
+```tinyscan
+program units
+cycle 1s
+input  tRaw  : int @ AI0          // tenths of °F from the sensor
+input  dpRaw : int @ AI1          // duct static, 0..1000 = 0..2 in. w.c.
+output dsp   : int @ AO0          // display in °C, tenths
+var    tC, pa : float
+loop
+  tC = f_to_c(float(tRaw) / 10.0)
+  pa = inwc_to_pa(float(dpRaw) / 500.0)
+  dsp = int(round(tC * 10.0))
+end
+```
 
 ## What the device must support
 

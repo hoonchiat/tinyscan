@@ -4,7 +4,8 @@ import { readFileSync, writeFileSync, mkdtempSync, existsSync, readdirSync } fro
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compile } from '../ide/js/compiler.js';
+import { compile, BUILTINS } from '../ide/js/compiler.js';
+import { LIBRARY } from '../ide/js/hvac.js';
 import { VM, VMError } from '../ide/js/vm.js';
 import { crc32, IO } from '../ide/js/opcodes.js';
 import { Link } from '../ide/js/protocol.js';
@@ -253,6 +254,30 @@ await t('every program in the user guide compiles cleanly', () => {
     const w = r.warnings.filter((x) => !/never read/.test(x.msg));
     ok(!w.length, `${name}: ${JSON.stringify(w)}`);
   }
+});
+
+await t('every program in the language reference compiles cleanly and runs', () => {
+  const md = readFileSync(join(root, 'docs/LANGUAGE.md'), 'utf8');
+  const blocks = [...md.matchAll(/```tinyscan\n([\s\S]*?)```/g)].map((m) => m[1]);
+  ok(blocks.length >= 15, `only ${blocks.length} reference examples found`);
+  for (const b of blocks) {
+    const name = /program (\w+)/.exec(b)?.[1];
+    const r = compile(b);
+    ok(r.ok, `${name}: ${JSON.stringify(r.errors)}`);
+    const w = r.warnings.filter((x) => !/never read/.test(x.msg));
+    ok(!w.length, `${name}: ${JSON.stringify(w)}`);
+    const vm = new VM(r.image, { read: (k, i) => (k === 0 ? i % 2 : 437), write() {} });
+    vm.reset();
+    for (let c = 0; c < 200; c++) ok(vm.cycle() !== 'fault', `${name} faults: ${vm.fault}`);
+  }
+});
+
+await t('the function reference covers every built-in and library function', () => {
+  const md = readFileSync(join(root, 'docs/LANGUAGE.md'), 'utf8');
+  const ref = md.slice(md.indexOf('## Function reference'), md.indexOf('## What the device must support'));
+  ok(ref.length > 1000, 'no Function reference section');
+  const missing = [...Object.keys(BUILTINS), ...Object.keys(LIBRARY)].filter((n) => !ref.includes('`' + n));
+  eq(missing, [], 'functions missing from the reference');
 });
 
 await t('compile errors point at the right place', () => {

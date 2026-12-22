@@ -12,6 +12,14 @@ In development; not released yet. The latest release is 1.1.0.
   included, from 80 % to 200 %.
 - Both are remembered in the browser.
 
+**Documentation**
+- LANGUAGE.md has a new **Function reference**: every built-in function,
+  the math library and every library block, generator, psychrometric,
+  plant and conversion function, with its exact behaviour (rounding,
+  limits, start-up, edge cases, scan-by-scan results) and a complete example
+  program. The tests compile and run every example and check that no
+  function is left out.
+
 ## 1.1.0
 
 2026-12-22. Arrays, `for` loops, retained values and structs; an HVAC
