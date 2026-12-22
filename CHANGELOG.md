@@ -60,6 +60,19 @@ In development; not released yet. The latest release is 1.1.0.
   RISC-V cores: the same pins as the Pico (the core treats both alike), with
   retained values in the same 8-sector flash log. New **RP2350 Pico 2** board
   profile in the IDE; CI builds the sketch for it in both modes.
+- **Hardening (code review):**
+  - Retained values: the saves the host asks for (STOP, RESET, upload) were
+    immediate and unlimited, so a tool or script looping on STOP/RUN could
+    write the flash on every command and wear out the STM32's retain pages
+    in weeks. They now have a budget of 8 in a row, then one per save
+    interval; the rest wait for the normal schedule. Ordinary debugging is
+    unaffected, and a save of unchanged values costs nothing.
+  - The flash log checks that the space for a new record is really erased
+    before writing it. After a power cut during a page write or an erase,
+    the next save failed (and that change was lost) where it now moves on
+    to the next bank. The power-cut test injects such damage.
+  - Sketch on RP2040/RP2350 under FreeRTOS: flash writes no longer turn off
+    interrupts, as in the core's own EEPROM library.
 - **Classic ESP32 firmware in the IDE:** **Flash…** now also installs
   TinyScan on an ESP32 (e.g. DevKitC, through its USB-serial chip), with the
   DAC outputs, as it does for the ESP32-S3 and ESP32-C6. The IDE detects the

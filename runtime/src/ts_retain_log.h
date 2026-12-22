@@ -67,6 +67,18 @@ static uint32_t rt_walk(uint32_t page, rt_best_t *b)
     return RT_PAGE;
 }
 
+/* 1 if n bytes at a are all erased (0xFF). A power cut while a record was
+ * programmed (a whole page at once on some chips) or a bank was erased can
+ * leave bytes written behind a header that still reads erased: writing a
+ * record over them would fail at that same place on every later save. */
+static int rt_blank(uintptr_t a, uint32_t n)
+{
+    uint32_t i;
+    rt_read(a, rt_buf, n);
+    for (i = 0; i < n; i++) if (rt_buf[i] != 0xFF) return 0;
+    return 1;
+}
+
 /* The newest record, and where the next one goes in its bank. */
 static rt_best_t rt_scan(void)
 {
@@ -107,7 +119,9 @@ static int rt_save(const int32_t *cells, uint16_t n, uint32_t key)
     page = b.page;
     off = b.free_off;
     if ((r = rt_begin()) != 0) return r;
-    if (off + size > (uint32_t)RT_PAGE) { /* bank full: erase the next one and go on there */
+    if (off + size > (uint32_t)RT_PAGE ||
+        !rt_blank((uintptr_t)RT_BASE + (uintptr_t)page * RT_PAGE + off, size)) {
+        /* bank full (or its free space damaged): erase the next one and go on there */
         page = (page + 1u) % (uint32_t)RT_PAGES;
         off = 0;
         r = rt_erase((uintptr_t)RT_BASE + (uintptr_t)page * RT_PAGE);

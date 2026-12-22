@@ -7,7 +7,7 @@
           "offset": 4096,
           "path": "esp32/bootloader.bin",
           "size": 26752,
-          "sha256": "aae70905ee42f7dc011faa28e6dcf5480c0d96bdddabcbd632d164a9c5b86905"
+          "sha256": "6facd93375dc20b3adb6b0da677f47ff451359d5945f218fc7138b6d4dad8df1"
         },
         {
           "offset": 32768,
@@ -18,8 +18,8 @@
         {
           "offset": 65536,
           "path": "esp32/tinyscan_esp.bin",
-          "size": 259392,
-          "sha256": "d0335e300995cddf74d11d9de95c596f6dc595483baebf080d7eb921112395a3"
+          "size": 259472,
+          "sha256": "97017bef691f513ca938b3966caf35b54b30f5d08e6b18cfcff3d28cb020ed16"
         }
       ],
       "flashMode": "dio",
@@ -33,7 +33,7 @@
           "offset": 0,
           "path": "esp32s3/bootloader.bin",
           "size": 21648,
-          "sha256": "9e4cca51134725ab8213ff3a1bd32614ec443f5cfa583937f00f4d18b0ed2dbc"
+          "sha256": "860c0dfabaa9307b70cef09c07268efff925e95c3a6353c7ed1cf46ca3836d5c"
         },
         {
           "offset": 32768,
@@ -44,8 +44,8 @@
         {
           "offset": 65536,
           "path": "esp32s3/tinyscan_esp.bin",
-          "size": 301360,
-          "sha256": "12388ffcc83085d2633bd2824a81426725b210772e034bbac58da30f04881770"
+          "size": 301456,
+          "sha256": "a6dab5c9f854f307bf4f3302cf14a4be60452a3c0efe0a447122de7d4419db07"
         }
       ],
       "flashMode": "dio",
@@ -59,7 +59,7 @@
           "offset": 0,
           "path": "esp32c6/bootloader.bin",
           "size": 22256,
-          "sha256": "5578fd454f690ab04437ae5ce249f88a0bad8ff4798ff16a97c404a8592a4d68"
+          "sha256": "cbb4a968d14a72b0c513e06c6917c1fe3dec9de95d4ee9b3e1b8f45786796557"
         },
         {
           "offset": 32768,
@@ -70,8 +70,8 @@
         {
           "offset": 65536,
           "path": "esp32c6/tinyscan_esp.bin",
-          "size": 252832,
-          "sha256": "5dad4544611176af8c768de912360cc4ab9c4063b402412a78a633cca48ad75d"
+          "size": 252912,
+          "sha256": "bebc77ba677f8212e2e474cfda475572786ef1fbc665e60f867eb5fb7a58a07c"
         }
       ],
       "flashMode": "dio",
@@ -85,14 +85,14 @@
         {
           "offset": 134217728,
           "path": "stm32f103/tinyscan.bin",
-          "size": 47472,
-          "sha256": "1a9473e789fbe1b1f8cd779868834f7433663b00a658590a2fa68a5649466980"
+          "size": 47644,
+          "sha256": "7a796e3d34b57e156541d7d34b805d614dba330c541f9acecf02ad8f75b267ca"
         }
       ],
       "pageSize": 1024,
       "minFlashKB": 64,
       "gcc": "arm-none-eabi-gcc 13.2.1",
-      "baseCommit": "d21fcf3",
+      "baseCommit": "1e4561f",
       "built": "2026-12-22"
     },
     "gd32f303": {
@@ -102,19 +102,19 @@
         {
           "offset": 134217728,
           "path": "gd32f303/tinyscan.bin",
-          "size": 45976,
-          "sha256": "05ddf6a146ab94433703fdff0e821420e71b1646a99d0ec6ae18d5830abdc771"
+          "size": 46140,
+          "sha256": "ea2891898e1056ed34e8c7e93d0ec566193b5fa750192507fa2b3cdcfb05c38b"
         }
       ],
       "pageSize": 2048,
       "minFlashKB": 256,
       "gcc": "arm-none-eabi-gcc 13.2.1",
-      "baseCommit": "d21fcf3",
+      "baseCommit": "1e4561f",
       "built": "2026-12-22"
     }
   },
   "firmware": "TinyScan ESP-IDF and STM32/GD32 ports",
-  "baseCommit": "d21fcf3",
+  "baseCommit": "1e4561f",
   "built": "2026-12-22",
   "idf": "ESP-IDF v5.3.2"
 }

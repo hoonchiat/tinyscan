@@ -215,22 +215,30 @@ static void rt_setup(void)
     rt_base = (uintptr_t)&_FS_start - RT_BANKS * RT_SECTOR;
     rt_banks = (uintptr_t)&__flash_binary_end <= rt_base ? RT_BANKS : 0;
 }
+/* as the core's EEPROM library does: under FreeRTOS, idling the other core is enough */
+#ifndef __FREERTOS
+#define RT_IRQ_OFF() noInterrupts()
+#define RT_IRQ_ON() interrupts()
+#else
+#define RT_IRQ_OFF() do { } while (0)
+#define RT_IRQ_ON() do { } while (0)
+#endif
 static int rt_erase(uintptr_t a)
 {
-    noInterrupts();
+    RT_IRQ_OFF();
     rp2040.idleOtherCore();
     flash_range_erase((uint32_t)(a - XIP_BASE), RT_SECTOR);
     rp2040.resumeOtherCore();
-    interrupts();
+    RT_IRQ_ON();
     return 0;
 }
 static int rt_unit(uintptr_t a, const uint8_t *p)
 {
-    noInterrupts();
+    RT_IRQ_OFF();
     rp2040.idleOtherCore();
     flash_range_program((uint32_t)(a - XIP_BASE), p, RT_UNIT);
     rp2040.resumeOtherCore();
-    interrupts();
+    RT_IRQ_ON();
     for (uint32_t i = 0; i < RT_UNIT; i++) /* the bytes written read back */
         if (p[i] != 0xFF && ((const volatile uint8_t *)a)[i] != p[i]) return -1;
     return 0;

@@ -25,7 +25,7 @@ static uint8_t flash[PAGE * NPAGES];
 static long budget = -1; /* half-word writes / erases left before the cut; -1 = no cut */
 static unsigned rng = 12345u;
 static unsigned rnd(void) { rng = rng * 1103515245u + 12345u; return (rng >> 8) & 0xFFFFFFu; }
-static long writes, erases, bank_erases[NPAGES];
+static long writes, erases, bank_erases[NPAGES], damaged;
 
 #ifdef RT_MAPPED
 #define FL(a) ((uint8_t *)(a))                  /* addresses are pointers into flash[] */
@@ -112,13 +112,18 @@ int main(void)
         have = 1;
         if (rt_load(got, n, key + 1) != 0) { puts("FAIL: another key gave a value"); return 1; }
         if (n > 1 && rt_load(got, (uint16_t)(n - 1), key) != 0) { puts("FAIL: another size gave a value"); return 1; }
+        if (round % 97 == 13) { /* a torn page program: bytes written behind a header that reads erased */
+            rt_best_t b = rt_scan();
+            if (b.found && b.free_off + 16u <= PAGE) { FL(RT_BASE + b.page * PAGE + b.free_off + 8u)[0] = 0x00; /* the key: never 0 here */ damaged++; }
+        }
     }
     { /* the ring wears every bank alike */
         long lo = bank_erases[0], hi = bank_erases[0];
         for (i = 1; i < NPAGES; i++) { if (bank_erases[i] < lo) lo = bank_erases[i]; if (bank_erases[i] > hi) hi = bank_erases[i]; }
-        if (hi - lo > 2 + hi / 8) { printf("FAIL: uneven wear: %ld to %ld erases per bank\n", lo, hi); return 1; }
+        if (hi - lo > 2 + hi / 4) { printf("FAIL: uneven wear: %ld to %ld erases per bank\n", lo, hi); return 1; } /* damaged spots move on early */
     }
-    printf("ok: %ld saves, %ld power cuts, %ld half-word writes, %ld erases (%.1f saves per erase, %u banks)\n",
-           round, cuts, writes, erases, (double)round / (double)(erases ? erases : 1), (unsigned)NPAGES);
+    if (damaged < 100) { printf("FAIL: only %ld damaged spots were tried\n", damaged); return 1; }
+    printf("ok: %ld saves, %ld power cuts, %ld damaged free spots, %ld half-word writes, %ld erases (%.1f saves per erase, %u banks)\n",
+           round, cuts, damaged, writes, erases, (double)round / (double)(erases ? erases : 1), (unsigned)NPAGES);
     return 0;
 }

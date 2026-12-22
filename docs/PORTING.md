@@ -25,7 +25,8 @@ it only when the values changed and then stayed the same for
 `cfg.retain_settle` ms (0 = `TS_RETAIN_SETTLE_MS`, 5 s), never twice within
 `cfg.retain_ms` ms (0 = `TS_RETAIN_SAVE_MS`, one minute), for values that
 never settle every `cfg.retain_wait` ms (0 = 4 × `retain_ms`), and on stop,
-reset and upload. Pick an interval the storage can take: see the wear table
+reset and upload (up to `TS_RETAIN_BURST`, 8, of those in a row, then one per
+`retain_ms`, so a host looping on the commands can't wear the flash faster). Pick an interval the storage can take: see the wear table
 in the [user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain).
 `runtime/src/ts_retain_log.h` is a power-safe log in a ring of NOR flash
 banks (pages or sectors): give it the bank address, size and count and

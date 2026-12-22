@@ -163,4 +163,6 @@ every command except INFO, STATUS and READ is answered with status 12.
 reads a missing retained-cells byte as 0. The device saves retained values
 when they changed and then settled for `cfg.retain_settle`, at most once per
 `cfg.retain_ms` (values that never settle: every `cfg.retain_wait`), and on
-STOP, RESET and the first WRITE of an upload.
+STOP, RESET and the first WRITE of an upload: up to 8 of those in a row,
+then one per `cfg.retain_ms`, so a host that loops on them can't wear the
+flash faster than the normal schedule.

@@ -55,6 +55,13 @@ typedef struct {
 #define TS_RETAIN_SETTLE_MS 5000u
 #endif
 #define TS_RETAIN_CHECK_MS 250u /* how often the retained values are looked at */
+/* Saves the host asks for (STOP, RESET, upload) happen at once, up to this
+ * many in a row; then one per save interval (retain_ms). A host that loops
+ * on those commands can't wear the flash faster than the normal schedule;
+ * values it skips are saved by the normal schedule. */
+#ifndef TS_RETAIN_BURST
+#define TS_RETAIN_BURST 8u
+#endif
 #define TS_LINK_RX_TIMEOUT_MS 100u /* a frame must arrive without gaps longer than this */
 #define TS_INFO_PROTECTED 0x01u    /* INFO flags: write protection configured */
 #define TS_INFO_LOCKED    0x02u    /*             ... and changes refused now */

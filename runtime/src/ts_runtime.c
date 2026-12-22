@@ -16,6 +16,11 @@ static uint32_t cycles, last_us, max_us;
 /* delayed retain saving: see ts_runtime.h */
 static uint32_t rt_check_ms, rt_saved_ms, rt_changed_ms, rt_dirty_ms, rt_seen;
 static uint8_t rt_dirty;
+/* saves asked for by the host (STOP, RESET, upload): a budget of
+ * TS_RETAIN_BURST, one back per save interval, so a host that loops on
+ * them can't wear the flash faster than the normal schedule does */
+static uint8_t rt_tokens = TS_RETAIN_BURST;
+static uint32_t rt_token_ms;
 
 /* ---- link receive state ---- */
 static uint8_t rx_buf[TS_LINK_MAX + 3]; /* cmd len payload crc */
@@ -54,10 +59,20 @@ static void reply(uint8_t cmd, const uint8_t *data, uint8_t n)
 
 static void reply_status(uint8_t cmd, uint8_t st) { reply(cmd, &st, 1); }
 
+/* Save the retained values now, if they changed and the budget allows;
+ * otherwise the normal schedule (retain_tick) saves them. */
+static void save_now(void)
+{
+    uint32_t now = ts_hal_millis(), every = cfg.retain_ms ? cfg.retain_ms : TS_RETAIN_SAVE_MS;
+    while (rt_tokens < TS_RETAIN_BURST && now - rt_token_ms >= every) { rt_tokens++; rt_token_ms += every; }
+    if (rt_tokens >= TS_RETAIN_BURST) rt_token_ms = now;
+    if (rt_tokens && ts_retain_save(&vm)) rt_tokens--; /* only a real write costs one */
+}
+
 static void stop(void)
 {
     if (state == TS_ST_RUNNING) state = TS_ST_STOPPED;
-    ts_retain_save(&vm);
+    save_now();
 }
 
 static void start(void)
@@ -72,7 +87,7 @@ static void start(void)
 static int load_and_reset(uint16_t len, uint8_t cold)
 {
     int r;
-    if (!cold) ts_retain_save(&vm); /* keep what the running program retained */
+    if (!cold) save_now(); /* keep what the running program retained */
     r = ts_load(&vm, &cfg.mem, cfg.prog, len);
     if (r != TS_OK) { state = TS_ST_EMPTY; return r; }
     state = TS_ST_STOPPED;
@@ -202,7 +217,7 @@ static void handle(uint8_t cmd, const uint8_t *p, uint8_t n)
         {
             uint8_t was_running = state == TS_ST_RUNNING;
             int r = load_and_reset(vm.img_len, (uint8_t)(n >= 1 && p[0] == 1));
-            if (r == TS_OK && n >= 1 && p[0] == 1) ts_retain_save(&vm);
+            if (r == TS_OK && n >= 1 && p[0] == 1) save_now();
             if (r == TS_OK && was_running) start();
             reply_status(cmd, (uint8_t)r);
         }
@@ -214,7 +229,7 @@ static void handle(uint8_t cmd, const uint8_t *p, uint8_t n)
         if ((uint32_t)off + (n - 2u) > cfg.prog_max) { reply_status(cmd, TS_E_SIZE); return; }
         if (state != TS_ST_EMPTY) {
             ts_safe_outputs(&vm);
-            ts_retain_save(&vm); /* before the program's image is overwritten */
+            save_now(); /* before the program's image is overwritten */
         }
         state = TS_ST_EMPTY;
         vm.loaded = 0;

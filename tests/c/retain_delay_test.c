@@ -23,6 +23,7 @@ static int32_t di, ai;
 static uint32_t now;
 static long saves;
 static uint32_t last_save = 0xFFFFFFFFu;
+static int link_phase; /* host-asked saves may come closer together */
 static int32_t saved[TS_RETAIN_MAX];
 static uint8_t img[4096];
 static uint16_t img_len;
@@ -39,11 +40,23 @@ int ts_hal_retain_load(int32_t *c, uint16_t n, uint32_t k) { (void)c; (void)n; (
 int ts_hal_retain_save(const int32_t *c, uint16_t n, uint32_t k)
 {
     (void)k;
-    if (last_save != 0xFFFFFFFFu && now - last_save < 60000u) { printf("FAIL: two saves %u ms apart\n", now - last_save); exit(1); }
+    if (!link_phase && last_save != 0xFFFFFFFFu && now - last_save < 60000u) { printf("FAIL: two saves %u ms apart\n", now - last_save); exit(1); }
     memcpy(saved, c, 4u * n);
     last_save = now;
     saves++;
     return 0;
+}
+
+/* one command frame from the host: A5 cmd len payload crc8 */
+static void send(uint8_t cmd)
+{
+    uint8_t f[4] = { 0xA5, cmd, 0, 0 }, c = 0;
+    for (int i = 1; i <= 2; i++) {
+        c ^= f[i];
+        for (int k = 0; k < 8; k++) c = (uint8_t)((c & 0x80) ? (c << 1) ^ 0x07 : (c << 1));
+    }
+    f[3] = c;
+    for (int i = 0; i < 4; i++) ts_rt_rx(f[i]);
 }
 
 static void run_for(uint32_t ms) { uint32_t end = now + ms; while (now != end) { now++; ts_rt_poll(); } }
@@ -91,7 +104,16 @@ int main(int argc, char **argv)
     di = 1; s0 = saves;                     /* n counts every cycle: never settles */
     run_for(20u * 60000u);
     CHECK(saves - s0 >= 4 && saves - s0 <= 6, "a value that never settles not saved every 4 min");
-    di = 0;
-    printf("ok: %ld saves\n", saves);
+    /* a host looping STOP / RUN while n changes: the first TS_RETAIN_BURST
+     * stops save at once, then about one per interval */
+    run_for(30u * 60000u);
+    di = 1; link_phase = 1; s0 = saves;
+    send(TS_CMD_STOP);
+    CHECK(saves == s0 + 1, "STOP did not save at once");
+    send(TS_CMD_RUN);
+    for (i = 0; i < 600; i++) { run_for(500); send(TS_CMD_STOP); run_for(500); send(TS_CMD_RUN); } /* 10 min */
+    CHECK(saves - s0 >= TS_RETAIN_BURST && saves - s0 <= TS_RETAIN_BURST + 14,
+          "a STOP/RUN loop wore the flash faster than the schedule");
+    printf("ok: %ld saves (%ld in a 10-minute STOP/RUN loop)\n", saves, saves - s0);
     return 0;
 }
