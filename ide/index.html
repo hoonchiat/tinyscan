@@ -93,8 +93,8 @@
       <div class="tab-body ai" id="tab-ai" hidden>
         <div class="ai-head">
           <select id="aiProvider" title="AI provider"></select>
-          <input id="aiModel" list="aiModels" spellcheck="false" title="Model (type a name, or press ↻ to list the models your key can use)">
-          <datalist id="aiModels"></datalist>
+          <input id="aiModel" spellcheck="false" title="Model (type a name, or press ↻ and pick one from the list)">
+          <select id="aiModels" title="The models your key can use" hidden></select>
           <button id="aiListModels" title="List the models your key can use">↻</button>
           <input id="aiKey" type="password" autocomplete="off" spellcheck="false" title="Your API key for this provider: sent only to the provider">
           <label class="ai-remember" title="Keep the key in this browser (localStorage). Otherwise it is forgotten when the page closes."><input type="checkbox" id="aiRemember"> remember</label>

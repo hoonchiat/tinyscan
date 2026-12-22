@@ -39,6 +39,21 @@ export function initAI(ctx) {
   }
   prov.value = PROVIDERS[get('provider')] ? get('provider') : 'anthropic';
 
+  // the listed models, in a real drop-down: a <datalist> shows only the
+  // names that match what the box already holds, so just the current one
+  const pick = $('#aiModels');
+  function syncPick() {
+    if (pick.hidden) return;
+    const v = model.value.trim();
+    pick.value = [...pick.options].some((o) => o.value === v) ? v : '';
+  }
+  function setModel(v) {
+    model.value = v;
+    set(`model.${prov.value}`, v || null);
+    syncPick();
+  }
+  pick.onchange = () => { if (pick.value) setModel(pick.value); };
+
   function showProvider() {
     const p = prov.value;
     model.value = get(`model.${p}`) || PROVIDERS[p].model;
@@ -46,7 +61,8 @@ export function initAI(ctx) {
     key.value = keys[p];
     key.placeholder = `API key (${PROVIDERS[p].keyHint})`;
     remember.checked = get(`key.${p}`) !== null;
-    $('#aiModels').innerHTML = '';
+    pick.innerHTML = '';
+    pick.hidden = true;
     newChat();
   }
   function newChat() {
@@ -62,7 +78,7 @@ export function initAI(ctx) {
   }
 
   prov.onchange = () => { set('provider', prov.value); showProvider(); };
-  model.onchange = () => set(`model.${prov.value}`, model.value.trim() || null);
+  model.onchange = () => setModel(model.value.trim());
   key.oninput = () => {
     keys[prov.value] = key.value.trim();
     if (remember.checked) set(`key.${prov.value}`, keys[prov.value]);
@@ -72,10 +88,16 @@ export function initAI(ctx) {
   $('#aiListModels').onclick = async () => {
     try {
       const list = await listModels(prov.value, keys[prov.value]);
-      const dl = $('#aiModels');
-      dl.innerHTML = '';
-      for (const m of list) { const o = document.createElement('option'); o.value = m; dl.appendChild(o); }
-      note(`${list.length} models: ${list.slice(0, 12).join(', ')}${list.length > 12 ? ', …' : ''}. Pick one in the model box.`);
+      pick.innerHTML = '';
+      const head = document.createElement('option');
+      head.value = '';
+      head.textContent = `${list.length} models…`;
+      head.disabled = true;
+      pick.appendChild(head);
+      for (const m of list) { const o = document.createElement('option'); o.value = m; o.textContent = m; pick.appendChild(o); }
+      pick.hidden = list.length === 0;
+      syncPick();
+      note(list.length ? `${list.length} models your key can use, in the list next to the model box. Pick one there, or type any name in the box.` : 'Your key can use no models of this provider.');
     } catch (e) { add('m err', `Could not list the models: ${why(e)}`); }
   };
 
@@ -245,8 +267,7 @@ export function initAI(ctx) {
           }
           if (!next) throw e;
           note(`The model ${tried.at(-1)} was refused (${e.message.slice(0, 160)}). Trying ${next} instead; it is kept for next time.`);
-          model.value = next;
-          set(`model.${prov.value}`, next);
+          setModel(next);
         }
       }
     } catch (e) {

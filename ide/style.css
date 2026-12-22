@@ -123,6 +123,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .tab-body.ai[hidden] { display: none; }
 .ai-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .ai-head #aiModel { width: 190px; }
+.ai-head #aiModels { max-width: 220px; }
 .ai-head #aiKey { width: 200px; }
 .ai-remember { color: var(--muted); font-size: calc(12px * var(--k)); display: flex; gap: 3px; align-items: center; }
 .ai-log { flex: 1; overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }

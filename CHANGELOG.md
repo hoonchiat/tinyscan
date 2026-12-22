@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+**IDE**
+- AI tab: after **↻**, the models your key can use are in a real drop-down
+  next to the model box. The box's suggestion list only offered the names
+  that matched what it already held, so in practice just the current model.
+
 ## 1.2.0
 
 2026-12-22. More boards (ESP8266, Raspberry Pi Pico 2, classic ESP32 from
