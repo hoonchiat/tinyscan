@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="tinyscan-build" content="aa859fa 2026-12-22">
+<meta name="tinyscan-build" content="123a5ed 2026-12-22">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Only this folder's own files may run or load: no inline script, no other sites. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ju8BW/sp2ikU5Lzxi5/j0Mi0tqukWSrTMwJ4YUIQpCM=' 'sha256-U8RVxyNfHF18BnGXUPj8jYv/A0qhtjy/2uOEEvV0zq4='; style-src 'sha256-f1qRKj591JoK5vpn/THfP8alwoFPIXuyNteoBDxv2CA='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ju8BW/sp2ikU5Lzxi5/j0Mi0tqukWSrTMwJ4YUIQpCM=' 'sha256-iRt58x9+F6ayLYUTX6nazRzF/9Zwd4k+O+R1iyxiTJM='; style-src 'sha256-f1qRKj591JoK5vpn/THfP8alwoFPIXuyNteoBDxv2CA='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
 <title>TinyScan IDE</title>
 <script>// The theme and text size the person chose, applied before the page is drawn
 // so it never shows the default first. A plain script (not a module) in
@@ -4593,9 +4593,9 @@ const BOARDS = [
     DI: gpio(5, 4, 0), DO: gpio(14, 12, 13, 2), AI: ['A0'], AO: gpio(15), PWM: [],
   }, { aliases: { BOOT: 'DI2', LED: 'DO3' }, firmware: SKETCH }),
   board('ESP32 (IDF port)', {
-    DI: gpio(13, 14, 27, 26, 0), DO: gpio(2, 4, 16, 17), AI: gpio(36, 39, 34, 35),
-    AO: [...gpio(18, 19), 'GPIO25 (DAC)'], PWM: gpio(21, 22),
-  }, { aliases: { BOOT: 'DI4', DAC0: 'AO2' }, firmware: IDF }),
+    DI: gpio(13, 14, 27, 32, 0), DO: gpio(2, 4, 16, 17), AI: gpio(36, 39, 34, 35),
+    AO: [...gpio(18, 19), 'GPIO25 (DAC)', 'GPIO26 (DAC)'], PWM: gpio(21, 22),
+  }, { aliases: { BOOT: 'DI4', DAC0: 'AO2', DAC1: 'AO3' }, firmware: IDF }),
   board('ESP32-S3 (IDF port)', {
     DI: gpio(4, 5, 6, 7, 0), DO: gpio(15, 16, 17, 18), AI: gpio(1, 2),
     AO: [...gpio(39, 40), ...rgb('GPIO38 or 48')], PWM: gpio(10, 11),
