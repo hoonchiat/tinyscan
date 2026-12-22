@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="tinyscan-build" content="8ea3aed 2026-12-22">
+<meta name="tinyscan-build" content="fd562bf 2026-12-22">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Only this folder's own files may run or load: no inline script, no other sites. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ju8BW/sp2ikU5Lzxi5/j0Mi0tqukWSrTMwJ4YUIQpCM=' 'sha256-T4bUo12UYoohSLMFYP6npx+7hpROnJRpt68CHlnky4U='; style-src 'sha256-OQv08/GZnscRJgvmZTFhwm+QdbTqBT5Tp4zQPTY1WDA='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ju8BW/sp2ikU5Lzxi5/j0Mi0tqukWSrTMwJ4YUIQpCM=' 'sha256-jOfNfrRwlsm1idUam8A1tlNe6gEDgsQwqnqpiFGgJis='; style-src 'sha256-OQv08/GZnscRJgvmZTFhwm+QdbTqBT5Tp4zQPTY1WDA='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
 <title>TinyScan IDE</title>
 <script>// The theme and text size the person chose, applied before the page is drawn
 // so it never shows the default first. A plain script (not a module) in
@@ -5722,7 +5722,7 @@ function initAI(ctx) {
       for (const m of list) { const o = document.createElement('option'); o.value = m; o.textContent = m; pick.appendChild(o); }
       pick.hidden = list.length === 0;
       syncPick();
-      note(list.length ? `${list.length} models your key can use, in the list next to the model box. Pick one there, or type any name in the box.` : 'Your key can use no models of this provider.');
+      note(list.length ? `${list.length} models your key can use for coding, in the list next to the model box. Pick one there, or type any name in the box.` : 'Your key can use no coding models of this provider.');
     } catch (e) { add('m err', `Could not list the models: ${why(e)}`); }
   };
 
@@ -6019,24 +6019,39 @@ const anthropicHeaders = (key) => ({
   'anthropic-dangerous-direct-browser-access': 'true', // a page with the person's own key
 });
 
-// Models that can chat, newest names first where the API says.
+// The models a key can use that can do the IDE's work: write code and call
+// its tools (as this file calls each API), newest names first where the API
+// says. Left out: speech, image, embedding and other special models, models
+// with no tool calling, and old ones too weak to write programs.
+const CODING_MODEL = {
+  // Claude 3 and older
+  anthropic: (id) => /^claude-/.test(id) && !/^claude-(instant|[12]\b|[12]\.|3-(opus|sonnet|haiku))/.test(id),
+  // 2.5 and newer (and the -latest names): the older ones are retired or
+  // write poor code; not speech, image, music, embedding or Q&A models
+  gemini: (id) => /^gemini-/.test(id) && !/^gemini-(1\.|2\.0|exp)/.test(id)
+    && !/(tts|audio|dialog|image|banana|transcribe|embedding|omni|robotics|computer-use|customtools|live|aqa)/.test(id),
+  // tool calling in Chat Completions: not chatgpt-* or *-chat-latest (no
+  // tools), o1-mini/o1-preview, Responses-only models (-pro, -codex,
+  // -deep-research), GPT-3.5 or GPT-4 (only 4o, 4.1 and newer)
+  openai: (id) => /^(gpt-|o\d)/.test(id)
+    && !/(audio|realtime|transcribe|tts|image|search|embedding|instruct|chat-latest|codex|deep-research|-pro\b|-pro-)/.test(id)
+    && !/^(gpt-3|gpt-4(-|$)|o1-(mini|preview))/.test(id),
+};
+
 async function listModels(provider, key, f = fetch) {
   if (provider === 'anthropic') {
     const j = await answer(await f('https://api.anthropic.com/v1/models?limit=100', { headers: anthropicHeaders(key) }));
-    return (j.data ?? []).map((m) => m.id);
+    return (j.data ?? []).map((m) => m.id).filter(CODING_MODEL.anthropic);
   }
   if (provider === 'gemini') {
     const j = await answer(await f('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } }));
-    // text models only: not speech, image, music, transcription or embedding ones
-    return (j.models ?? []).filter((m) => m.supportedGenerationMethods?.includes('generateContent') && /^models\/gemini-/.test(m.name)
-      && !/(tts|image|banana|transcribe|embedding|omni|robotics|computer-use|customtools|live)/.test(m.name))
-      .map((m) => m.name.replace(/^models\//, ''));
+    // the API marks thinking models; one marked as not thinking is left out
+    return (j.models ?? []).filter((m) => m.supportedGenerationMethods?.includes('generateContent') && m.thinking !== false)
+      .map((m) => m.name.replace(/^models\//, '')).filter(CODING_MODEL.gemini);
   }
   if (provider === 'openai') {
     const j = await answer(await f('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${key}` } }));
-    return (j.data ?? []).map((m) => m.id)
-      .filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/(audio|realtime|transcribe|tts|image|search|embedding|instruct)/.test(id))
-      .sort().reverse();
+    return (j.data ?? []).map((m) => m.id).filter(CODING_MODEL.openai).sort().reverse();
   }
   throw new Error(`unknown provider ${provider}`);
 }
@@ -6220,7 +6235,7 @@ function addHistory(list, text, max = HISTORY_MAX) {
   return [...list.filter((x) => x !== t), t].slice(-max);
 }
 
-Object.assign(exports, { PROVIDERS, API_HOSTS, RETRY_MS, LIMITS, listModels, modelRefused, pickModel, Chat, HISTORY_MAX, addHistory });
+Object.assign(exports, { PROVIDERS, API_HOSTS, RETRY_MS, LIMITS, CODING_MODEL, listModels, modelRefused, pickModel, Chat, HISTORY_MAX, addHistory });
 
 };
 __defs["js/aitools.js"] = async (exports) => {
