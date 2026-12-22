@@ -111,7 +111,9 @@ pins, and scales values the same way (an analog input is 0..1000 whether the
 board's ADC has 10 or 12 bits). For example, the Arduino sketch maps `DI0` to
 pin 2 and an ESP32-S3 maps it to GPIO4. Your program only names slots, so it
 runs unchanged on any board that has those slots. The [IO map](IO_MAP.md)
-lists the pin behind every slot on every supported board.
+lists the pin behind every slot on every supported board, and
+[Wiring](WIRING.md) shows how to connect buttons, sensors, relays, 0–10 V
+signals and servos to them.
 
 Rules:
 

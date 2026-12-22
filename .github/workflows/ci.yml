@@ -31,6 +31,8 @@ jobs:
         run: sh tools/check-configs.sh
       - name: IO map doc is current
         run: node tools/gen-io-doc.mjs && git diff --exit-code docs/IO_MAP.md
+      - name: Wiring doc and schematics are current
+        run: node tools/gen-wiring.mjs && git diff --exit-code docs/WIRING.md docs/wiring
       - name: Single-file IDE
         run: node tools/build-single.mjs
       - name: The committed tinyscan-ide.html is current

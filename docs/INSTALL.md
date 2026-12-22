@@ -352,7 +352,9 @@ board in.
 | AO (analog out) | PWM signal: an LED through a resistor, or a MOSFET driver for motors and lamps. 0..1000 in the program = 0..100 % duty. |
 | PWM (PWM out) | Like AO, with a frequency the program sets: a 4-pin fan's PWM wire, a buzzer through a transistor, a servo. ESP32 (not C3), STM32F103 and GD32F303 boards. |
 
-Which pin each slot is on every board: [IO map](IO_MAP.md).
+Which pin each slot is on every board: [IO map](IO_MAP.md). How to wire
+power, buttons, 24 V sensors, relays, 0–10 V signals and servos, with a
+schematic for each board: [Wiring](WIRING.md).
 
 Mains voltages and machinery need proper isolation and safety devices.
 TinyScan sets outputs to off on a fault, but it isn't a safety controller.

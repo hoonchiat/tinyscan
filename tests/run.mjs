@@ -967,6 +967,22 @@ await t('docs/IO_MAP.md is up to date (node tools/gen-io-doc.mjs)', async () => 
   eq(readFileSync(join(root, 'docs/IO_MAP.md'), 'utf8'), ioMapDoc());
 });
 
+await t('docs/WIRING.md and its schematics are up to date (node tools/gen-wiring.mjs)', async () => {
+  const { wiringFiles } = await import('../tools/gen-wiring.mjs');
+  for (const [f, c] of Object.entries(wiringFiles())) eq(readFileSync(join(root, f), 'utf8'), c, f);
+});
+
+await t('the programs in docs/WIRING.md compile cleanly', () => {
+  const md = readFileSync(join(root, 'docs/WIRING.md'), 'utf8');
+  const blocks = [...md.matchAll(/```tinyscan\n([\s\S]*?)```/g)].map((m) => m[1]);
+  ok(blocks.length >= 3, `only ${blocks.length} examples`);
+  for (const b of blocks) {
+    const r = compile(b);
+    ok(r.ok, JSON.stringify(r.errors));
+    ok(!r.warnings.filter((x) => !/never read/.test(x.msg)).length, JSON.stringify(r.warnings));
+  }
+});
+
 await (await import('./ai_tests.mjs')).aiTests({ t, eq, ok, root });
 await (await import('./hvac_tests.mjs')).hvacTests({ t, eq, ok, cTrace, jsTrace });
 await (await import('./struct_tests.mjs')).structTests({ t, eq, ok, cTrace, jsTrace });

@@ -26,6 +26,15 @@ In development; not released yet. The latest release is 1.1.0.
   limits, start-up, edge cases, scan-by-scan results) and a complete example
   program. The tests compile and run every example and check that no
   function is left out.
+- New **[WIRING.md](docs/WIRING.md)**: a schematic for each board (Arduino
+  Uno, Pico, ESP32, ESP32-S3, ESP32-C3, ESP32-C6, STM32F103/GD32F303) with
+  its real pins: 24 V power supply and buck converters, a button, a 24 V
+  sensor through an optocoupler, a 0–10 V input, a relay driver, a 0–10 V
+  output (RC filter and op-amp) and a servo, plus a 4–20 mA input. Each
+  circuit is explained with its part values for 5 V and 3.3 V boards, and
+  each board's pitfalls (strapping pins, 5 V tolerance, the Blue Pill's
+  PC13). Generated from the board profiles by `tools/gen-wiring.mjs`; the
+  tests and CI check it is current.
 
 ## 1.1.0
 

@@ -102,6 +102,9 @@ Board notes:
   lights it. PA9/PA10 are the link to the IDE (USART1), PA13/PA14 are SWD.
   PWM0..2 are on TIM4, TIM1 and TIM2, so each has its own frequency (up to 100 kHz).
 
+How to connect power, buttons, 24 V sensors, relays, 0–10 V signals and servos to
+these pins, with a schematic for each board: [WIRING.md](WIRING.md).
+
 Profiles without firmware in this repository (for the simulator and size checks):
 
 - Generic: 8 DI, 8 DO, 4 AI, 4 AO, 2 PWM

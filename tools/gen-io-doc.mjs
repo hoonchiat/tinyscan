@@ -76,6 +76,8 @@ export function ioMapDoc() {
   L.push('  lights it. PA9/PA10 are the link to the IDE (USART1), PA13/PA14 are SWD.');
   L.push('  PWM0..2 are on TIM4, TIM1 and TIM2, so each has its own frequency (up to 100 kHz).');
   L.push('');
+  L.push('How to connect power, buttons, 24 V sensors, relays, 0–10 V signals and servos to');
+  L.push('these pins, with a schematic for each board: [WIRING.md](WIRING.md).', '');
   if (other.length) {
     L.push('Profiles without firmware in this repository (for the simulator and size checks):', '');
     for (const b of other) L.push(`- ${b.name}: ${KINDS.map((k) => `${b[k] ?? 0} ${k}`).join(', ')}`);

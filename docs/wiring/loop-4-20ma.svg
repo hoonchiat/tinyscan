@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 230" width="640" height="230" font-family="Segoe UI, Helvetica, Arial, sans-serif">
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="20" y="26" font-size="13" text-anchor="start" fill="#1f2328" font-weight="600">4–20 mA sensor on an analog input</text>
+<text x="20" y="41" font-size="11" text-anchor="start" fill="#57606a">two-wire transmitter, loop powered from 24 V</text>
+<polyline points="70,80 70,68" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<polyline points="61,68 79,68" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<text x="70" y="63" font-size="11" text-anchor="middle" fill="#9a6700" font-weight="600">+24V</text>
+<polyline points="70,80 70,95" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<rect x="30" y="95" width="80" height="60" rx="4" fill="#fff" stroke="#1f2328" stroke-width="1.6"/>
+<text x="70" y="122" font-size="12" text-anchor="middle" fill="#1f2328" font-weight="600">sensor</text>
+<text x="70" y="138" font-size="11" text-anchor="middle" fill="#1f2328">4–20 mA</text>
+<polyline points="70,155 70,180 230,180" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<polyline points="230,180 230,120 400,120" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<circle cx="300" cy="120" r="3" fill="#1f2328"/>
+<polyline points="300,120 300,135" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<polyline points="300,165 300,180" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<rect x="294" y="135" width="12" height="30" rx="1" fill="#fff" stroke="#1f2328" stroke-width="1.6"/>
+<text x="311" y="148" font-size="11" text-anchor="start" fill="#57606a">R shunt</text>
+<text x="311" y="162" font-size="11" text-anchor="start" fill="#1f2328">120 Ω (3.3 V boards)</text>
+<text x="311" y="194" font-size="11" text-anchor="start" fill="#1f2328">240 Ω (Uno)</text>
+<polyline points="300,180 300,200" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<polyline points="300,200 300,208" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<polyline points="290,208 310,208" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<polyline points="294,212 306,212" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<polyline points="298,216 302,216" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<polyline points="400,120 415,120" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<polyline points="445,120 460,120" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<rect x="415" y="114" width="30" height="12" rx="1" fill="#fff" stroke="#1f2328" stroke-width="1.6"/>
+<text x="430" y="110" font-size="11" text-anchor="middle" fill="#57606a">R series</text>
+<text x="430" y="140" font-size="11" text-anchor="middle" fill="#1f2328">1 kΩ</text>
+<polyline points="460,120 520,120" fill="none" stroke="#1f2328" stroke-width="1.6"/>
+<rect x="520" y="105" width="100" height="30" rx="4" fill="#f6f8fa" stroke="#1f2328" stroke-width="1.6"/>
+<text x="570" y="125" font-size="12" text-anchor="middle" fill="#0969da" font-weight="600">AIn</text>
+<text x="450" y="170" font-size="11" text-anchor="start" fill="#57606a">20 mA → 2.4 V (4.8 V)</text>
+<text x="450" y="186" font-size="11" text-anchor="start" fill="#57606a">4 mA → 0.48 V (0.96 V)</text>
+</svg>

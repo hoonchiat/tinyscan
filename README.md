@@ -17,7 +17,8 @@ The language has `bool`, 32- and 64-bit signed and unsigned integers,
 loops, PLC timers and edge detection, retained variables that survive a
 power cut, and a math library. IO uses standard slot names (`DI0`, `AI0`,
 `PWM0` …) that every board maps to its own pins, so a program runs
-unchanged on any board: see the [IO map](docs/IO_MAP.md).
+unchanged on any board: see the [IO map](docs/IO_MAP.md), and [Wiring](docs/WIRING.md)
+for how to connect power, inputs, relays, 0–10 V signals and servos to each board.
 
 ```
 program heater
@@ -143,4 +144,4 @@ which fits the ESP32 and STM32/GD32 boards but not an Arduino Uno.
 [user guide](docs/USER_GUIDE.md).
 
 Further reading: [changelog](CHANGELOG.md) · [language reference](docs/LANGUAGE.md) ·
-[IO map](docs/IO_MAP.md) · [bytecode and link protocol](docs/INTERNALS.md) · [porting to a new board](docs/PORTING.md) · [security](SECURITY.md).
+[IO map](docs/IO_MAP.md) · [wiring](docs/WIRING.md) · [bytecode and link protocol](docs/INTERNALS.md) · [porting to a new board](docs/PORTING.md) · [security](SECURITY.md).
