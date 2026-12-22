@@ -8,6 +8,12 @@ In development; not released yet. The latest release is 1.2.0.
 - AI tab: after **↻**, the models your key can use are in a real drop-down
   next to the model box. The box's suggestion list only offered the names
   that matched what it already held, so in practice just the current model.
+- The list has only the models that can do the IDE's work, writing code and
+  calling its tools: not speech, image or embedding models, not models with
+  no tool calling in the API the IDE uses (`chatgpt-*`, `*-chat-latest`,
+  OpenAI's `-pro`, `-codex` and `-deep-research` models, `o1-mini`), and
+  not old ones (Gemini before 2.5, GPT-3.5 and GPT-4, Claude 3). A model
+  that is refused is replaced from this same list.
 
 ## 1.2.0
 

@@ -97,7 +97,7 @@ export function initAI(ctx) {
       for (const m of list) { const o = document.createElement('option'); o.value = m; o.textContent = m; pick.appendChild(o); }
       pick.hidden = list.length === 0;
       syncPick();
-      note(list.length ? `${list.length} models your key can use, in the list next to the model box. Pick one there, or type any name in the box.` : 'Your key can use no models of this provider.');
+      note(list.length ? `${list.length} models your key can use for coding, in the list next to the model box. Pick one there, or type any name in the box.` : 'Your key can use no coding models of this provider.');
     } catch (e) { add('m err', `Could not list the models: ${why(e)}`); }
   };
 

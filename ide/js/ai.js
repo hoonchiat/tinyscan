@@ -95,24 +95,39 @@ const anthropicHeaders = (key) => ({
   'anthropic-dangerous-direct-browser-access': 'true', // a page with the person's own key
 });
 
-// Models that can chat, newest names first where the API says.
+// The models a key can use that can do the IDE's work: write code and call
+// its tools (as this file calls each API), newest names first where the API
+// says. Left out: speech, image, embedding and other special models, models
+// with no tool calling, and old ones too weak to write programs.
+export const CODING_MODEL = {
+  // Claude 3 and older
+  anthropic: (id) => /^claude-/.test(id) && !/^claude-(instant|[12]\b|[12]\.|3-(opus|sonnet|haiku))/.test(id),
+  // 2.5 and newer (and the -latest names): the older ones are retired or
+  // write poor code; not speech, image, music, embedding or Q&A models
+  gemini: (id) => /^gemini-/.test(id) && !/^gemini-(1\.|2\.0|exp)/.test(id)
+    && !/(tts|audio|dialog|image|banana|transcribe|embedding|omni|robotics|computer-use|customtools|live|aqa)/.test(id),
+  // tool calling in Chat Completions: not chatgpt-* or *-chat-latest (no
+  // tools), o1-mini/o1-preview, Responses-only models (-pro, -codex,
+  // -deep-research), GPT-3.5 or GPT-4 (only 4o, 4.1 and newer)
+  openai: (id) => /^(gpt-|o\d)/.test(id)
+    && !/(audio|realtime|transcribe|tts|image|search|embedding|instruct|chat-latest|codex|deep-research|-pro\b|-pro-)/.test(id)
+    && !/^(gpt-3|gpt-4(-|$)|o1-(mini|preview))/.test(id),
+};
+
 export async function listModels(provider, key, f = fetch) {
   if (provider === 'anthropic') {
     const j = await answer(await f('https://api.anthropic.com/v1/models?limit=100', { headers: anthropicHeaders(key) }));
-    return (j.data ?? []).map((m) => m.id);
+    return (j.data ?? []).map((m) => m.id).filter(CODING_MODEL.anthropic);
   }
   if (provider === 'gemini') {
     const j = await answer(await f('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { headers: { 'x-goog-api-key': key } }));
-    // text models only: not speech, image, music, transcription or embedding ones
-    return (j.models ?? []).filter((m) => m.supportedGenerationMethods?.includes('generateContent') && /^models\/gemini-/.test(m.name)
-      && !/(tts|image|banana|transcribe|embedding|omni|robotics|computer-use|customtools|live)/.test(m.name))
-      .map((m) => m.name.replace(/^models\//, ''));
+    // the API marks thinking models; one marked as not thinking is left out
+    return (j.models ?? []).filter((m) => m.supportedGenerationMethods?.includes('generateContent') && m.thinking !== false)
+      .map((m) => m.name.replace(/^models\//, '')).filter(CODING_MODEL.gemini);
   }
   if (provider === 'openai') {
     const j = await answer(await f('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${key}` } }));
-    return (j.data ?? []).map((m) => m.id)
-      .filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/(audio|realtime|transcribe|tts|image|search|embedding|instruct)/.test(id))
-      .sort().reverse();
+    return (j.data ?? []).map((m) => m.id).filter(CODING_MODEL.openai).sort().reverse();
   }
   throw new Error(`unknown provider ${provider}`);
 }

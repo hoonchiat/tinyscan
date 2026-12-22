@@ -130,6 +130,29 @@ export async function aiTests({ t, eq, ok, root }) {
     for (const [p, body] of Object.entries(lists)) eq(await listModels(p, 'K', async () => new Response(JSON.stringify(body))), [{ anthropic: 'claude-a', gemini: 'gemini-b', openai: 'gpt-c' }[p]]);
   });
 
+  await t('AI providers: only models that can write code and call tools are listed', async () => {
+    const list = (p, body) => listModels(p, 'K', async () => new Response(JSON.stringify(body)));
+    const g = (name, extra = {}) => ({ name: `models/${name}`, supportedGenerationMethods: ['generateContent'], ...extra });
+    eq(await list('gemini', { models: [
+      g('gemini-flash-latest'), g('gemini-pro-latest'), g('gemini-2.5-pro', { thinking: true }), g('gemini-2.5-flash-lite'),
+      g('gemini-3.1-pro-preview'), g('gemini-3.5-flash'), g('gemini-3.5-flash-lite'),
+      g('gemini-2.0-flash', { thinking: false }), g('gemini-2.0-flash-001'), g('gemini-1.5-pro'), g('gemini-exp-1206'),
+      g('gemini-2.5-flash-native-audio-preview-09-2025'), g('gemini-2.5-flash-preview-tts'), g('gemini-3-pro-image-preview'),
+      g('gemini-live-2.5-flash'), g('gemini-robotics-er-1.5-preview'), g('gemini-2.5-computer-use-preview-10-2025'),
+      g('gemini-3.5-flash-x', { thinking: false }), g('gemma-3-27b-it'), g('aqa'),
+      { name: 'models/gemini-embedding-001', supportedGenerationMethods: ['embedContent'] },
+    ] }), ['gemini-flash-latest', 'gemini-pro-latest', 'gemini-2.5-pro', 'gemini-2.5-flash-lite', 'gemini-3.1-pro-preview', 'gemini-3.5-flash', 'gemini-3.5-flash-lite']);
+    eq(await list('openai', { data: [
+      'gpt-5.2', 'gpt-5-mini', 'gpt-5-nano', 'gpt-4.1', 'gpt-4o', 'gpt-4o-mini', 'o3', 'o4-mini', 'o1',
+      'gpt-5-pro', 'o3-pro', 'o1-pro-2025-03-19', 'gpt-5-codex', 'codex-mini-latest', 'o3-deep-research', 'gpt-5-chat-latest', 'chatgpt-4o-latest',
+      'gpt-4', 'gpt-4-0613', 'gpt-4-turbo', 'gpt-3.5-turbo', 'o1-mini', 'o1-preview', 'gpt-4o-audio-preview', 'gpt-4o-search-preview',
+      'gpt-image-1', 'dall-e-3', 'whisper-1', 'text-embedding-3-large', 'gpt-3.5-turbo-instruct', 'omni-moderation-latest',
+    ].map((id) => ({ id })) }), ['o4-mini', 'o3', 'o1', 'gpt-5.2', 'gpt-5-nano', 'gpt-5-mini', 'gpt-4o-mini', 'gpt-4o', 'gpt-4.1']);
+    eq(await list('anthropic', { data: ['claude-opus-5-5', 'claude-sonnet-4-5-20250929', 'claude-3-7-sonnet-20250219', 'claude-3-5-haiku-20241022',
+      'claude-3-opus-20240229', 'claude-3-haiku-20240307', 'claude-3-sonnet-20240229', 'claude-2.1'].map((id) => ({ id })) }),
+    ['claude-opus-5-5', 'claude-sonnet-4-5-20250929', 'claude-3-7-sonnet-20250219', 'claude-3-5-haiku-20241022']);
+  });
+
   await t('AI providers: a refused model is recognised and replaced', () => {
     const e = (status, message) => Object.assign(new Error(`${status}: ${message}`), { status });
     // Gemini's own reply for a retired model, December 2026

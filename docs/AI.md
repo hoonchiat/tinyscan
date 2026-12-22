@@ -40,9 +40,13 @@ A simulation runs on simulated time, so `simulate` with 6000 cycles of
 3. Paste an API key for that provider. Get one at console.anthropic.com,
    aistudio.google.com or platform.openai.com. An API key is separate from a
    chat subscription, and what you use is billed to that account.
-4. Check the model name. Press **↻** to list the models your key can use:
-   a drop-down with all of them appears next to the model box; pick one
-   there, or type any model name in the box. Providers retire models often: if the
+4. Check the model name. Press **↻** to list the models your key can use
+   for coding: a drop-down appears next to the model box; pick one there,
+   or type any model name in the box. The list leaves out models that can't
+   do the IDE's work: speech, image and embedding models, models with no
+   tool calling in the API the IDE uses (such as `chatgpt-*`, OpenAI's
+   `-pro`, `-codex` and `-deep-research` models), and old ones (Gemini
+   before 2.5, GPT-3.5 and GPT-4, Claude 3). Providers retire models often: if the
    one in the box is refused, the IDE switches to the model the error
    names, or else to a current one your key can use, says so, and asks
    again. It keeps that model for next time. When a model is busy (Google
