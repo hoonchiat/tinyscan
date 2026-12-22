@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.2.1-dev
+
+In development; not released yet. The latest release is 1.2.0.
 
 **IDE**
 - AI tab: after **↻**, the models your key can use are in a real drop-down
