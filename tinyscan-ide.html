@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="tinyscan-build" content="58ccfca 2026-12-22">
+<meta name="tinyscan-build" content="ac72d02 2026-12-22">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Only this folder's own files may run or load: no inline script, no other sites. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ju8BW/sp2ikU5Lzxi5/j0Mi0tqukWSrTMwJ4YUIQpCM=' 'sha256-dHkErhh0BsvrzyQ+oFfILKetMhTX240sPDjmZ4MDuzg='; style-src 'sha256-f1qRKj591JoK5vpn/THfP8alwoFPIXuyNteoBDxv2CA='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ju8BW/sp2ikU5Lzxi5/j0Mi0tqukWSrTMwJ4YUIQpCM=' 'sha256-2ZRTruw6Rg+bKIDesEgdMAFDWR8K1pbcm6MJ4wNmUwI='; style-src 'sha256-f1qRKj591JoK5vpn/THfP8alwoFPIXuyNteoBDxv2CA='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
 <title>TinyScan IDE</title>
 <script>// The theme and text size the person chose, applied before the page is drawn
 // so it never shows the default first. A plain script (not a module) in
@@ -4585,6 +4585,11 @@ const BOARDS = [
     AI: ['A0', 'A1', 'A2', 'A3'], AO: ['D9', 'D10', 'D6', 'D11'], PWM: [],
   }, { aliases: { LED: 'DO0' }, firmware: SKETCH }),
   board('RP2040 Pico', {
+    DI: gp(2, 3, 4, 5, 6, 7, 8, 9), DO: gp(10, 11, 12, 13, 14, 15, 16, 25),
+    AI: gp(26, 27, 28), AO: gp(18, 19, 20, 21), PWM: [],
+  }, { aliases: { LED: 'DO7' }, firmware: SKETCH }),
+  // Pico 2: the same header and the same sketch tables (ARDUINO_ARCH_RP2040)
+  board('RP2350 Pico 2', {
     DI: gp(2, 3, 4, 5, 6, 7, 8, 9), DO: gp(10, 11, 12, 13, 14, 15, 16, 25),
     AI: gp(26, 27, 28), AO: gp(18, 19, 20, 21), PWM: [],
   }, { aliases: { LED: 'DO7' }, firmware: SKETCH }),
