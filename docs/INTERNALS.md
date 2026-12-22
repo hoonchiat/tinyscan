@@ -161,5 +161,6 @@ every command except INFO, STATUS and READ is answered with status 12.
 
 1.0 firmware sends 17 bytes of INFO and ignores RESET's payload; the IDE
 reads a missing retained-cells byte as 0. The device saves retained values
-when they changed, every `cfg.retain_ms`, and on STOP, RESET and the first
-WRITE of an upload.
+when they changed and then settled for `cfg.retain_settle`, at most once per
+`cfg.retain_ms` (values that never settle: every `cfg.retain_wait`), and on
+STOP, RESET and the first WRITE of an upload.

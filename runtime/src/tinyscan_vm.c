@@ -889,7 +889,7 @@ fault:
 #undef PUSH
 }
 
-static uint32_t retain_crc(const ts_vm_t *vm)
+uint32_t ts_retain_crc(const ts_vm_t *vm)
 {
     return ts_crc32((const uint8_t *)(vm->mem.vars + vm->retain_base), 4u * vm->retain_n);
 }
@@ -905,7 +905,7 @@ static int reset(ts_vm_t *vm, uint8_t cold)
     if (vm->retain_n && !cold &&
         ts_hal_retain_load(vm->mem.vars + vm->retain_base, vm->retain_n, vm->retain_key) == 1) {
         start = vm->retain_skip; /* skip the retained variables' initial values */
-        vm->retain_crc = retain_crc(vm);
+        vm->retain_crc = ts_retain_crc(vm);
         vm->retain_valid = 1;
     }
     io(vm, 0);
@@ -921,7 +921,7 @@ int ts_retain_save(ts_vm_t *vm)
 {
     uint32_t c;
     if (!vm->loaded || !vm->retain_n) return 0;
-    c = retain_crc(vm);
+    c = ts_retain_crc(vm);
     if (vm->retain_valid && c == vm->retain_crc) return 0;
     if (ts_hal_retain_save(vm->mem.vars + vm->retain_base, vm->retain_n, vm->retain_key) != 0) return 0;
     vm->retain_crc = c;

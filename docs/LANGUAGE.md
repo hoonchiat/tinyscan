@@ -116,8 +116,10 @@ sizes: saved values are only restored into the same layout, so you can edit
 the rest of the program and upload it without losing them).
 
 The device saves retained variables to flash or EEPROM when they have
-changed: every minute on the ESP32, every ten minutes on the STM32/GD32 and
-Arduino boards (a port can change this), and also when the program is stopped, reset or replaced. A power
+changed and then stayed the same for a few seconds, at most once a minute
+on the ESP32, ESP8266 and Pico and once every 5 minutes on the STM32/GD32 and
+Uno (values that never settle: every 4 of those; a port can change this),
+and also when the program is stopped, reset or replaced. A power
 cut loses the changes since the last save. Each save wears the flash or
 EEPROM a little: how long it lasts depends on the board and on how many cells
 are retained (the [user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain)

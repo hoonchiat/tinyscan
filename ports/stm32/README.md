@@ -116,8 +116,9 @@ Retained variables (`retain var`) are kept in the flash pages just before the
 program: 4 KB on the F103 (`0x0800DC00`), 8 KB on the GD32F303
 (`0x0803A000`). Each save appends a record and the pages are erased in turn,
 so a power cut during a save keeps the record before. The device saves
-changed values every 10 minutes (`cfg.retain_ms` in `main.c`) and when the
-program is stopped, reset or replaced. Up to 64 cells are retained.
+changed values once they have stayed the same for 10 s, at most once per 5
+minutes (values that never settle: every 20 minutes; `cfg.retain_*` in
+`main.c`), and when the program is stopped, reset or replaced. Up to 64 cells are retained.
 
 ## IO map (`board.h`)
 
@@ -178,7 +179,7 @@ CI runs it on every push.
 |---|---|
 | `board.h` | IO map and per-chip settings |
 | `main.c` | clock, GPIO, ADC, timers, USART, flash store, watchdog; the main loop |
-| `retain_log.h` | retained values as a power-safe log in flash pages |
+| `../../runtime/src/ts_retain_log.h` | retained values as a power-safe log in flash pages (shared with the Arduino sketch) |
 | `startup.c` | vector table and reset |
 | `ld/*.ld` | memory map per chip (where code, RAM and the program store are) |
 | `Makefile` | `make TARGET=stm32f103 / gd32f303 / qemu` |

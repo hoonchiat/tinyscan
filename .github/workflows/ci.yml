@@ -46,6 +46,30 @@ jobs:
           name: tinyscan-ide
           path: dist/tinyscan-ide.html
 
+  arduino:
+    # The sketch with the real ESP8266 and RP2040 cores (pinned versions), as a
+    # user builds it. Fails on any warning in TinyScan's own files.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: arduino-cli 1.1.1 (checksum checked)
+        run: |
+          curl -fsSL -o cli.tgz https://github.com/arduino/arduino-cli/releases/download/v1.1.1/arduino-cli_1.1.1_Linux_64bit.tar.gz
+          echo "2b807add5c3a518861bfd4d3e78de9e02b0a2723df3d90386df2200a767349c4  cli.tgz" | sha256sum -c
+          mkdir -p "$HOME/bin" && tar xzf cli.tgz -C "$HOME/bin" arduino-cli && echo "$HOME/bin" >> "$GITHUB_PATH"
+      - name: ESP8266 3.1.2 and RP2040 6.5.0 cores
+        run: |
+          U=https://arduino.esp8266.com/stable/package_esp8266com_index.json,https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+          arduino-cli core update-index --additional-urls "$U"
+          arduino-cli core install esp8266:esp8266@3.1.2 rp2040:rp2040@6.5.0 --additional-urls "$U"
+      - name: Build the sketch for a Wemos D1 mini and a Raspberry Pi Pico
+        run: |
+          for b in esp8266:esp8266:d1_mini rp2040:rp2040:rpipico; do
+            arduino-cli compile -b "$b" --warnings all --library runtime runtime/examples/tinyscan_basic 2>&1 | tee build.log
+            test "${PIPESTATUS[0]}" = 0
+            if grep -E "(runtime|tinyscan_basic)[^ ]*:[0-9]+:[0-9]+: warning" build.log; then echo "::error::warnings in TinyScan's files ($b)"; exit 1; fi
+          done
+
   fuzz:
     runs-on: ubuntu-latest
     steps:

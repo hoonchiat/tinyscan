@@ -13,7 +13,9 @@ static ts_vm_t vm;
 static uint8_t state = TS_ST_EMPTY;
 static uint32_t next_ms, last_ms;
 static uint32_t cycles, last_us, max_us;
-static uint32_t retain_ms;
+/* delayed retain saving: see ts_runtime.h */
+static uint32_t rt_check_ms, rt_saved_ms, rt_changed_ms, rt_dirty_ms, rt_seen;
+static uint8_t rt_dirty;
 
 /* ---- link receive state ---- */
 static uint8_t rx_buf[TS_LINK_MAX + 3]; /* cmd len payload crc */
@@ -75,7 +77,8 @@ static int load_and_reset(uint16_t len, uint8_t cold)
     if (r != TS_OK) { state = TS_ST_EMPTY; return r; }
     state = TS_ST_STOPPED;
     cycles = 0; max_us = 0;
-    retain_ms = ts_hal_millis();
+    rt_saved_ms = rt_check_ms = ts_hal_millis();
+    rt_dirty = 0;
     r = cold ? ts_reset_cold(&vm) : ts_reset(&vm);
     if (r != TS_OK) state = TS_ST_FAULT;
     return r;
@@ -101,13 +104,29 @@ void ts_rt_init(const ts_rt_config_t *c)
     if (len && load_and_reset(len, 0) == TS_OK) start();
 }
 
+static void retain_tick(uint32_t now)
+{
+    uint32_t every = cfg.retain_ms ? cfg.retain_ms : TS_RETAIN_SAVE_MS;
+    uint32_t settle = cfg.retain_settle ? cfg.retain_settle : TS_RETAIN_SETTLE_MS;
+    uint32_t wait = cfg.retain_wait ? cfg.retain_wait : 4u * every;
+    uint32_t c;
+    if (!vm.loaded || !vm.retain_n || now - rt_check_ms < TS_RETAIN_CHECK_MS) return;
+    rt_check_ms = now;
+    c = ts_retain_crc(&vm);
+    if (vm.retain_valid && c == vm.retain_crc) { rt_dirty = 0; return; } /* storage holds these */
+    if (!rt_dirty) { rt_dirty = 1; rt_dirty_ms = rt_changed_ms = now; rt_seen = c; }
+    else if (c != rt_seen) { rt_seen = c; rt_changed_ms = now; }
+    if (now - rt_saved_ms < every) return;
+    if (now - rt_changed_ms >= settle || now - rt_dirty_ms >= wait) {
+        rt_saved_ms = now; /* a failed save is tried again after the interval */
+        if (ts_retain_save(&vm)) rt_dirty = 0;
+    }
+}
+
 void ts_rt_poll(void)
 {
     uint32_t now = ts_hal_millis();
-    if (vm.loaded && now - retain_ms >= (cfg.retain_ms ? cfg.retain_ms : TS_RETAIN_SAVE_MS)) {
-        retain_ms = now;
-        ts_retain_save(&vm);
-    }
+    retain_tick(now);
     if (state != TS_ST_RUNNING) return;
     if ((int32_t)(now - next_ms) < 0) return;
     {

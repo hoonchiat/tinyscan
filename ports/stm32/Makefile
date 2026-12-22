@@ -37,7 +37,7 @@ vpath %.c . $(RT)
 all: $(OUT)/tinyscan.bin $(OUT)/tinyscan.hex
 	@$(SIZE) $(OUT)/tinyscan.elf
 
-$(OUT)/%.o: %.c board.h retain_log.h $(wildcard $(RT)/*.h) | $(OUT)
+$(OUT)/%.o: %.c board.h $(wildcard $(RT)/*.h) | $(OUT)
 	$(CC) $(CFLAGS) -c $< -o $@
 
 $(OUT)/tinyscan.elf: $(OBJS) $(wildcard ld/*.ld)

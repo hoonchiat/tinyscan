@@ -16,7 +16,7 @@ resistor values change with the board's logic voltage.
 
 - [Common rules](#common-rules)
 - [The circuits](#the-circuits): [power](#power-supply), [button](#digital-input-button-or-dry-contact), [24 V input](#digital-input-24-v-sensor), [relay](#digital-output-relay), [0–10 V in](#analog-input-010-v-and-420-ma), [0–10 V out](#analog-output-010-v), [servo](#servo)
-- Boards: [Arduino Uno](#arduino-uno), [Raspberry Pi Pico (RP2040)](#raspberry-pi-pico-rp2040), [ESP32 (DevKitC)](#esp32-devkitc), [ESP32-S3 (DevKitC-1)](#esp32-s3-devkitc-1), [ESP32-C3 (DevKitM-1)](#esp32-c3-devkitm-1), [ESP32-C6 (DevKitC-1)](#esp32-c6-devkitc-1), [STM32F103 Blue Pill and GD32F303](#stm32f103-blue-pill-and-gd32f303)
+- Boards: [Arduino Uno](#arduino-uno), [Raspberry Pi Pico (RP2040)](#raspberry-pi-pico-rp2040), [ESP8266 (Wemos D1 mini, NodeMCU)](#esp8266-wemos-d1-mini-nodemcu), [ESP32 (DevKitC)](#esp32-devkitc), [ESP32-S3 (DevKitC-1)](#esp32-s3-devkitc-1), [ESP32-C3 (DevKitM-1)](#esp32-c3-devkitm-1), [ESP32-C6 (DevKitC-1)](#esp32-c6-devkitc-1), [STM32F103 Blue Pill and GD32F303](#stm32f103-blue-pill-and-gd32f303)
 
 ## Common rules
 
@@ -47,6 +47,7 @@ then makes its own 3.3 V.
 |---|---|---|---|
 | Arduino Uno | `VIN` | 7–12 V | the board's `5V` pin |
 | Raspberry Pi Pico (RP2040) | `VSYS` | 1.8–5.5 V | the buck converter's 5 V |
+| ESP8266 (Wemos D1 mini, NodeMCU) | `5V` | 4.75–5.25 V | the buck converter's 5 V |
 | ESP32 (DevKitC) | `5V` | 4.75–5.25 V | the buck converter's 5 V |
 | ESP32-S3 (DevKitC-1) | `5V` | 4.75–5.25 V | the buck converter's 5 V |
 | ESP32-C3 (DevKitM-1) | `5V` | 4.75–5.25 V | the buck converter's 5 V |
@@ -165,6 +166,11 @@ a drive's speed input:
 So `ao = 1000` gives about 10 V and `ao = 500` about 5 V. A ready-made
 "PWM to 0–10 V" converter module does the same.
 
+On the classic ESP32, `AO2` (named `DAC0`) is a true DAC, GPIO25: its output is
+already a steady voltage, so it goes straight to U2 (no R6, C3) and changes at once.
+No other supported board has a DAC: the ESP8266, ESP32-S3/C3/C6, RP2040,
+STM32F103 and Uno have none, and on the GD32F303 its DAC pins (PA4, PA5) are `AI2`, `AI3`.
+
 ### Servo
 
 A hobby servo takes a 1–2 ms pulse every 20 ms (50 Hz). Use a `PWM` slot (not an
@@ -237,6 +243,25 @@ the table under each drawing lists them.
 | AO | `AO0` GP18, `AO1` GP19, `AO2` GP20, `AO3` GP21 |
 | PWM | none |
 
+### ESP8266 (Wemos D1 mini, NodeMCU)
+
+![ESP8266 (Wemos D1 mini, NodeMCU) wiring](wiring/esp8266.svg)
+
+- Powered at the **5V** pin (or USB, but not both at once unless the board has a diode for it). The pins are **not 5 V tolerant**.
+- The board's pin labels: `DI0`–`DI2` are D1, D2, D3; `DO0`–`DO3` are D5, D6, D7, D4; `AO0` is D8; `AI0` is A0.
+- Boot straps: `DI2` (D3, GPIO0, the FLASH button) and `DO3` (D4, GPIO2, the blue LED, lit when low) must not be pulled low at power-up, and `AO0` (D8, GPIO15) must not be pulled high: wire nothing there that does. The relay goes on `DO0` (D5).
+- A0 already has a divider on the board (0–3.2 V full scale); the 27 kΩ / 10 kΩ divider below loads it a little (about 3 % low): scale in the program if it matters. A bare ESP-12 module reads only 0–1 V at A0.
+- `AO0` is PWM at 1 kHz (the RC filter below smooths it). The ESP8266 has no DAC and no `PWM` slot: no servo on this board.
+- Retained values are kept in 8 flash sectors of their own below the file system: see [the user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain).
+
+| Kind | Slots and pins |
+|---|---|
+| DI | `DI0` GPIO5, `DI1` GPIO4, `DI2` GPIO0 |
+| DO | `DO0` GPIO14, `DO1` GPIO12, `DO2` GPIO13, `DO3` GPIO2 |
+| AI | `AI0` A0 |
+| AO | `AO0` GPIO15 |
+| PWM | none |
+
 ### ESP32 (DevKitC)
 
 ![ESP32 (DevKitC) wiring](wiring/esp32.svg)
@@ -246,13 +271,14 @@ the table under each drawing lists them.
 - `DO0` is GPIO2, a boot strapping pin (and the LED on many boards): it must not be held high at reset. The relay driver's 10 kΩ pull-down keeps it low, which is right.
 - `DI4` is GPIO0, the BOOT button: holding it at reset starts the ROM bootloader.
 - The analog inputs (GPIO36, 39, 34, 35) are input-only pins with no internal pull-ups. They are on ADC1, so they work with Wi-Fi on. Full scale is about 3.1 V.
+- `AO2` (`DAC0` in a program) is GPIO25, a true 8-bit DAC: a steady 0–3.3 V with no RC filter, so it goes straight to the op-amp (leave out R6 and C3 below). It can drive only a high-impedance input (a few mA at most).
 
 | Kind | Slots and pins |
 |---|---|
 | DI | `DI0` GPIO13, `DI1` GPIO14, `DI2` GPIO27, `DI3` GPIO26, `DI4` GPIO0 |
 | DO | `DO0` GPIO2, `DO1` GPIO4, `DO2` GPIO16, `DO3` GPIO17 |
 | AI | `AI0` GPIO36, `AI1` GPIO39, `AI2` GPIO34, `AI3` GPIO35 |
-| AO | `AO0` GPIO18, `AO1` GPIO19 |
+| AO | `AO0` GPIO18, `AO1` GPIO19, `AO2` GPIO25 (DAC) |
 | PWM | `PWM0` GPIO21, `PWM1` GPIO22 |
 
 ### ESP32-S3 (DevKitC-1)

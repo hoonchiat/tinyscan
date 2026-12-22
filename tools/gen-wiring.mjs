@@ -48,6 +48,18 @@ const PROFILES = [
     ],
   },
   {
+    board: 'ESP8266 (D1 mini)', file: 'esp8266', title: 'ESP8266 (Wemos D1 mini, NodeMCU)', ...V33, fs: 3.2, relay: 0,
+    power: { pin: '5V', volts: '5 V', range: '4.75–5.25 V', fivePin: '5V', v3: '3V3' },
+    notes: [
+      'Powered at the **5V** pin (or USB, but not both at once unless the board has a diode for it). The pins are **not 5 V tolerant**.',
+      'The board\'s pin labels: `DI0`–`DI2` are D1, D2, D3; `DO0`–`DO3` are D5, D6, D7, D4; `AO0` is D8; `AI0` is A0.',
+      'Boot straps: `DI2` (D3, GPIO0, the FLASH button) and `DO3` (D4, GPIO2, the blue LED, lit when low) must not be pulled low at power-up, and `AO0` (D8, GPIO15) must not be pulled high: wire nothing there that does. The relay goes on `DO0` (D5).',
+      'A0 already has a divider on the board (0–3.2 V full scale); the 27 kΩ / 10 kΩ divider below loads it a little (about 3 % low): scale in the program if it matters. A bare ESP-12 module reads only 0–1 V at A0.',
+      '`AO0` is PWM at 1 kHz (the RC filter below smooths it). The ESP8266 has no DAC and no `PWM` slot: no servo on this board.',
+      'Retained values are kept in 8 flash sectors of their own below the file system: see [the user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain).',
+    ],
+  },
+  {
     board: 'ESP32 (IDF port)', file: 'esp32', title: 'ESP32 (DevKitC)', ...V33, fs: 3.1, relay: 0, power: ESP_POWER,
     notes: [
       'Powered at the **5V** pin (or USB, but not both at once unless the board has a diode for it).',
@@ -55,6 +67,7 @@ const PROFILES = [
       '`DO0` is GPIO2, a boot strapping pin (and the LED on many boards): it must not be held high at reset. The relay driver\'s 10 kΩ pull-down keeps it low, which is right.',
       '`DI4` is GPIO0, the BOOT button: holding it at reset starts the ROM bootloader.',
       'The analog inputs (GPIO36, 39, 34, 35) are input-only pins with no internal pull-ups. They are on ADC1, so they work with Wi-Fi on. Full scale is about 3.1 V.',
+      '`AO2` (`DAC0` in a program) is GPIO25, a true 8-bit DAC: a steady 0–3.3 V with no RC filter, so it goes straight to the op-amp (leave out R6 and C3 below). It can drive only a high-impedance input (a few mA at most).',
     ],
   },
   {
@@ -503,6 +516,10 @@ function wiringDoc() {
   L.push('| R9 | 100 Ω | protects the output from a short and long cables |', '');
   L.push('So `ao = 1000` gives about 10 V and `ao = 500` about 5 V. A ready-made');
   L.push('"PWM to 0–10 V" converter module does the same.', '');
+  L.push('On the classic ESP32, `AO2` (named `DAC0`) is a true DAC, GPIO25: its output is');
+  L.push('already a steady voltage, so it goes straight to U2 (no R6, C3) and changes at once.');
+  L.push('No other supported board has a DAC: the ESP8266, ESP32-S3/C3/C6, RP2040,');
+  L.push('STM32F103 and Uno have none, and on the GD32F303 its DAC pins (PA4, PA5) are `AI2`, `AI3`.', '');
 
   L.push('### Servo', '');
   L.push('A hobby servo takes a 1–2 ms pulse every 20 ms (50 Hz). Use a `PWM` slot (not an');

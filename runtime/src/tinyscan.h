@@ -234,6 +234,8 @@ int ts_reset_cold(ts_vm_t *vm);
 /* Save the retained variables if they changed since the last save (or load).
  * Returns 1 if it saved. Call it now and then, and before a stop. */
 int ts_retain_save(ts_vm_t *vm);
+/* CRC-32 of the retained cells as they are now. */
+uint32_t ts_retain_crc(const ts_vm_t *vm);
 /* One scan: read inputs, run loop, write outputs. dt_ms = time since last. */
 int ts_cycle(ts_vm_t *vm, uint16_t dt_ms);
 /* Drive every mapped output to 0 / false. */

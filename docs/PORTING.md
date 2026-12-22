@@ -21,12 +21,17 @@ record saved with the same `n` and `key`; otherwise it returns 0 and the
 program's initial values are used. `ts_hal_retain_save` must not leave the
 old record unreadable if power fails halfway: write the new record next to
 the old one and mark it valid last, or keep two copies. The runtime calls
-it only when the values changed, every `cfg.retain_ms` ms (0 =
-`TS_RETAIN_SAVE_MS`, one minute) and on stop, reset and upload, so pick an
-interval the storage can take: see the wear table in the
-[user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain).
-`ports/stm32/retain_log.h` is a power-safe log for NOR flash pages, the
-Arduino sketch keeps a ring of EEPROM slots, and the ESP-IDF port uses NVS.
+it only when the values changed and then stayed the same for
+`cfg.retain_settle` ms (0 = `TS_RETAIN_SETTLE_MS`, 5 s), never twice within
+`cfg.retain_ms` ms (0 = `TS_RETAIN_SAVE_MS`, one minute), for values that
+never settle every `cfg.retain_wait` ms (0 = 4 × `retain_ms`), and on stop,
+reset and upload. Pick an interval the storage can take: see the wear table
+in the [user guide](USER_GUIDE.md#15-values-that-survive-a-power-cut-retain).
+`runtime/src/ts_retain_log.h` is a power-safe log in a ring of NOR flash
+banks (pages or sectors): give it the bank address, size and count and
+three flash calls (program, erase, and read unless the flash is memory
+mapped). The STM32 port and the Arduino sketch on the ESP8266 and RP2040 use
+it; the sketch keeps a ring of EEPROM slots on AVR, and the ESP-IDF port uses NVS.
 A port without storage returns 0 from load and 0 from save; the values then
 survive a RESET command but not a power cut. `TS_RETAIN_MAX` (64 cells, 16
 on AVR) sets how many cells a program may retain and the size of the

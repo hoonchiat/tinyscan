@@ -20,6 +20,43 @@ In development; not released yet. The latest release is 1.1.0.
   to 14-bit duty for frequencies under 100 Hz, which reaches down to about
   5 Hz, so `pwm_freq(servo, 50)` drives a hobby servo. The bundled
   ESP32-S3 and ESP32-C6 firmware is rebuilt with the fix.
+- **Raspberry Pi Pico (Arduino sketch): retained values were never kept.**
+  The sketch asked for more emulated EEPROM than the core's single 4 KB
+  sector, and the core silently drops reads and writes past it, so retained
+  variables always started from their initial values after a power cut (a
+  program of exactly 4096 bytes could not be stored either). The program
+  now fits the sector (up to 4094 bytes), and retained values moved to a
+  flash log of their own (below).
+- **ESP8266 support** in the Arduino sketch (Wemos D1 mini, NodeMCU): 3 DI
+  (D1, D2, D3 = FLASH button), 4 DO (D5, D6, D7, D4 = the blue LED, which is
+  active-low and handled so `DO3 = true` lights it), AI0 = A0, AO0 = D8, with
+  the boot-strap pins kept safe. The IDE has an **ESP8266 (D1 mini)** board
+  profile with the `BOOT` and `LED` names, and IO_MAP and WIRING have its pins
+  and schematic. New `DO_INVERT` mask in the sketch for active-low outputs.
+- **Less flash wear for retained values:**
+  - *Several banks:* on the ESP8266 and Pico, retained values are kept in a
+    log spread over 8 flash sectors of their own (32 KB below the core's
+    file system), instead of rewriting the EEPROM sector on every save. A
+    sector is erased only when the log moves on to it: once per 120 saves
+    with 64 cells, once per 1024 with 4. The log
+    (`runtime/src/ts_retain_log.h`, power-cut safe) is now shared with the
+    STM32/GD32 port; the on-flash format is unchanged, so values saved by
+    older STM32 firmware are kept.
+  - *Delayed saving:* the runtime saves changed values only after they have
+    stayed the same for a few seconds (`retain_settle`), so a setpoint being
+    turned is saved once, at its final value, and still never twice within
+    the interval (`retain_ms`). Values that never settle are saved every
+    4 × the interval (`retain_wait`). Intervals: 1 min on ESP32, ESP8266 and
+    Pico; 5 min (was 10) on STM32/GD32 and Uno, so a changed setpoint is
+    lost less often while a run-time counter wears the flash half as fast.
+- **DAC output on the ESP32:** the classic ESP32 (IDF port) has a new slot
+  `AO2` = GPIO25, its 8-bit DAC, named `DAC0`: a true 0–3.3 V output with no
+  PWM and no filter needed. (GPIO26, the second DAC, is `DI3`; board.h says
+  how to swap it.) No other supported chip has a DAC to use: the ESP8266,
+  ESP32-S3/C3/C6, RP2040, STM32F103 and AVR have none, and the GD32F303's
+  (PA4, PA5) are its `AI2`, `AI3`.
+- The bundled ESP32-S3, ESP32-C6, STM32F103 and GD32F303 firmware is rebuilt
+  with these changes.
 
 **Documentation**
 - LANGUAGE.md has a new **Function reference**: every built-in function,
@@ -29,7 +66,7 @@ In development; not released yet. The latest release is 1.1.0.
   program. The tests compile and run every example and check that no
   function is left out.
 - New **[WIRING.md](docs/WIRING.md)**: a schematic for each board (Arduino
-  Uno, Pico, ESP32, ESP32-S3, ESP32-C3, ESP32-C6, STM32F103/GD32F303) with
+  Uno, Pico, ESP8266, ESP32, ESP32-S3, ESP32-C3, ESP32-C6, STM32F103/GD32F303) with
   its real pins: 24 V power supply and buck converters, a button, a 24 V
   sensor through an optocoupler, a 0–10 V input, a relay driver, a 0–10 V
   output (RC filter and op-amp) and a servo, plus a 4–20 mA input. Each

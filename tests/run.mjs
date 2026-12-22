@@ -902,15 +902,18 @@ await t('IDE board profiles match the ESP-IDF pin tables (board.h), pin for pin'
     const list = (re) => { const m = re.exec(part); return m ? m[1].split(',').map((x) => x.trim()).filter(Boolean) : []; };
     const pins = (k) => (k === 'PWM' ? list(/#define PWM_PIN_LIST ([\d, ]+)/) : list(new RegExp(`${k}_PINS\\[\\] = \\{([^}]*)\\}`)));
     const b = boardByName(name);
-    const rgb = pins('RGB').length ? 3 : 0;
+    const rgb = pins('RGB').length ? 3 : 0, dac = pins('DAC');
     for (const k of ['DI', 'DO', 'AI', 'AO', 'PWM']) {
-      const want = pins(k).map((n) => `GPIO${n}`);
+      // the DAC pins are the AO slots after AO_PINS, then the RGB LED
+      const want = [...pins(k).map((n) => `GPIO${n}`), ...(k === 'AO' ? dac.map((n) => `GPIO${n} (DAC)`) : [])];
       eq(b.pins[k].slice(0, want.length), want, `${name} ${k}`);
       eq(b[k], want.length + (k === 'AO' ? rgb : 0), `${name} ${k} count`);
     }
+    dac.forEach((n, i) => eq(b.aliases[`DAC${i}`], `AO${pins('AO').length + i}`, `${name} DAC${i}`));
+    if (!dac.length) ok(!b.aliases.DAC0, `${name} has no DAC`);
     // BOOT is the last DI; the LED is the three AO slots after the PWM ones
     eq(b.aliases.BOOT, `DI${b.DI - 1}`, `${name} BOOT`);
-    if (rgb) eq([b.aliases.LED_R, b.aliases.LED_B], [`AO${pins('AO').length}`, `AO${pins('AO').length + 2}`], `${name} LED`);
+    if (rgb) eq([b.aliases.LED_R, b.aliases.LED_B], [`AO${pins('AO').length + dac.length}`, `AO${pins('AO').length + dac.length + 2}`], `${name} LED`);
     else ok(!b.aliases.LED_R, `${name} has no RGB LED`);
   }
 });
@@ -936,14 +939,21 @@ await t('IDE board profiles match the STM32/GD32 pin tables (board.h), pin for p
 
 await t('IDE board profiles match the Arduino sketch, pin for pin', () => {
   const ino = readFileSync(join(root, 'runtime/examples/tinyscan_basic/tinyscan_basic.ino'), 'utf8');
-  // the Pico tables come first (#if ARDUINO_ARCH_RP2040), the Uno ones after #else
-  const parts = ino.split('#else'), pico = parts[0].slice(parts[0].indexOf('ARDUINO_ARCH_RP2040')), uno = parts[1];
+  // the tables per #if branch: Pico, then ESP8266 (#elif), then the Uno after #else
+  const at = (m) => ino.indexOf(m);
+  const pico = ino.slice(at('#if defined(ARDUINO_ARCH_RP2040)'), at('#elif defined(ARDUINO_ARCH_ESP8266)'));
+  const e8266 = ino.slice(at('#elif defined(ARDUINO_ARCH_ESP8266)'), at('#else'));
+  const uno = ino.slice(at('#else'));
   const list = (part, k) => /\{([^}]*)\}/.exec(part.slice(part.indexOf(`${k}_PINS`)))[1].split(',').map((x) => x.trim());
-  for (const [part, name, fmt] of [[uno, 'Arduino Uno', (p) => (p.startsWith('A') ? p : `D${p}`)], [pico, 'RP2040 Pico', (p) => `GP${p}`]]) {
+  for (const [part, name, fmt] of [[uno, 'Arduino Uno', (p) => (p.startsWith('A') ? p : `D${p}`)], [pico, 'RP2040 Pico', (p) => `GP${p}`],
+    [e8266, 'ESP8266 (D1 mini)', (p) => (p.startsWith('A') ? p : `GPIO${p}`)]]) {
     const b = boardByName(name);
     for (const k of ['DI', 'DO', 'AI', 'AO']) eq(b.pins[k], list(part, k).map(fmt), `${name} ${k}`);
     eq(b.PWM, 0, `${name} has no PWM slots`);
   }
+  // the ESP8266's LED (DO3) is active-low: DO_INVERT has bit 3, and only there
+  eq(/#define DO_INVERT (0x[0-9a-f]+)u/i.exec(e8266)?.[1], '0x8', 'ESP8266 DO_INVERT');
+  eq(boardByName('ESP8266 (D1 mini)').aliases.LED, 'DO3', 'ESP8266 LED slot');
 });
 
 await t('one version everywhere: IDE, package.json, Arduino library, changelog, docs', async () => {
@@ -1153,12 +1163,38 @@ end
     }
   });
 
-  await t('STM32 flash log and Arduino EEPROM ring keep retained values through power cuts', () => {
+  await t('retained values are saved once settled, at most once per interval', () => {
+    const r = compile(`program rd
+cycle 100ms
+input knob : int @ AI0
+input count : bool @ DI0
+retain var sp : int
+retain var n : int
+loop
+  sp = knob
+  if count then
+    n = n + 1
+  end
+end
+`);
+    ok(r.ok, JSON.stringify(r.errors));
+    const img = join(tmp, 'rd.tsb'), ex = join(tmp, 'rdt');
+    writeFileSync(img, r.image);
+    execFileSync('cc', ['-std=c99', '-O2', '-Wall', '-Wextra', '-Werror', '-Iruntime/src', 'tests/c/retain_delay_test.c',
+      'runtime/src/ts_runtime.c', 'runtime/src/tinyscan_vm.c', '-lm', '-o', ex], { cwd: root });
+    const o = execFileSync(ex, [img], { encoding: 'utf8' });
+    ok(/^ok:/.test(o), o);
+  });
+
+  await t('the flash log and the Arduino EEPROM ring keep retained values through power cuts', () => {
     const cc = (args, out) => execFileSync('cc', [...args, '-o', out], { cwd: root, encoding: 'utf8' });
     const ex1 = join(tmp, 'rlt');
-    cc(['-std=c99', '-O2', '-Wall', '-Wextra', '-Werror', '-Iruntime/src', 'tests/c/retain_log_test.c', 'runtime/src/tinyscan_vm.c', '-lm'], ex1);
-    const o1 = execFileSync(ex1, { encoding: 'utf8' });
-    ok(/^ok: 20000 saves, \d{3,} power cuts/.test(o1), o1);
+    // memory-mapped flash (STM32, RP2040), and read through a function at a flash offset (ESP8266)
+    for (const v of [['-DRT_MAPPED'], [], ['-DPAGE=4096u', '-DNPAGES=8u']]) {
+      cc(['-std=c99', '-O2', '-Wall', '-Wextra', '-Werror', ...v, '-Iruntime/src', 'tests/c/retain_log_test.c', 'runtime/src/tinyscan_vm.c', '-lm'], ex1);
+      const o1 = execFileSync(ex1, { encoding: 'utf8' });
+      ok(/^ok: 20000 saves, \d{3,} power cuts/.test(o1), `${v.join(' ')}: ${o1}`);
+    }
     // the sketch, as on an Uno (16 retained cells)
     const vm = join(tmp, 'vm16.o'), rt = join(tmp, 'rt16.o'), ex2 = join(tmp, 'srt');
     execFileSync('cc', ['-std=c99', '-O2', '-DTS_RETAIN_MAX=16u', '-c', '-Iruntime/src', 'runtime/src/tinyscan_vm.c', '-o', vm], { cwd: root });
@@ -1166,6 +1202,13 @@ end
     execFileSync('c++', ['-std=c++11', '-O2', '-DTS_RETAIN_MAX=16u', '-Wall', '-Wextra', '-Werror', '-Itests/c/arduino', '-Iruntime/src', 'tests/c/sketch_retain_test.cpp', vm, rt, '-o', ex2], { cwd: root });
     const o2 = execFileSync(ex2, { encoding: 'utf8' });
     ok(/^ok: 20000 saves, \d{3,} power cuts, 7 slots of 80 bytes/.test(o2), o2);
+    // the sketch, as on an ESP8266: its own flash log below the file system
+    const vm64 = join(tmp, 'vm64.o'), rt64 = join(tmp, 'rt64.o'), ex3 = join(tmp, 'sft');
+    execFileSync('cc', ['-std=c99', '-O2', '-c', '-Iruntime/src', 'runtime/src/tinyscan_vm.c', '-o', vm64], { cwd: root });
+    execFileSync('cc', ['-std=c99', '-O2', '-c', '-Iruntime/src', 'runtime/src/ts_runtime.c', '-o', rt64], { cwd: root });
+    execFileSync('c++', ['-std=c++11', '-O2', '-DARDUINO_ARCH_ESP8266', '-DE2END=4095', '-Wall', '-Wextra', '-Werror', '-Itests/c/arduino', '-Iruntime/src', 'tests/c/sketch_flash_test.cpp', vm64, rt64, '-o', ex3], { cwd: root });
+    const o3 = execFileSync(ex3, { encoding: 'utf8' });
+    ok(/^ok: 20000 saves, \d{3,} power cuts/.test(o3), o3);
   });
 
   await t('serial link: 1.1 program, retained values through reset, cold reset and a new upload', async () => {

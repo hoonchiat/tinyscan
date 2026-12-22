@@ -52,19 +52,29 @@ static const int PWM_PINS[] = { PWM_PIN_LIST };
 #define N_PWM 0
 #endif
 
+/* DAC_PINS: the AO slots after AO_PINS (true analog outputs, classic ESP32). */
+#if CONFIG_IDF_TARGET_ESP32
+#define HAS_DAC 1
+#include "driver/dac_oneshot.h"
+#define N_DAC COUNT(DAC_PINS)
+#else
+#define HAS_DAC 0
+#define N_DAC 0
+#endif
+
 /* RGB_PINS is a static const array, so the preprocessor can't test for it:
  * each target that has one says so here. */
 #if CONFIG_IDF_TARGET_ESP32S3 || CONFIG_IDF_TARGET_ESP32C3 || CONFIG_IDF_TARGET_ESP32C6
 #define HAS_RGB 1
 #include "driver/rmt_tx.h"
-#define N_RGB 3          /* AO slots after the PWM ones: red, green, blue */
+#define N_RGB 3          /* AO slots after the others: red, green, blue */
 #define N_RGB_PINS COUNT(RGB_PINS)
 #else
 #define HAS_RGB 0
 #define N_RGB 0
 #endif
 
-_Static_assert(N_DI <= 255 && N_DO <= 255 && N_AI <= 255 && N_AO + N_RGB <= 255, "too many pins");
+_Static_assert(N_DI <= 255 && N_DO <= 255 && N_AI <= 255 && N_AO + N_DAC + N_RGB <= 255, "too many pins");
 _Static_assert(N_AO + N_PWM <= LEDC_CHANNEL_MAX, "more AO and PWM pins than LEDC channels");
 _Static_assert(N_PWM <= 3, "each PWM pin needs its own LEDC timer (1..3)");
 _Static_assert(CONFIG_TINYSCAN_STACK_MAX <= 255, "stack too deep");
@@ -78,6 +88,10 @@ static adc_unit_t ai_unit[N_AI];
 static adc_channel_t ai_chan[N_AI];
 static bool ai_ok[N_AI];
 static int32_t ao_last[N_AO];
+#if HAS_DAC
+static dac_oneshot_handle_t dac_ch[N_DAC];
+static int32_t dac_last[N_DAC];
+#endif
 #ifdef PWM_PIN_LIST
 static int32_t pwm_duty[N_PWM], pwm_hz[N_PWM];
 static uint32_t pwm_max[N_PWM]; /* largest duty count at the timer's resolution */
@@ -166,9 +180,18 @@ void ts_hal_write(uint8_t kind, uint8_t ch, int32_t v)
     }
     if (v < 0) v = 0;
     if (v > 1000) v = 1000;
+#if HAS_DAC
+    if (ch >= N_AO && ch < N_AO + N_DAC) {
+        if (dac_ch[ch - N_AO] && v != dac_last[ch - N_AO]) {
+            dac_last[ch - N_AO] = v;
+            dac_oneshot_output_voltage(dac_ch[ch - N_AO], (uint8_t)((v * 255 + 500) / 1000));
+        }
+        return;
+    }
+#endif
 #if HAS_RGB
-    if (ch >= N_AO) {
-        if (rgb_val[ch - N_AO] != v) { rgb_val[ch - N_AO] = v; rgb_dirty = true; }
+    if (ch >= N_AO + N_DAC) {
+        if (rgb_val[ch - N_AO - N_DAC] != v) { rgb_val[ch - N_AO - N_DAC] = v; rgb_dirty = true; }
         return;
     }
 #endif
@@ -245,6 +268,15 @@ static void io_init(void)
         };
         ESP_ERROR_CHECK(ledc_channel_config(&c));
     }
+#if HAS_DAC
+    for (i = 0; i < N_DAC; i++) { /* GPIO25 = DAC_CHAN_0, GPIO26 = DAC_CHAN_1; 0 V at start */
+        dac_oneshot_config_t dc = { .chan_id = DAC_PINS[i] == 26 ? DAC_CHAN_1 : DAC_CHAN_0 };
+        dac_last[i] = 0;
+        if (DAC_PINS[i] != 25 && DAC_PINS[i] != 26) continue; /* not a DAC pin: the slot does nothing */
+        if (dac_oneshot_new_channel(&dc, &dac_ch[i]) == ESP_OK) dac_oneshot_output_voltage(dac_ch[i], 0);
+        else dac_ch[i] = NULL;
+    }
+#endif
 #ifdef PWM_PIN_LIST
     for (i = 0; i < N_PWM; i++) {
         ledc_timer_config_t t = {
@@ -412,7 +444,7 @@ void app_main(void)
     cfg.mem.n_ch[TS_IO_DI] = N_DI;
     cfg.mem.n_ch[TS_IO_DO] = N_DO;
     cfg.mem.n_ch[TS_IO_AI] = N_AI;
-    cfg.mem.n_ch[TS_IO_AO] = N_AO + N_RGB;
+    cfg.mem.n_ch[TS_IO_AO] = N_AO + N_DAC + N_RGB;
     cfg.mem.n_ch[TS_IO_PWM] = N_PWM;
     cfg.prog = prog;
     cfg.prog_max = CONFIG_TINYSCAN_PROG_MAX;

@@ -1,5 +1,6 @@
 /* Minimal Arduino API for compiling the TinyScan sketch on the host in tests
- * (tests/c/sketch_retain_test.cpp). Not a real core. */
+ * (tests/c/sketch_retain_test.cpp: an Uno; tests/c/sketch_flash_test.cpp:
+ * an ESP8266, with -DARDUINO_ARCH_ESP8266). Not a real core. */
 #pragma once
 #include <stdint.h>
 #include <stddef.h>
@@ -17,7 +18,18 @@
 #ifndef E2END
 #define E2END 1023 /* an Uno */
 #endif
+#if !defined(ARDUINO_ARCH_ESP8266)
 #define ARDUINO_ARCH_AVR 1
+#else
+/* the ESP8266 core's flash calls, on simulated NOR flash (sketch_flash_test.cpp) */
+struct ESPShim {
+  static bool flashEraseSector(uint32_t sector);
+  static bool flashWrite(uint32_t address, const uint32_t *data, size_t size);
+  static bool flashRead(uint32_t address, uint8_t *data, size_t size);
+  static uint32_t getSketchSize();
+};
+extern ESPShim ESP;
+#endif
 static inline int digitalRead(uint8_t) { return HIGH; }
 static inline void digitalWrite(uint8_t, int) {}
 static inline void pinMode(uint8_t, int) {}

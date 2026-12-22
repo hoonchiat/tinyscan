@@ -150,9 +150,10 @@ end
 
 | Name | What | Boards |
 |---|---|---|
-| `BOOT` | the BOOT button (`true` while pressed) | ESP32, ESP32-S3, ESP32-C3, ESP32-C6 |
+| `BOOT` | the BOOT button (`true` while pressed) | ESP8266 (FLASH button, D3), ESP32, ESP32-S3, ESP32-C3, ESP32-C6 |
 | `LED_R`, `LED_G`, `LED_B` | the RGB LED, 0..1000 per colour | ESP32-S3, ESP32-C3, ESP32-C6 |
-| `LED` | the on-board LED | Arduino Uno (pin 13), RP2040 Pico (GP25), STM32F103 Blue Pill and GD32F303 (PC13) |
+| `LED` | the on-board LED | Arduino Uno (pin 13), RP2040 Pico (GP25), ESP8266 D1 mini (GPIO2, D4), STM32F103 Blue Pill and GD32F303 (PC13) |
+| `DAC0` | a true analog output (DAC): a steady voltage, no filter needed | ESP32 (GPIO25, `AO2`) |
 
 Choose the board in the IDE's **Board** list first: on *Generic* the names
 don't exist. The RGB LED is very bright: 200–300 is plenty indoors. The
@@ -809,10 +810,15 @@ end
 
 - The start value (`= 0` if none) is used only the first time, when nothing
   is saved yet.
-- The device saves the values when they have changed, every 10 minutes on
-  the STM32/GD32 and Arduino boards and every minute on the ESP32, and also
-  when you stop the program, reset it or upload a new one. A power cut loses
-  the changes since the last save.
+- The device saves the values once they have changed and then stayed the
+  same for a few seconds (5 s on the ESP32, 10 s on the others), so a
+  setpoint you are adjusting is saved once, at its final value. To spare
+  the flash it saves at most once a minute on the ESP32, ESP8266 and
+  RP2040 Pico, and once every 5 minutes on the STM32/GD32 and Arduino Uno.
+  Values that never stay the same (a run-time counter) are saved every 4
+  of those intervals: every 4 minutes or every 20 minutes. It also saves
+  when you stop the program, reset it or upload a new one. A power cut
+  loses the changes since the last save.
 - **⟲ Reset** keeps retained values; **⟲ Cold** sets them back to their
   start values too.
 - When you upload a program with different retained variables (other names,
@@ -823,19 +829,29 @@ end
 - The simulator keeps retained values in the browser, so you can try a
   power cut with **⟲ Reset**.
 
-Every save wears the flash or EEPROM a little. With the save intervals
-above, and when the values change all the time:
+Every save wears the flash or EEPROM a little. The boards spread the saves
+over several flash sectors (banks): each save adds a small record to the
+current one, and a sector is erased only when the log moves on to it. With
+the save intervals above, and when the values change all the time:
 
 | Board | 4 retained cells | 16 cells | 64 cells |
 |---|---|---|---|
-| ESP32 (NVS) | decades | decades | about 10 years |
-| GD32F303 (8 KB of flash) | about 48 years | about 19 years | about 5 years |
-| STM32F103 (4 KB of flash) | about 24 years | about 9 years | about 2 years |
-| Arduino Uno (EEPROM) | about 13 years | about 13 years | — |
+| ESP32 (NVS) | decades | decades | about 40 years |
+| ESP8266, RP2040 Pico (8 × 4 KB of flash) | centuries | centuries | about 90 years |
+| GD32F303 (8 KB of flash) | about 95 years | about 38 years | about 10 years |
+| STM32F103 (4 KB of flash) | about 48 years | about 18 years | about 4 years |
+| Arduino Uno (EEPROM) | about 26 years | about 26 years | — |
 
-(STM32 and GD32 figures count on 10 000 erases per flash page, the EEPROM
-100 000 writes per cell.) A board that keeps its values unchanged most of
-the time saves less often and lasts longer.
+(STM32 and GD32 figures count on 10 000 erases per flash page, the ESP8266
+and Pico on 100 000 per sector, the EEPROM 100 000 writes per cell.) A board
+that keeps its values unchanged most of the time saves less often and lasts
+longer.
+
+On the ESP8266 and Pico the 8 sectors are just below the flash area the
+Arduino core keeps for a file system (or, with none, below its EEPROM
+sector): flash an upload never writes as long as the sketch is smaller. If
+you use over-the-air updates there, pick a flash layout (*Tools → Flash
+Size*) with a file system, so the update area ends below them.
 
 ## 16. HVAC: air handlers and chiller plants
 

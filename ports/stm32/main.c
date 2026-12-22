@@ -276,16 +276,23 @@ uint16_t ts_hal_load(uint8_t *buf, uint16_t max)
     return len;
 }
 
-/* Retained variables: a log in a ring of flash pages (retain_log.h). */
+/* Retained variables: a log in a ring of flash pages (ts_retain_log.h). */
 extern const uint8_t __retain_start[], __retain_end[];
 #define RT_BASE ((uintptr_t)__retain_start)
 #define RT_PAGE FLASH_PAGE
 #define RT_PAGES ((uint32_t)(__retain_end - __retain_start) / FLASH_PAGE)
 static int rt_begin(void) { flash_unlock(); return 0; }
 static void rt_end(void) { flash_lock(); }
-#define rt_prog16 flash_halfword
+static int rt_prog(uintptr_t a, const uint8_t *p, uint32_t n)
+{
+    uint32_t i;
+    int r = 0;
+    for (i = 0; i < n && !r; i += 2u) r = flash_halfword((uint32_t)(a + i), (uint16_t)(p[i] | (p[i + 1u] << 8)));
+    return r;
+}
 #define rt_erase flash_erase
-#include "retain_log.h"
+#define RT_MAPPED
+#include "ts_retain_log.h"
 
 int ts_hal_retain_load(int32_t *cells, uint16_t n, uint32_t key) { return rt_load(cells, n, key); }
 int ts_hal_retain_save(const int32_t *cells, uint16_t n, uint32_t key) { return rt_save(cells, n, key); }
@@ -416,7 +423,8 @@ int main(void)
     cfg.mem.n_ch[TS_IO_PWM] = N_PWM;
     cfg.prog = prog;
     cfg.prog_max = PROG_MAX;
-    cfg.retain_ms = 600000u;             /* save changed retained values every 10 min (flash wear) */
+    cfg.retain_ms = 300000u;             /* retained values: at most one save per 5 min; values that */
+    cfg.retain_settle = 10000u;          /* settle for 10 s are saved, ones that never do every 20 min */
 #if PROTECT_PIN >= 0
     cfg.unlocked = unlocked;
 #endif

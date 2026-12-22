@@ -55,7 +55,7 @@ end
 | Simulator | `ide/js/vm.js` | The same VM in JavaScript, step by step. A test checks it gives exactly the same results as the C VM. |
 | IDE | `ide/` | Editor with syntax highlighting, autocomplete, undo/redo and live errors, simulated IO panel, watch/force (all value types), breakpoints (also in functions), trace plot, bytecode view, Web Serial upload and live debugging, firmware flashing for ESP32-S3/C6 and STM32F103/GD32F303, and an AI assistant (Claude, Gemini or ChatGPT, with your own key). Plain static files, no build step. |
 | AI tools | `tools/mcp-server.mjs` | An MCP server that lets Claude Code, Claude Desktop, Gemini CLI, ChatGPT and other AI apps read the language reference and compile and simulate TinyScan programs. See [AI.md](docs/AI.md). |
-| ESP32 port | `ports/esp-idf` | Native ESP-IDF 5.x app for ESP32 / S3 / C3 / C6: GPIO, ADC, analog out and PWM with per-channel frequency, program kept in NVS, link over UART or built-in USB. |
+| ESP32 port | `ports/esp-idf` | Native ESP-IDF 5.x app for ESP32 / S3 / C3 / C6: GPIO, ADC, analog out (and the ESP32's DAC) and PWM with per-channel frequency, program kept in NVS, link over UART or built-in USB. |
 | STM32 / GD32 port | `ports/stm32` | Bare-metal firmware for STM32F103 ("Blue Pill") and GD32F303, register-level C with no vendor library: GPIO, ADC, analog out and PWM on timers, program kept in flash, link over USART1. Tested in QEMU in CI. |
 | Host tools | `host/`, `tools/` | `tsrun` (run an image on the PC), `tsdev` (a fake device on stdin/stdout), `tsc` (CLI compiler). |
 
@@ -85,9 +85,11 @@ esptool-js. For other ESP32 chips, build and flash the ESP-IDF port: see
 STM32F103 and GD32F303 firmware, through the chip's serial bootloader and a
 USB-serial adapter: see [ports/stm32](ports/stm32/README.md).
 
-For Arduino-compatible boards, flash `runtime/examples/tinyscan_basic/tinyscan_basic.ino`
+For Arduino-compatible boards (Uno, Nano, Mega, ESP8266, RP2040 Pico …),
+flash `runtime/examples/tinyscan_basic/tinyscan_basic.ino`
 once (copy the `runtime` folder into your Arduino `libraries` folder as
-`TinyScan`, and edit the pin tables in the sketch). Then in the IDE choose
+`TinyScan`; the pin tables in the sketch are ready for the Uno, Pico and
+ESP8266 D1 mini, edit them for other boards). Then in the IDE choose
 **Device → Connect → Upload**. The program is stored in EEPROM and runs again
 after power-up.
 

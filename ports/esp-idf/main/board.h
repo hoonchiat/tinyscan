@@ -8,6 +8,9 @@
  * AI: analog inputs, 0..1000 (the 12-bit ADC value scaled). Use ADC1 pins: ADC2
  *     cannot be read while Wi-Fi is on.
  * AO: analog outputs, made with PWM (LEDC, 1 kHz). Value 0..1000 = 0..100 % duty.
+ * DAC: true analog outputs (the classic ESP32 only: GPIO25 = DAC1, GPIO26 =
+ *     DAC2), 8-bit, 0..1000 = 0 .. ~3.3 V: a steady voltage, no filter needed.
+ *     They are the AO slots after AO_PINS, named DAC0, DAC1 in programs.
  * PWM: PWM outputs with their own frequency (`output m : pwm @ PWM0`):
  *     duty 0..1000 and a frequency set by the program (pwm_freq), 0 =
  *     PWM_FREQ_HZ. Each has its own LEDC timer (1, 2, 3), so at most 3.
@@ -29,6 +32,8 @@ static const int DI_PINS[] = { 13, 14, 27, 26, 0 };  /* DI4 = BOOT button (GPIO0
 static const int DO_PINS[] = { 2, 4, 16, 17 };      /* GPIO2 = on-board LED on many boards */
 static const int AI_PINS[] = { 36, 39, 34, 35 };    /* ADC1 CH0, CH3, CH6, CH7 (input only) */
 static const int AO_PINS[] = { 18, 19 };
+/* AO2 = DAC1. For DAC2 too, move DI3 off GPIO26 (e.g. to 32) and list 26 here. */
+static const int DAC_PINS[] = { 25 };
 #define PWM_PIN_LIST 21, 22
 
 #elif CONFIG_IDF_TARGET_ESP32S3

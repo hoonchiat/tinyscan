@@ -31,17 +31,30 @@ typedef struct {
      * set value) are refused with TS_E_LOCKED unless it returns non-zero.
      * Monitoring (INFO, STATUS, READ) always works. NULL = never locked. */
     int (*unlocked)(void);
-    /* How often changed retained variables are saved, in ms. 0 = TS_RETAIN_SAVE_MS. */
+    /* Saving retained variables (delayed, to spare the flash), in ms; 0 = default:
+     *   retain_ms     at least this long between two saves   (TS_RETAIN_SAVE_MS)
+     *   retain_settle a change is saved once the values have not changed
+     *                 for this long                          (TS_RETAIN_SETTLE_MS)
+     *   retain_wait   ... or once they have been unsaved this long, for values
+     *                 that never settle                      (4 x retain_ms)    */
     uint32_t retain_ms;
+    uint32_t retain_settle, retain_wait;
 } ts_rt_config_t;
 
-/* Retained variables are saved this often, when they have changed (and on
- * stop, reset and before a new program is written). Each save is a write
- * to flash/EEPROM: keep it long enough for the storage to last. A port can
- * set its own interval in ts_rt_config_t.retain_ms. */
+/* Retained variables are saved when they have changed and then stayed the
+ * same for TS_RETAIN_SETTLE_MS (a setpoint being adjusted is saved once, at
+ * its final value), but never twice within TS_RETAIN_SAVE_MS; values that
+ * keep changing (a running-hours counter) are saved every 4 x that. They
+ * are also saved at once on stop, reset and before a new program is
+ * written. Each save is a write to flash/EEPROM: keep the interval long
+ * enough for the storage to last. A port sets its own in ts_rt_config_t. */
 #ifndef TS_RETAIN_SAVE_MS
 #define TS_RETAIN_SAVE_MS 60000u
 #endif
+#ifndef TS_RETAIN_SETTLE_MS
+#define TS_RETAIN_SETTLE_MS 5000u
+#endif
+#define TS_RETAIN_CHECK_MS 250u /* how often the retained values are looked at */
 #define TS_LINK_RX_TIMEOUT_MS 100u /* a frame must arrive without gaps longer than this */
 #define TS_INFO_PROTECTED 0x01u    /* INFO flags: write protection configured */
 #define TS_INFO_LOCKED    0x02u    /*             ... and changes refused now */

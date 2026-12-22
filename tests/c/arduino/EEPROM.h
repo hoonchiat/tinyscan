@@ -14,5 +14,7 @@ struct EEPROMShim {
     writes++;
   }
   void check(int a);
+  void begin(int size) { if (size > E2END + 1) check(size - 1); }
+  bool commit() { return true; }
 };
 extern EEPROMShim EEPROM;

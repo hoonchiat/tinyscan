@@ -1,21 +1,27 @@
 /*
- * TinyScan runtime for Arduino-compatible boards (AVR, ESP32, RP2040, SAMD...).
+ * TinyScan runtime for Arduino-compatible boards (AVR, ESP8266, ESP32,
+ * RP2040, SAMD...).
  *
  * 1. Edit the pin tables below for your board.
  * 2. Flash this sketch once.
  * 3. Open the TinyScan IDE, choose Device, Connect, Upload.
  *
  * The program is kept in EEPROM (or the core's emulated EEPROM) and starts
- * again after power-up. Retained variables ('retain var') are kept there
- * too, after the program. The IO follows the TinyScan standard (docs/IO_MAP.md),
- * so a program runs the same on every board:
+ * again after power-up. Retained variables ('retain var') are kept in a ring
+ * of records: after the program in a real EEPROM (AVR), or on the ESP8266
+ * and RP2040 in 8 flash sectors of their own (32 KB) just below the core's
+ * file system / EEPROM area, so the flash lasts (see RT_FLASH below). The
+ * IO follows the TinyScan standard (docs/IO_MAP.md), so a program runs the
+ * same on every board:
  * - DI: INPUT_PULLUP, active-low (a button to GND reads as true).
  * - AI: 0..1000 = 0 .. full scale of the ADC.
  * - AO: 0..1000 = 0..100 % PWM duty (analogWrite).
  * - PWM slots (own frequency): none here, as Arduino cores have no portable
  *   way to set a pin's PWM frequency.
- * The default pin tables are for an Arduino Uno/Nano and a Raspberry Pi Pico;
- * if you change them, change the board profile in ide/js/boards.js too.
+ * - DO_INVERT: DO slots wired active-low (an on-board LED lit by LOW).
+ * The default pin tables are for an Arduino Uno/Nano, a Raspberry Pi Pico
+ * and an ESP8266 (Wemos D1 mini, NodeMCU); if you change them, change the
+ * board profile in ide/js/boards.js too.
  */
 #include <TinyScanArduino.h>
 #include <EEPROM.h>
@@ -27,6 +33,17 @@ static const uint8_t DI_PINS[] = { 2, 3, 4, 5, 6, 7, 8, 9 };
 static const uint8_t DO_PINS[] = { 10, 11, 12, 13, 14, 15, 16, 25 };
 static const uint8_t AI_PINS[] = { 26, 27, 28 };
 static const uint8_t AO_PINS[] = { 18, 19, 20, 21 };
+#elif defined(ARDUINO_ARCH_ESP8266)
+/* ESP8266 (Wemos D1 mini / NodeMCU labels in brackets). GPIO1/3 are the
+ * serial link to the IDE, 6..11 the flash. Boot straps: GPIO0 (DI2, the
+ * FLASH button) and GPIO2 (DO3, the blue LED, lit when LOW) must not be
+ * pulled low at power-up, GPIO15 (AO0) must not be pulled high. A0 reads
+ * 0..1 V on a bare module, 0..3.2 V on a D1 mini or NodeMCU (divider). */
+static const uint8_t DI_PINS[] = { 5, 4, 0 };          /* D1, D2, D3 (FLASH button) */
+static const uint8_t DO_PINS[] = { 14, 12, 13, 2 };    /* D5, D6, D7, D4 (LED)      */
+static const uint8_t AI_PINS[] = { A0 };
+static const uint8_t AO_PINS[] = { 15 };               /* D8 */
+#define DO_INVERT 0x8u                                 /* DO3: the LED, active-low */
 #else
 /* Arduino Uno/Nano: DO0 = on-board LED (D13); AO pins are PWM capable */
 static const uint8_t DI_PINS[] = { 2, 3, 4, 5 };
@@ -40,6 +57,9 @@ static const uint8_t AO_PINS[] = { 9, 10, 6, 11 };
 #else
 #define AI_FULL_SCALE 1023L
 #endif
+#ifndef DO_INVERT
+#define DO_INVERT 0u /* bit i set: DO slot i is on when its pin is LOW */
+#endif
 
 /* ---- optional write protection (a key switch or jumper to GND) ----
  * Set to a pin number to refuse uploads and other changes from the IDE
@@ -50,6 +70,9 @@ static const uint8_t AO_PINS[] = { 9, 10, 6, 11 };
 #if defined(ARDUINO_ARCH_AVR)
 #define PROG_MAX 384
 #define VARS_MAX 48
+#elif defined(ARDUINO_ARCH_ESP8266) || defined(ARDUINO_ARCH_RP2040)
+#define PROG_MAX 4094 /* + 2 length bytes = the core's 4096-byte emulated EEPROM */
+#define VARS_MAX 512
 #else
 #define PROG_MAX 4096
 #define VARS_MAX 512
@@ -57,22 +80,47 @@ static const uint8_t AO_PINS[] = { 9, 10, 6, 11 };
 #define STACK_MAX 16
 #define EEPROM_SIZE (PROG_MAX + 2)
 
-/* ---- retained variables: a ring of records after the program ----
+/* ---- retained variables ----
+ * Saved when they changed and then stayed the same for RETAIN_SETTLE_MS (a
+ * setpoint being turned is saved once, at its final value), but at most once
+ * per RETAIN_SAVE_MS; values that never settle (a running-hours counter) are
+ * saved every 4 x RETAIN_SAVE_MS. Also at once on stop, reset and upload. */
+#define RETAIN_SETTLE_MS 10000UL
+
+#if defined(ARDUINO_ARCH_ESP8266) || defined(ARDUINO_ARCH_RP2040)
+/* RT_FLASH: a log of records in RT_BANKS flash sectors of 4 KB (ts_retain_log.h):
+ * a save appends a record, and a sector is erased only when the log moves on
+ * to it, so with 64 cells (272-byte records) a sector is erased once every
+ * 8 x 15 = 120 saves. Flash lasts ~100 000 erases: with a save a minute,
+ * that is over 20 years. The sectors sit just below the core's file system
+ * (FS) / EEPROM sector, in flash no upload writes while the sketch stays
+ * below them; with OTA updates, choose a flash layout whose OTA area ends
+ * below them, or set RT_BANKS 0 (no retained values). */
+#define RT_FLASH 1
+#define RT_BANKS 8u
+#define RETAIN_SAVE_MS 60000UL
+#define EEPROM_TOTAL EEPROM_SIZE
+#else
+/* A ring of records after the program in the EEPROM.
  * Record: seq u32, key u32, n u16, 0 u16, crc32 of the record (with crc 0),
  * then n cells. A save writes the slot after the newest record: a power cut
  * keeps the one before, and the writes are spread over all the slots. */
 #define RT_SLOT (16u + 4u * TS_RETAIN_MAX)
 #if defined(ARDUINO_ARCH_AVR)
 #define RT_SLOTS ((E2END + 1u - EEPROM_SIZE) / RT_SLOT) /* all the EEPROM left (7 on an Uno) */
-/* how often changed retained values are saved: EEPROM cells last ~100 000
- * writes, and each save writes one of the slots */
-#define RETAIN_SAVE_MS 600000UL
+/* at most one save per 5 min: EEPROM cells last ~100 000 writes, and each
+ * save writes one of the slots */
+#define RETAIN_SAVE_MS 300000UL
 #else
 #define RT_SLOTS 2u
-/* emulated EEPROM rewrites a whole flash sector on every commit */
-#define RETAIN_SAVE_MS 600000UL
+/* other cores' emulated EEPROM may rewrite a whole flash sector per commit */
+#define RETAIN_SAVE_MS 300000UL
 #endif
 #define EEPROM_TOTAL (EEPROM_SIZE + RT_SLOTS * RT_SLOT)
+#endif
+#if (defined(ARDUINO_ARCH_ESP8266) || defined(ARDUINO_ARCH_RP2040)) && EEPROM_TOTAL > 4096
+#error "the core's emulated EEPROM holds 4096 bytes: reads and writes past them are lost"
+#endif
 
 static uint8_t prog[PROG_MAX];
 static int32_t vars[VARS_MAX];
@@ -94,7 +142,7 @@ void ts_hal_pwm(uint8_t ch, int32_t duty, int32_t freq_hz) { (void)ch; (void)dut
 void ts_hal_write(uint8_t kind, uint8_t ch, int32_t v)
 {
     if (kind == TS_IO_DO) {
-        digitalWrite(DO_PINS[ch], v ? HIGH : LOW);
+        digitalWrite(DO_PINS[ch], (v != 0) != ((DO_INVERT >> ch) & 1u) ? HIGH : LOW);
     } else {
         if (v < 0) v = 0;
         if (v > 1000) v = 1000;
@@ -128,6 +176,85 @@ uint16_t ts_hal_load(uint8_t *buf, uint16_t max)
     return len; /* the VM checks the CRC before running it */
 }
 
+#if RT_FLASH
+/* ---- the flash log: the core's flash calls, then ts_retain_log.h ---- */
+#if defined(ARDUINO_ARCH_ESP8266)
+#include <flash_hal.h>
+#define RT_SECTOR 4096u
+#define RT_UNIT 4u                /* spi_flash writes whole aligned words */
+static uint32_t rt_base, rt_banks; /* flash offset of bank 0; 0 banks = none */
+static void rt_setup(void)
+{
+    rt_base = FS_PHYS_ADDR - RT_BANKS * RT_SECTOR;
+    rt_banks = (FS_PHYS_ADDR >= RT_BANKS * RT_SECTOR && ESP.getSketchSize() <= rt_base) ? RT_BANKS : 0;
+}
+static void rt_read(uintptr_t a, void *buf, uint32_t n) { ESP.flashRead((uint32_t)a, (uint8_t *)buf, n); }
+static int rt_erase(uintptr_t a) { return ESP.flashEraseSector((uint32_t)a / RT_SECTOR) ? 0 : -1; }
+static int rt_unit(uintptr_t a, const uint8_t *p) /* program one unit */
+{
+    uint32_t w[RT_UNIT / 4];
+    memcpy(w, p, RT_UNIT);
+    return ESP.flashWrite((uint32_t)a, w, RT_UNIT) ? 0 : -1;
+}
+#else /* RP2040: flash is read through XIP; writes stop the other core and interrupts */
+#include <hardware/flash.h>
+#include <hardware/sync.h>
+extern "C" uint8_t _FS_start;
+extern "C" uint8_t __flash_binary_end;
+#define RT_SECTOR FLASH_SECTOR_SIZE
+#define RT_UNIT FLASH_PAGE_SIZE   /* flash_range_program writes whole 256-byte pages */
+#define RT_MAPPED
+static uintptr_t rt_base;
+static uint32_t rt_banks;
+static void rt_setup(void)
+{
+    rt_base = (uintptr_t)&_FS_start - RT_BANKS * RT_SECTOR;
+    rt_banks = (uintptr_t)&__flash_binary_end <= rt_base ? RT_BANKS : 0;
+}
+static int rt_erase(uintptr_t a)
+{
+    noInterrupts();
+    rp2040.idleOtherCore();
+    flash_range_erase((uint32_t)(a - XIP_BASE), RT_SECTOR);
+    rp2040.resumeOtherCore();
+    interrupts();
+    return 0;
+}
+static int rt_unit(uintptr_t a, const uint8_t *p)
+{
+    noInterrupts();
+    rp2040.idleOtherCore();
+    flash_range_program((uint32_t)(a - XIP_BASE), p, RT_UNIT);
+    rp2040.resumeOtherCore();
+    interrupts();
+    for (uint32_t i = 0; i < RT_UNIT; i++) /* the bytes written read back */
+        if (p[i] != 0xFF && ((const volatile uint8_t *)a)[i] != p[i]) return -1;
+    return 0;
+}
+#endif
+#define RT_BASE rt_base
+#define RT_PAGE RT_SECTOR
+#define RT_PAGES rt_banks
+static int rt_begin(void) { return 0; }
+static void rt_end(void) { }
+/* Program n bytes at a: whole units, 0xFF (no change) around the bytes. */
+static int rt_prog(uintptr_t a, const uint8_t *p, uint32_t n)
+{
+    static uint8_t u[RT_UNIT];
+    uintptr_t at = a - (a % RT_UNIT);
+    while (at < a + n) {
+        uint32_t i;
+        for (i = 0; i < RT_UNIT; i++) u[i] = (at + i >= a && at + i < a + n) ? p[at + i - a] : 0xFF;
+        if (rt_unit(at, u)) return -1;
+        at += RT_UNIT;
+    }
+    return 0;
+}
+#include "ts_retain_log.h"
+int ts_hal_retain_load(int32_t *cells, uint16_t n, uint32_t key) { return rt_load(cells, n, key); }
+int ts_hal_retain_save(const int32_t *cells, uint16_t n, uint32_t key) { return rt_save(cells, n, key); }
+
+#else
 static uint8_t rt_rec[RT_SLOT];
 
 static uint32_t rt_u32(const uint8_t *p)
@@ -198,6 +325,8 @@ int ts_hal_retain_save(const int32_t *cells, uint16_t n, uint32_t key)
     return 0;
 }
 
+#endif /* RT_FLASH */
+
 } /* extern "C" */
 
 #if PROTECT_PIN >= 0
@@ -210,8 +339,14 @@ void setup()
 #if !defined(ARDUINO_ARCH_AVR)
     EEPROM.begin(EEPROM_TOTAL);
 #endif
+#if RT_FLASH
+    rt_setup();
+#endif
     for (uint8_t i = 0; i < COUNT(DI_PINS); i++) pinMode(DI_PINS[i], INPUT_PULLUP);
-    for (uint8_t i = 0; i < COUNT(DO_PINS); i++) { pinMode(DO_PINS[i], OUTPUT); digitalWrite(DO_PINS[i], LOW); }
+    for (uint8_t i = 0; i < COUNT(DO_PINS); i++) {
+        digitalWrite(DO_PINS[i], ((DO_INVERT >> i) & 1u) ? HIGH : LOW); /* off */
+        pinMode(DO_PINS[i], OUTPUT);
+    }
     for (uint8_t i = 0; i < COUNT(AO_PINS); i++) pinMode(AO_PINS[i], OUTPUT);
 
     ts_rt_config_t cfg = {}; /* zero every field, including the optional hooks */
@@ -226,6 +361,7 @@ void setup()
     cfg.prog = prog;
     cfg.prog_max = PROG_MAX;
     cfg.retain_ms = RETAIN_SAVE_MS;
+    cfg.retain_settle = RETAIN_SETTLE_MS;
 #if PROTECT_PIN >= 0
     pinMode(PROTECT_PIN, INPUT_PULLUP);
     cfg.unlocked = unlocked;
