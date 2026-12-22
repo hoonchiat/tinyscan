@@ -291,11 +291,12 @@ idf.py set-target esp32
 
 | Slot | ESP32 DevKitC | ESP32-S3 DevKitC-1 | ESP32-C3 DevKitM-1 | ESP32-C6 DevKitC-1 |
 |---|---|---|---|---|
-| DI0.. | 13, 14, 27, 26 | 4, 5, 6, 7 | 5, 6 | 18, 19, 20, 21 |
+| DI0.. | 13, 14, 27, 32 | 4, 5, 6, 7 | 5, 6 | 18, 19, 20, 21 |
 | then `BOOT` | DI4 = GPIO0 | DI4 = GPIO0 | DI2 = GPIO9 | DI4 = GPIO9 |
 | DO0.. | 2, 4, 16, 17 | 15, 16, 17, 18 | 7, 10 | 22, 23, 10, 11 |
 | AI0.. | 36, 39, 34, 35 | 1, 2 | 0, 1, 3 | 0, 1, 2, 3 |
 | AO0.. | 18, 19 | 39, 40 | 4 | 6, 7 |
+| then `DAC0`, `DAC1` | AO2, AO3: GPIO25, GPIO26 (true DAC outputs) | – | – | – |
 | then `LED_R/G/B` | – | AO2..AO4: RGB LED, GPIO38 and GPIO48 | AO1..AO3: RGB LED, GPIO8 | AO2..AO4: RGB LED, GPIO8 |
 | PWM0.. | 21, 22 | 10, 11 | – | 4, 5 |
 

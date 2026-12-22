@@ -48,9 +48,9 @@ export const BOARDS = [
     DI: gpio(5, 4, 0), DO: gpio(14, 12, 13, 2), AI: ['A0'], AO: gpio(15), PWM: [],
   }, { aliases: { BOOT: 'DI2', LED: 'DO3' }, firmware: SKETCH }),
   board('ESP32 (IDF port)', {
-    DI: gpio(13, 14, 27, 26, 0), DO: gpio(2, 4, 16, 17), AI: gpio(36, 39, 34, 35),
-    AO: [...gpio(18, 19), 'GPIO25 (DAC)'], PWM: gpio(21, 22),
-  }, { aliases: { BOOT: 'DI4', DAC0: 'AO2' }, firmware: IDF }),
+    DI: gpio(13, 14, 27, 32, 0), DO: gpio(2, 4, 16, 17), AI: gpio(36, 39, 34, 35),
+    AO: [...gpio(18, 19), 'GPIO25 (DAC)', 'GPIO26 (DAC)'], PWM: gpio(21, 22),
+  }, { aliases: { BOOT: 'DI4', DAC0: 'AO2', DAC1: 'AO3' }, firmware: IDF }),
   board('ESP32-S3 (IDF port)', {
     DI: gpio(4, 5, 6, 7, 0), DO: gpio(15, 16, 17, 18), AI: gpio(1, 2),
     AO: [...gpio(39, 40), ...rgb('GPIO38 or 48')], PWM: gpio(10, 11),

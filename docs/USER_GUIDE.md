@@ -153,7 +153,7 @@ end
 | `BOOT` | the BOOT button (`true` while pressed) | ESP8266 (FLASH button, D3), ESP32, ESP32-S3, ESP32-C3, ESP32-C6 |
 | `LED_R`, `LED_G`, `LED_B` | the RGB LED, 0..1000 per colour | ESP32-S3, ESP32-C3, ESP32-C6 |
 | `LED` | the on-board LED | Arduino Uno (pin 13), RP2040 Pico (GP25), ESP8266 D1 mini (GPIO2, D4), STM32F103 Blue Pill and GD32F303 (PC13) |
-| `DAC0` | a true analog output (DAC): a steady voltage, no filter needed | ESP32 (GPIO25, `AO2`) |
+| `DAC0`, `DAC1` | true analog outputs (DAC): a steady voltage, no filter needed | ESP32 (GPIO25 = `AO2`, GPIO26 = `AO3`) |
 
 Choose the board in the IDE's **Board** list first: on *Generic* the names
 don't exist. The RGB LED is very bright: 200–300 is plenty indoors. The

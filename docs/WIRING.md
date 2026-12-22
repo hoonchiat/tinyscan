@@ -166,8 +166,9 @@ a drive's speed input:
 So `ao = 1000` gives about 10 V and `ao = 500` about 5 V. A ready-made
 "PWM to 0–10 V" converter module does the same.
 
-On the classic ESP32, `AO2` (named `DAC0`) is a true DAC, GPIO25: its output is
-already a steady voltage, so it goes straight to U2 (no R6, C3) and changes at once.
+On the classic ESP32, `AO2` and `AO3` (named `DAC0`, `DAC1`; GPIO25, GPIO26) are true
+DACs: their output is already a steady voltage, so it goes straight to U2 (no R6, C3)
+and changes at once.
 No other supported board has a DAC: the ESP8266, ESP32-S3/C3/C6, RP2040,
 STM32F103 and Uno have none, and on the GD32F303 its DAC pins (PA4, PA5) are `AI2`, `AI3`.
 
@@ -271,14 +272,15 @@ the table under each drawing lists them.
 - `DO0` is GPIO2, a boot strapping pin (and the LED on many boards): it must not be held high at reset. The relay driver's 10 kΩ pull-down keeps it low, which is right.
 - `DI4` is GPIO0, the BOOT button: holding it at reset starts the ROM bootloader.
 - The analog inputs (GPIO36, 39, 34, 35) are input-only pins with no internal pull-ups. They are on ADC1, so they work with Wi-Fi on. Full scale is about 3.1 V.
-- `AO2` (`DAC0` in a program) is GPIO25, a true 8-bit DAC: a steady 0–3.3 V with no RC filter, so it goes straight to the op-amp (leave out R6 and C3 below). It can drive only a high-impedance input (a few mA at most).
+- `AO2` and `AO3` (`DAC0`, `DAC1` in a program) are GPIO25 and GPIO26, true 8-bit DACs: a steady 0–3.3 V with no RC filter, so they go straight to the op-amp (leave out R6 and C3 below). They can drive only a high-impedance input (a few mA at most).
+- `DI3` is GPIO32 (it was GPIO26 before TinyScan 1.2, which is now a DAC output): move that wire when you update the firmware.
 
 | Kind | Slots and pins |
 |---|---|
-| DI | `DI0` GPIO13, `DI1` GPIO14, `DI2` GPIO27, `DI3` GPIO26, `DI4` GPIO0 |
+| DI | `DI0` GPIO13, `DI1` GPIO14, `DI2` GPIO27, `DI3` GPIO32, `DI4` GPIO0 |
 | DO | `DO0` GPIO2, `DO1` GPIO4, `DO2` GPIO16, `DO3` GPIO17 |
 | AI | `AI0` GPIO36, `AI1` GPIO39, `AI2` GPIO34, `AI3` GPIO35 |
-| AO | `AO0` GPIO18, `AO1` GPIO19, `AO2` GPIO25 (DAC) |
+| AO | `AO0` GPIO18, `AO1` GPIO19, `AO2` GPIO25 (DAC), `AO3` GPIO26 (DAC) |
 | PWM | `PWM0` GPIO21, `PWM1` GPIO22 |
 
 ### ESP32-S3 (DevKitC-1)

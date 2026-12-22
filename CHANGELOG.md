@@ -49,10 +49,11 @@ In development; not released yet. The latest release is 1.1.0.
     4 × the interval (`retain_wait`). Intervals: 1 min on ESP32, ESP8266 and
     Pico; 5 min (was 10) on STM32/GD32 and Uno, so a changed setpoint is
     lost less often while a run-time counter wears the flash half as fast.
-- **DAC output on the ESP32:** the classic ESP32 (IDF port) has a new slot
-  `AO2` = GPIO25, its 8-bit DAC, named `DAC0`: a true 0–3.3 V output with no
-  PWM and no filter needed. (GPIO26, the second DAC, is `DI3`; board.h says
-  how to swap it.) No other supported chip has a DAC to use: the ESP8266,
+- **DAC outputs on the ESP32:** the classic ESP32 (IDF port) has two new
+  slots, `AO2` = GPIO25 and `AO3` = GPIO26, its two 8-bit DACs, named `DAC0`
+  and `DAC1`: true 0–3.3 V outputs with no PWM and no filter needed.
+  **Wiring change:** `DI3` moved from GPIO26 to GPIO32 to free the second
+  DAC; move that wire when you update an ESP32. No other supported chip has a DAC to use: the ESP8266,
   ESP32-S3/C3/C6, RP2040, STM32F103 and AVR have none, and the GD32F303's
   (PA4, PA5) are its `AI2`, `AI3`.
 - The bundled ESP32-S3, ESP32-C6, STM32F103 and GD32F303 firmware is rebuilt

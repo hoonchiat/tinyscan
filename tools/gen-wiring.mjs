@@ -67,7 +67,8 @@ const PROFILES = [
       '`DO0` is GPIO2, a boot strapping pin (and the LED on many boards): it must not be held high at reset. The relay driver\'s 10 kΩ pull-down keeps it low, which is right.',
       '`DI4` is GPIO0, the BOOT button: holding it at reset starts the ROM bootloader.',
       'The analog inputs (GPIO36, 39, 34, 35) are input-only pins with no internal pull-ups. They are on ADC1, so they work with Wi-Fi on. Full scale is about 3.1 V.',
-      '`AO2` (`DAC0` in a program) is GPIO25, a true 8-bit DAC: a steady 0–3.3 V with no RC filter, so it goes straight to the op-amp (leave out R6 and C3 below). It can drive only a high-impedance input (a few mA at most).',
+      '`AO2` and `AO3` (`DAC0`, `DAC1` in a program) are GPIO25 and GPIO26, true 8-bit DACs: a steady 0–3.3 V with no RC filter, so they go straight to the op-amp (leave out R6 and C3 below). They can drive only a high-impedance input (a few mA at most).',
+      '`DI3` is GPIO32 (it was GPIO26 before TinyScan 1.2, which is now a DAC output): move that wire when you update the firmware.',
     ],
   },
   {
@@ -516,8 +517,9 @@ function wiringDoc() {
   L.push('| R9 | 100 Ω | protects the output from a short and long cables |', '');
   L.push('So `ao = 1000` gives about 10 V and `ao = 500` about 5 V. A ready-made');
   L.push('"PWM to 0–10 V" converter module does the same.', '');
-  L.push('On the classic ESP32, `AO2` (named `DAC0`) is a true DAC, GPIO25: its output is');
-  L.push('already a steady voltage, so it goes straight to U2 (no R6, C3) and changes at once.');
+  L.push('On the classic ESP32, `AO2` and `AO3` (named `DAC0`, `DAC1`; GPIO25, GPIO26) are true');
+  L.push('DACs: their output is already a steady voltage, so it goes straight to U2 (no R6, C3)');
+  L.push('and changes at once.');
   L.push('No other supported board has a DAC: the ESP8266, ESP32-S3/C3/C6, RP2040,');
   L.push('STM32F103 and Uno have none, and on the GD32F303 its DAC pins (PA4, PA5) are `AI2`, `AI3`.', '');
 

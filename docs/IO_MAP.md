@@ -39,6 +39,7 @@ BOOT button, whichever slot it is.
 | `LED` | on-board LED | DO0 | DO7 | DO3 |  |  |  |  | DO0 | DO0 |
 | `BOOT` | BOOT button |  |  | DI2 | DI4 | DI4 | DI2 | DI4 |  |  |
 | `DAC0` | true analog output (DAC) |  |  |  | AO2 |  |  |  |  |  |
+| `DAC1` | true analog output (DAC) |  |  |  | AO3 |  |  |  |  |  |
 | `LED_R` | RGB LED red |  |  |  |  | AO2 | AO1 | AO2 |  |  |
 | `LED_G` | RGB LED green |  |  |  |  | AO3 | AO2 | AO3 |  |  |
 | `LED_B` | RGB LED blue |  |  |  |  | AO4 | AO3 | AO4 |  |  |
@@ -52,7 +53,7 @@ An empty cell means the board has no such slot.
 | `DI0` | D2 | GP2 | GPIO5 | GPIO13 | GPIO4 | GPIO5 | GPIO18 | PB12 | PB12 |
 | `DI1` | D3 | GP3 | GPIO4 | GPIO14 | GPIO5 | GPIO6 | GPIO19 | PB13 | PB13 |
 | `DI2` | D4 | GP4 | GPIO0 (`BOOT`) | GPIO27 | GPIO6 | GPIO9 (`BOOT`) | GPIO20 | PB14 | PB14 |
-| `DI3` | D5 | GP5 |  | GPIO26 | GPIO7 |  | GPIO21 | PB15 | PB15 |
+| `DI3` | D5 | GP5 |  | GPIO32 | GPIO7 |  | GPIO21 | PB15 | PB15 |
 | `DI4` |  | GP6 |  | GPIO0 (`BOOT`) | GPIO0 (`BOOT`) |  | GPIO9 (`BOOT`) |  |  |
 | `DI5` |  | GP7 |  |  |  |  |  |  |  |
 | `DI6` |  | GP8 |  |  |  |  |  |  |  |
@@ -72,7 +73,7 @@ An empty cell means the board has no such slot.
 | `AO0` | D9 | GP18 | GPIO15 | GPIO18 | GPIO39 | GPIO4 | GPIO6 | PA6 | PA6 |
 | `AO1` | D10 | GP19 |  | GPIO19 | GPIO40 | RGB LED (GPIO8) (`LED_R`) | GPIO7 | PA7 | PA7 |
 | `AO2` | D6 | GP20 |  | GPIO25 (DAC) (`DAC0`) | RGB LED (GPIO38 or 48) (`LED_R`) | RGB LED (GPIO8) (`LED_G`) | RGB LED (GPIO8) (`LED_R`) | PB0 | PB0 |
-| `AO3` | D11 | GP21 |  |  | RGB LED (GPIO38 or 48) (`LED_G`) | RGB LED (GPIO8) (`LED_B`) | RGB LED (GPIO8) (`LED_G`) | PB1 | PB1 |
+| `AO3` | D11 | GP21 |  | GPIO26 (DAC) (`DAC1`) | RGB LED (GPIO38 or 48) (`LED_G`) | RGB LED (GPIO8) (`LED_B`) | RGB LED (GPIO8) (`LED_G`) | PB1 | PB1 |
 | `AO4` |  |  |  |  | RGB LED (GPIO38 or 48) (`LED_B`) |  | RGB LED (GPIO8) (`LED_B`) |  |  |
 | `PWM0` |  |  |  | GPIO21 | GPIO10 |  | GPIO4 | PB6 | PB6 |
 | `PWM1` |  |  |  | GPIO22 | GPIO11 |  | GPIO5 | PA8 | PA8 |
@@ -83,7 +84,7 @@ An empty cell means the board has no such slot.
 | Arduino Uno | 4 4 4 4 0 | Arduino sketch (runtime/examples/tinyscan_basic) |
 | RP2040 Pico | 8 8 3 4 0 | Arduino sketch (runtime/examples/tinyscan_basic) |
 | ESP8266 (D1 mini) | 3 4 1 1 0 | Arduino sketch (runtime/examples/tinyscan_basic) |
-| ESP32 (IDF port) | 5 4 4 3 2 | ESP-IDF port (ports/esp-idf) |
+| ESP32 (IDF port) | 5 4 4 4 2 | ESP-IDF port (ports/esp-idf) |
 | ESP32-S3 (IDF port) | 5 4 2 5 2 | ESP-IDF port (ports/esp-idf) |
 | ESP32-C3 (IDF port) | 3 2 3 4 0 | ESP-IDF port (ports/esp-idf) |
 | ESP32-C6 (IDF port) | 5 4 4 5 2 | ESP-IDF port (ports/esp-idf) |
