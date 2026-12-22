@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="tinyscan-build" content="0d0b078 2026-12-22">
+<meta name="tinyscan-build" content="ffb6ea3 2026-12-22">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Only this folder's own files may run or load: no inline script, no other sites. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ju8BW/sp2ikU5Lzxi5/j0Mi0tqukWSrTMwJ4YUIQpCM=' 'sha256-q1V25/J4iTS4xZ+U0T7fc/tJRHUoWLUWjfIZws3CI1E='; style-src 'sha256-f1qRKj591JoK5vpn/THfP8alwoFPIXuyNteoBDxv2CA='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ju8BW/sp2ikU5Lzxi5/j0Mi0tqukWSrTMwJ4YUIQpCM=' 'sha256-h95BMcjXhrAfW+qt7i5tx2wmlc6LTdOtas404OD250Q='; style-src 'sha256-OQv08/GZnscRJgvmZTFhwm+QdbTqBT5Tp4zQPTY1WDA='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com; base-uri 'none'; form-action 'none'">
 <title>TinyScan IDE</title>
 <script>// The theme and text size the person chose, applied before the page is drawn
 // so it never shows the default first. A plain script (not a module) in
@@ -154,6 +154,7 @@ main { flex: 1; display: flex; min-height: 0; }
 .tab-body.ai[hidden] { display: none; }
 .ai-head { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .ai-head #aiModel { width: 190px; }
+.ai-head #aiModels { max-width: 220px; }
 .ai-head #aiKey { width: 200px; }
 .ai-remember { color: var(--muted); font-size: calc(12px * var(--k)); display: flex; gap: 3px; align-items: center; }
 .ai-log { flex: 1; overflow: auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
@@ -339,8 +340,8 @@ dialog#flashDlg::backdrop { background: rgba(0,0,0,.55); }
       <div class="tab-body ai" id="tab-ai" hidden>
         <div class="ai-head">
           <select id="aiProvider" title="AI provider"></select>
-          <input id="aiModel" list="aiModels" spellcheck="false" title="Model (type a name, or press ↻ to list the models your key can use)">
-          <datalist id="aiModels"></datalist>
+          <input id="aiModel" spellcheck="false" title="Model (type a name, or press ↻ and pick one from the list)">
+          <select id="aiModels" title="The models your key can use" hidden></select>
           <button id="aiListModels" title="List the models your key can use">↻</button>
           <input id="aiKey" type="password" autocomplete="off" spellcheck="false" title="Your API key for this provider: sent only to the provider">
           <label class="ai-remember" title="Keep the key in this browser (localStorage). Otherwise it is forgotten when the page closes."><input type="checkbox" id="aiRemember"> remember</label>
@@ -5663,6 +5664,21 @@ function initAI(ctx) {
   }
   prov.value = PROVIDERS[get('provider')] ? get('provider') : 'anthropic';
 
+  // the listed models, in a real drop-down: a <datalist> shows only the
+  // names that match what the box already holds, so just the current one
+  const pick = $('#aiModels');
+  function syncPick() {
+    if (pick.hidden) return;
+    const v = model.value.trim();
+    pick.value = [...pick.options].some((o) => o.value === v) ? v : '';
+  }
+  function setModel(v) {
+    model.value = v;
+    set(`model.${prov.value}`, v || null);
+    syncPick();
+  }
+  pick.onchange = () => { if (pick.value) setModel(pick.value); };
+
   function showProvider() {
     const p = prov.value;
     model.value = get(`model.${p}`) || PROVIDERS[p].model;
@@ -5670,7 +5686,8 @@ function initAI(ctx) {
     key.value = keys[p];
     key.placeholder = `API key (${PROVIDERS[p].keyHint})`;
     remember.checked = get(`key.${p}`) !== null;
-    $('#aiModels').innerHTML = '';
+    pick.innerHTML = '';
+    pick.hidden = true;
     newChat();
   }
   function newChat() {
@@ -5686,7 +5703,7 @@ function initAI(ctx) {
   }
 
   prov.onchange = () => { set('provider', prov.value); showProvider(); };
-  model.onchange = () => set(`model.${prov.value}`, model.value.trim() || null);
+  model.onchange = () => setModel(model.value.trim());
   key.oninput = () => {
     keys[prov.value] = key.value.trim();
     if (remember.checked) set(`key.${prov.value}`, keys[prov.value]);
@@ -5696,10 +5713,16 @@ function initAI(ctx) {
   $('#aiListModels').onclick = async () => {
     try {
       const list = await listModels(prov.value, keys[prov.value]);
-      const dl = $('#aiModels');
-      dl.innerHTML = '';
-      for (const m of list) { const o = document.createElement('option'); o.value = m; dl.appendChild(o); }
-      note(`${list.length} models: ${list.slice(0, 12).join(', ')}${list.length > 12 ? ', …' : ''}. Pick one in the model box.`);
+      pick.innerHTML = '';
+      const head = document.createElement('option');
+      head.value = '';
+      head.textContent = `${list.length} models…`;
+      head.disabled = true;
+      pick.appendChild(head);
+      for (const m of list) { const o = document.createElement('option'); o.value = m; o.textContent = m; pick.appendChild(o); }
+      pick.hidden = list.length === 0;
+      syncPick();
+      note(list.length ? `${list.length} models your key can use, in the list next to the model box. Pick one there, or type any name in the box.` : 'Your key can use no models of this provider.');
     } catch (e) { add('m err', `Could not list the models: ${why(e)}`); }
   };
 
@@ -5869,8 +5892,7 @@ function initAI(ctx) {
           }
           if (!next) throw e;
           note(`The model ${tried.at(-1)} was refused (${e.message.slice(0, 160)}). Trying ${next} instead; it is kept for next time.`);
-          model.value = next;
-          set(`model.${prov.value}`, next);
+          setModel(next);
         }
       }
     } catch (e) {
