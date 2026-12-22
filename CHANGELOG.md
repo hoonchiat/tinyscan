@@ -1,8 +1,21 @@
 # Changelog
 
-## 1.2.0-dev
+## 1.2.0
 
-In development; not released yet. The latest release is 1.1.0.
+2026-12-22. More boards (ESP8266, Raspberry Pi Pico 2, classic ESP32 from
+the IDE), the ESP32's DAC outputs, much less flash wear for retained
+values, a fix for retained values on the Pico, light and dark themes, and
+a wiring guide with a schematic for every board. The language and the
+image format are unchanged: 1.1 programs and firmware work as before.
+
+**Upgrading from 1.1**
+- **ESP32 (classic) wiring:** `DI3` moved from GPIO26 to GPIO32 (GPIO26 is
+  now the second DAC output). Move that wire when you flash 1.2 firmware.
+- **Raspberry Pi Pico:** reflash the sketch to get retained values that
+  survive a power cut (1.1 never kept them, see below). Programs are
+  limited to 4094 bytes there.
+- **STM32/GD32 and Arduino Uno:** changed retained values are saved within
+  5 minutes (was 10).
 
 **IDE**
 - Light and dark themes: the **◐ Auto** button in the top bar cycles
@@ -13,73 +26,80 @@ In development; not released yet. The latest release is 1.1.0.
 - Both are remembered in the browser (localStorage) across reloads and
   restarts, and applied before the page is drawn, so it opens in the chosen
   theme and size with no flash of the default.
+- **Flash…** also installs TinyScan on a classic ESP32 (e.g. DevKitC,
+  through its USB-serial chip), as it does for the ESP32-S3 and ESP32-C6:
+  the IDE detects the chip and picks the images.
+- New board profiles: **ESP8266 (D1 mini)** (with `BOOT` and `LED`) and
+  **RP2350 Pico 2**; the **ESP32 (IDF port)** profile has `DAC0`, `DAC1`.
 
-**Firmware**
+**Boards**
+- **ESP8266** in the Arduino sketch (Wemos D1 mini, NodeMCU): 3 DI (D1, D2,
+  D3 = FLASH button), 4 DO (D5, D6, D7, D4 = the blue LED, active-low and
+  inverted so `true` lights it), AI0 = A0, AO0 = D8, with the boot-strap
+  pins kept safe. New `DO_INVERT` mask in the sketch for active-low outputs.
+- **Raspberry Pi Pico 2 (RP2350)** in the Arduino sketch, on its Arm or
+  RISC-V cores: the same pins as the Pico.
+- **DAC outputs on the classic ESP32** (IDF port): `AO2` = GPIO25 and
+  `AO3` = GPIO26, its two 8-bit DACs, named `DAC0` and `DAC1`: true
+  0–3.3 V outputs with no PWM and no filter. No other supported chip has a
+  DAC to use: the ESP8266, ESP32-S3/C3/C6, RP2040/RP2350, STM32F103 and AVR
+  have none, and the GD32F303's (PA4, PA5) are its `AI2`, `AI3`.
+- CI builds the sketch with the real ESP8266 and RP2040/RP2350 cores
+  (Pico, Pico 2 Arm and RISC-V) and fails on any warning in TinyScan's files.
+
+**Fixes**
+- **Raspberry Pi Pico: retained values were never kept.** The sketch asked
+  for more emulated EEPROM than the core's single 4 KB sector, and the core
+  silently drops reads and writes past it, so retained variables always
+  started from their initial values after a power cut (a program of exactly
+  4096 bytes could not be stored either). The program now fits the sector,
+  and retained values have a flash log of their own (below).
 - ESP32 boards: `pwm_freq` below about 77 Hz did nothing, because a 10-bit
   LEDC timer can't divide its 80 MHz clock that far. A PWM slot now switches
-  to 14-bit duty for frequencies under 100 Hz, which reaches down to about
-  5 Hz, so `pwm_freq(servo, 50)` drives a hobby servo. The bundled
-  ESP32-S3 and ESP32-C6 firmware is rebuilt with the fix.
-- **Raspberry Pi Pico (Arduino sketch): retained values were never kept.**
-  The sketch asked for more emulated EEPROM than the core's single 4 KB
-  sector, and the core silently drops reads and writes past it, so retained
-  variables always started from their initial values after a power cut (a
-  program of exactly 4096 bytes could not be stored either). The program
-  now fits the sector (up to 4094 bytes), and retained values moved to a
-  flash log of their own (below).
-- **ESP8266 support** in the Arduino sketch (Wemos D1 mini, NodeMCU): 3 DI
-  (D1, D2, D3 = FLASH button), 4 DO (D5, D6, D7, D4 = the blue LED, which is
-  active-low and handled so `DO3 = true` lights it), AI0 = A0, AO0 = D8, with
-  the boot-strap pins kept safe. The IDE has an **ESP8266 (D1 mini)** board
-  profile with the `BOOT` and `LED` names, and IO_MAP and WIRING have its pins
-  and schematic. New `DO_INVERT` mask in the sketch for active-low outputs.
-- **Less flash wear for retained values:**
-  - *Several banks:* on the ESP8266 and Pico, retained values are kept in a
-    log spread over 8 flash sectors of their own (32 KB below the core's
-    file system), instead of rewriting the EEPROM sector on every save. A
-    sector is erased only when the log moves on to it: once per 120 saves
-    with 64 cells, once per 1024 with 4. The log
-    (`runtime/src/ts_retain_log.h`, power-cut safe) is now shared with the
-    STM32/GD32 port; the on-flash format is unchanged, so values saved by
-    older STM32 firmware are kept.
-  - *Delayed saving:* the runtime saves changed values only after they have
-    stayed the same for a few seconds (`retain_settle`), so a setpoint being
-    turned is saved once, at its final value, and still never twice within
-    the interval (`retain_ms`). Values that never settle are saved every
-    4 × the interval (`retain_wait`). Intervals: 1 min on ESP32, ESP8266 and
-    Pico; 5 min (was 10) on STM32/GD32 and Uno, so a changed setpoint is
-    lost less often while a run-time counter wears the flash half as fast.
-- **DAC outputs on the ESP32:** the classic ESP32 (IDF port) has two new
-  slots, `AO2` = GPIO25 and `AO3` = GPIO26, its two 8-bit DACs, named `DAC0`
-  and `DAC1`: true 0–3.3 V outputs with no PWM and no filter needed.
-  **Wiring change:** `DI3` moved from GPIO26 to GPIO32 to free the second
-  DAC; move that wire when you update an ESP32. No other supported chip has a DAC to use: the ESP8266,
-  ESP32-S3/C3/C6, RP2040, STM32F103 and AVR have none, and the GD32F303's
-  (PA4, PA5) are its `AI2`, `AI3`.
-- **Raspberry Pi Pico 2 (RP2350)** in the Arduino sketch, on its Arm or
-  RISC-V cores: the same pins as the Pico (the core treats both alike), with
-  retained values in the same 8-sector flash log. New **RP2350 Pico 2** board
-  profile in the IDE; CI builds the sketch for it in both modes.
-- **Hardening (code review):**
-  - Retained values: the saves the host asks for (STOP, RESET, upload) were
-    immediate and unlimited, so a tool or script looping on STOP/RUN could
-    write the flash on every command and wear out the STM32's retain pages
-    in weeks. They now have a budget of 8 in a row, then one per save
-    interval; the rest wait for the normal schedule. Ordinary debugging is
-    unaffected, and a save of unchanged values costs nothing.
-  - The flash log checks that the space for a new record is really erased
-    before writing it. After a power cut during a page write or an erase,
-    the next save failed (and that change was lost) where it now moves on
-    to the next bank. The power-cut test injects such damage.
-  - Sketch on RP2040/RP2350 under FreeRTOS: flash writes no longer turn off
-    interrupts, as in the core's own EEPROM library.
-- **Classic ESP32 firmware in the IDE:** **Flash…** now also installs
-  TinyScan on an ESP32 (e.g. DevKitC, through its USB-serial chip), with the
-  DAC outputs, as it does for the ESP32-S3 and ESP32-C6. The IDE detects the
-  chip and picks the images; the QEMU flash test now flashes the IDE's own
-  bundled ESP32 firmware.
+  to 14-bit duty under 100 Hz, which reaches down to about 5 Hz, so
+  `pwm_freq(servo, 50)` drives a hobby servo.
+- The sketch no longer wraps its functions in an `extern "C"` block, which
+  made the Arduino builder's generated prototypes fail to compile.
+
+**Retained values: less flash wear**
+- *Several banks:* on the ESP8266, Pico and Pico 2, retained values are kept
+  in a log spread over 8 flash sectors of their own (32 KB below the core's
+  file system), instead of rewriting the EEPROM sector on every save. A
+  sector is erased only when the log moves on to it: once per 120 saves
+  with 64 cells, once per 1024 with 4. The log
+  (`runtime/src/ts_retain_log.h`, power-cut safe) is shared with the
+  STM32/GD32 port; the on-flash format is unchanged, so values saved by 1.1
+  STM32 firmware are kept.
+- *Delayed saving:* changed values are saved only after they have stayed
+  the same for a few seconds (`retain_settle`), so a setpoint being turned
+  is saved once, at its final value, and never twice within the interval
+  (`retain_ms`). Values that never settle are saved every 4 × the interval
+  (`retain_wait`). Intervals: 1 min on ESP32, ESP8266 and Pico; 5 min (was
+  10) on STM32/GD32 and Uno, so a changed setpoint is lost less often while
+  a run-time counter wears the flash half as fast.
+- The user guide's wear table covers every board.
+
+**Hardening**
+- The saves the host asks for (STOP, RESET, upload) were immediate and
+  unlimited, so a tool or script looping on STOP/RUN could write the flash
+  on every command and wear out the STM32's retain pages in weeks. They now
+  have a budget of 8 in a row, then one per save interval; the rest wait for
+  the normal schedule. Ordinary debugging is unaffected, and a save of
+  unchanged values costs nothing.
+- The flash log checks that the space for a new record is really erased
+  before writing it: after a power cut during a page write or an erase,
+  the next save failed (and that change was lost); now it moves on to the
+  next bank. The power-cut test injects such damage.
+- Sketch on RP2040/RP2350 under FreeRTOS: flash writes no longer turn off
+  interrupts, as in the core's own EEPROM library.
+- New host tests: the delayed-save schedule and the STOP/RUN budget with a
+  fake clock, and the sketch's flash log on a simulated ESP8266 flash with
+  power cuts.
+
+**Firmware in the IDE**
 - All bundled firmware (ESP32, ESP32-S3, ESP32-C6, STM32F103, GD32F303) is
-  rebuilt with these changes.
+  built from this release. The QEMU flash test flashes the IDE's own
+  ESP32 images, boots them and runs a program.
 
 **Documentation**
 - LANGUAGE.md has a new **Function reference**: every built-in function,
@@ -89,7 +109,8 @@ In development; not released yet. The latest release is 1.1.0.
   program. The tests compile and run every example and check that no
   function is left out.
 - New **[WIRING.md](docs/WIRING.md)**: a schematic for each board (Arduino
-  Uno, Pico, ESP8266, ESP32, ESP32-S3, ESP32-C3, ESP32-C6, STM32F103/GD32F303) with
+  Uno, Pico and Pico 2, ESP8266, ESP32, ESP32-S3, ESP32-C3, ESP32-C6,
+  STM32F103/GD32F303) with
   its real pins: 24 V power supply and buck converters, a button, a 24 V
   sensor through an optocoupler, a 0–10 V input, a relay driver, a 0–10 V
   output (RC filter and op-amp) and a servo, plus a 4–20 mA input. Each
@@ -97,6 +118,8 @@ In development; not released yet. The latest release is 1.1.0.
   each board's pitfalls (strapping pins, 5 V tolerance, the Blue Pill's
   PC13). Generated from the board profiles by `tools/gen-wiring.mjs`; the
   tests and CI check it is current.
+- INSTALL, USER_GUIDE, IO_MAP, PORTING and the port READMEs cover the new
+  boards, the DAC outputs and the retained-value schedule.
 
 ## 1.1.0
 
