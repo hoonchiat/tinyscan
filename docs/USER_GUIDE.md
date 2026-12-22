@@ -1,6 +1,6 @@
 # TinyScan user guide
 
-For TinyScan 1.1.0-dev.
+For TinyScan 1.1.0.
 
 This guide teaches the TinyScan language step by step, then shows how to test
 and debug programs in the IDE. For exact rules, see the
@@ -1230,7 +1230,7 @@ machinery that is running.
 | `'x' is not declared` | Add a `var`, `input`, `output` or `const` for it, or check the spelling. Names are case-sensitive. |
 | `'button' is an input; inputs are read-only` | Inputs come from the pin. Copy the value into a `var` if you need to change it. |
 | `the 'if' condition needs a bool, got int` | Write a comparison: `if count != 0 then`. |
-| `assignment to bool 'x' needs a bool, got int` | The types differ; see [section 4](#4-variables-constants-and-types). |
+| `assignment to bool 'x' needs a bool, got int` (or `got an integer constant`) | The types differ; see [section 4](#4-variables-constants-and-types). |
 | `output 'led' is bool, so it must use a DO slot, not AO0` | `bool` goes with DI/DO, `int` with AI/AO. |
 | `DI9 does not exist on board 'Arduino Uno'` | Pick the right **Board**, or use a lower slot number. |
 | `DO0 is already used by 'pump'` | Each slot can be used by one variable only. |

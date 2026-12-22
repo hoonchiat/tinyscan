@@ -3,7 +3,7 @@
 A small, non-object-oriented scripting language for microcontrollers, plus a
 browser IDE to write, simulate, debug and download programs.
 
-**Version 1.1.0-dev** (in development; latest release: 1.0.0) · [what's in it](CHANGELOG.md)
+**Version 1.1.0** · [what's in it](CHANGELOG.md)
 
 Programs work like a PLC **scan cycle**. You choose a fixed interval
 (`cycle 50ms`), and every interval the device:

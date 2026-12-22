@@ -1,8 +1,11 @@
 # Changelog
 
-## 1.1.0-dev
+## 1.1.0
 
-In development; not released yet. The latest release is 1.0.0.
+2026-12-22. Arrays, `for` loops, retained values and structs; an HVAC
+library with signal generators; an AI assistant in the IDE and an MCP
+server. Programs that use none of the new language features still compile
+to version 2 images and run on 1.0 firmware.
 
 **Language**
 - Arrays: `var t : int[8]`, of any value type, with initial values
@@ -31,9 +34,10 @@ In development; not released yet. The latest release is 1.0.0.
 - Signal generators and random numbers: `pulse(en, on, off)` (a
   multivibrator with separate on and off times), `saw`, `triangle` and
   `sinewave` test waves, `random(lo, hi)` and `randomf(lo, hi)`. Each call
-  has its own timing or sequence; no timer needed.
-  New example `holiday`: lights that switch at random times while you
-  are away, a heartbeat LED and a door alarm.
+  has its own timing or sequence; no timer needed. `pulse` and `random`
+  are integer only.
+- New example `holiday`: lights that switch at random times while you are
+  away, a heartbeat LED and a door alarm.
 - Control blocks with their own memory per call: `pid`, `hyst`, `ramp`,
   `lag`, `minrun` (anti-short-cycle), `stage` (sequencer), `trim_respond`
   (ASHRAE Guideline 36) and `econ` (economizer enable).
@@ -108,8 +112,15 @@ In development; not released yet. The latest release is 1.0.0.
   50, kept in the browser), and **Edit** / **Resend** on each sent message,
   which take the conversation back to that point. A failed message goes
   back into the box.
-- **⟲ Cold** button; the watch list opens arrays into their elements; the
-  simulator keeps retained values in the browser.
+- **⟲ Cold** button; the watch list opens arrays into their elements and
+  structs into their fields (`zones[2].temp`); the simulator keeps retained
+  values in the browser.
+- Structs in the editor: hovering shows a struct's fields and values,
+  autocomplete offers field names after `.` and struct names after `:`,
+  and the AI tools report struct layouts. Hovering a name inside a `func`
+  shows that function's variable, not another's with the same name.
+- An assignment of a constant of the wrong type names the variable
+  (`assignment to bool 'x' needs a bool, got an integer constant`).
 - The IDE tells you when a board's firmware is too old for a program.
 - New example `pump`: an hour meter and start counter that survive power
   cuts, and a moving average over an array.

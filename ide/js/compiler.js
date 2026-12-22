@@ -787,6 +787,7 @@ function generate(prog, board, warn) {
       return e;
     }
     if (e.ty === 'ilit' || e.ty === 'flit') {
+      if (to === 'bool' && what) err(`${what} needs a bool, got ${tyName(e.ty)}`, e);
       e.cv = fitLit(e, to);
       e.ty = to;
       return e;
