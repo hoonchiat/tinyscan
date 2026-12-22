@@ -114,7 +114,7 @@ Leave out what you don't need with the `TS_CFG_*` build options: see
 
 A program uses 4 bytes of RAM per variable (timers use 2 slots, each
 `rise`/`fall` call uses 1) plus 4 bytes per stack level. The compiler shows
-these numbers as you type. The example programs compile to 44–335 bytes;
+these numbers as you type. The example programs compile to 44–490 bytes;
 the HVAC ones (`ahu`, `chiller`) to 1.1–1.3 KB with about 60 variables,
 which fits the ESP32 and STM32/GD32 boards but not an Arduino Uno.
 

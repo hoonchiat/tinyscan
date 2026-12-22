@@ -32,6 +32,8 @@ In development; not released yet. The latest release is 1.0.0.
   multivibrator with separate on and off times), `saw`, `triangle` and
   `sinewave` test waves, `random(lo, hi)` and `randomf(lo, hi)`. Each call
   has its own timing or sequence; no timer needed.
+  New example `holiday`: lights that switch at random times while you
+  are away, a heartbeat LED and a door alarm.
 - Control blocks with their own memory per call: `pid`, `hyst`, `ramp`,
   `lag`, `minrun` (anti-short-cycle), `stage` (sequencer), `trim_respond`
   (ASHRAE Guideline 36) and `econ` (economizer enable).

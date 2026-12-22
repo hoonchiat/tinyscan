@@ -1,0 +1,50 @@
+// Holiday lights: while you are away, the hall and living room lights go
+// on and off at random times so the house looks lived in. A status LED
+// flashes a short heartbeat, and if a door opens while you are away the
+// siren sounds in bursts for 30 s. Integer only (no float support needed);
+// TinyScan 1.1 firmware, about 490 bytes.
+program holiday
+cycle 100ms
+
+input  away   : bool @ DI0       // the "away" switch
+input  door   : bool @ DI1       // door contact, true = open
+output hall   : bool @ DO0
+output living : bool @ DO1
+output status : bool @ DO2       // heartbeat LED
+output siren  : bool @ DO3
+
+timer  tHall, tLiving, tAlarm
+var    hallFor   = 10000         // how long each light keeps its state, ms
+var    livingFor = 20000
+var    hallDone, livingDone : bool
+var    alarm, alarmOver : bool
+
+loop
+  // Each light keeps its state until its timer runs out, then flips and
+  // picks a new random time. The timer starts again on the next scan.
+  // (Short times so you can watch it in the simulator; in a real house use
+  // minutes, e.g. random(5m, 40m).)
+  hallDone = ton(tHall, away and not hallDone, hallFor)
+  if hallDone then
+    hall = not hall
+    hallFor = random(5s, 30s)
+  end
+  livingDone = ton(tLiving, away and not livingDone, livingFor)
+  if livingDone then
+    living = not living
+    livingFor = random(10s, 1m)
+  end
+  if not away then
+    hall = false
+    living = false
+  end
+
+  // Heartbeat: a 0.2 s flash every 2 s while away, steady on when home.
+  status = pulse(away, 200ms, 1800ms) or not away
+
+  // A door opened while away: 1 s on, 0.5 s off bursts, for 30 s at most.
+  // Switching "away" off resets the alarm.
+  alarm = away and (alarm or door)
+  alarmOver = ton(tAlarm, alarm, 30s)
+  siren = pulse(alarm and not alarmOver, 1s, 500ms)
+end

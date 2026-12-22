@@ -1276,5 +1276,6 @@ Problems that don't produce an error:
 | Structs | up to 65 535 slots each: the sum of the fields, wide fields on an even slot |
 | Retained variables | 64 cells (16 on an Arduino Uno); `int64`, `uint64` and `double` take 2 |
 
-The examples that come with the IDE compile to 44–335 bytes, so even an Uno
-has room for real programs.
+The smaller examples compile to 44–335 bytes, so even an Uno (384 bytes)
+has room for real programs; `holiday` is about 490 bytes and the HVAC ones
+(`ahu`, `chiller`) 1.1–1.3 KB.
