@@ -12,6 +12,13 @@ In development; not released yet. The latest release is 1.1.0.
   included, from 80 % to 200 %.
 - Both are remembered in the browser.
 
+**Firmware**
+- ESP32 boards: `pwm_freq` below about 77 Hz did nothing, because a 10-bit
+  LEDC timer can't divide its 80 MHz clock that far. A PWM slot now switches
+  to 14-bit duty for frequencies under 100 Hz, which reaches down to about
+  5 Hz, so `pwm_freq(servo, 50)` drives a hobby servo. The bundled
+  ESP32-S3 and ESP32-C6 firmware is rebuilt with the fix.
+
 **Documentation**
 - LANGUAGE.md has a new **Function reference**: every built-in function,
   the math library and every library block, generator, psychrometric,

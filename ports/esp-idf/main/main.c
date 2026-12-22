@@ -80,11 +80,17 @@ static bool ai_ok[N_AI];
 static int32_t ao_last[N_AO];
 #ifdef PWM_PIN_LIST
 static int32_t pwm_duty[N_PWM], pwm_hz[N_PWM];
+static uint32_t pwm_max[N_PWM]; /* largest duty count at the timer's resolution */
 #endif
 static nvs_handle_t nvs;
 
 #define LEDC_RES LEDC_TIMER_10_BIT
 #define LEDC_MAXDUTY ((1u << 10) - 1u)
+/* Below about 77 Hz a 10-bit timer needs a divider over 1023 from the 80 MHz
+ * clock, which LEDC can't do: slow PWM (a servo's 50 Hz) uses 14 bits, which
+ * reach down to about 5 Hz. */
+#define PWM_SLOW_HZ 100
+#define PWM_SLOW_RES LEDC_TIMER_14_BIT
 
 /* ------------------------------------------------------------------ IO */
 
@@ -182,13 +188,21 @@ void ts_hal_pwm(uint8_t ch, int32_t duty, int32_t freq_hz)
     if (freq_hz != pwm_hz[ch]) {
         /* remembered even if refused (too low for the clock), so it's tried once */
         pwm_hz[ch] = freq_hz;
-        ledc_set_freq(LEDC_LOW_SPEED_MODE, (ledc_timer_t)(LEDC_TIMER_1 + ch), (uint32_t)freq_hz);
+        ledc_timer_bit_t res = freq_hz < PWM_SLOW_HZ ? PWM_SLOW_RES : LEDC_RES;
+        ledc_timer_config_t t = {
+            .speed_mode = LEDC_LOW_SPEED_MODE, .duty_resolution = res,
+            .timer_num = (ledc_timer_t)(LEDC_TIMER_1 + ch), .freq_hz = (uint32_t)freq_hz, .clk_cfg = LEDC_AUTO_CLK,
+        };
+        if (ledc_timer_config(&t) == ESP_OK) {
+            pwm_max[ch] = (1u << res) - 1u;
+            pwm_duty[ch] = -1; /* the duty count changes with the resolution */
+        }
     }
     if (duty < 0) duty = 0;
     if (duty > 1000) duty = 1000;
     if (duty == pwm_duty[ch]) return;
     pwm_duty[ch] = duty;
-    ledc_set_duty(LEDC_LOW_SPEED_MODE, lc, (uint32_t)duty * LEDC_MAXDUTY / 1000u);
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, lc, (uint32_t)((uint64_t)duty * pwm_max[ch] / 1000u));
     ledc_update_duty(LEDC_LOW_SPEED_MODE, lc);
 #else
     (void)ch; (void)duty; (void)freq_hz;
@@ -245,6 +259,7 @@ static void io_init(void)
         };
         ESP_ERROR_CHECK(ledc_channel_config(&c));
         pwm_hz[i] = PWM_FREQ_HZ;
+        pwm_max[i] = LEDC_MAXDUTY;
     }
 #endif
 }
