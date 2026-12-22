@@ -2,6 +2,7 @@
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdtempSync, existsSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compile, BUILTINS } from '../ide/js/compiler.js';
@@ -208,7 +209,12 @@ await t('single-file IDE build embeds everything', () => {
   const html = readFileSync(out, 'utf8');
   ok(!/(?:src|href)="(?!https?:|#|data:)/.test(html), 'no external files');
   ok(!/^\s*(?:import|export)\s/m.test(html), 'no import/export left');
-  ok((html.match(/<\/script>/g) ?? []).length === 1, 'one script element');
+  // the early theme/text-size script and the app, each pinned by hash in the CSP
+  ok((html.match(/<\/script>/g) ?? []).length === 2, 'two script elements');
+  const csp = /script-src ([^;]+);/.exec(html)?.[1] ?? '';
+  for (const m of html.matchAll(/<script(?: type="module")?>([\s\S]*?)<\/script>/g)) {
+    ok(csp.includes(`'sha256-${createHash('sha256').update(m[1], 'utf8').digest('base64')}'`), 'inline script hash in the CSP');
+  }
   for (const f of ['examples/rgb.tsn', 'firmware/manifest.json', 'firmware/esp32s3/tinyscan_esp.bin', 'firmware/esp32c6/bootloader.bin', 'firmware/stm32f103/tinyscan.bin', 'firmware/gd32f303/tinyscan.bin']) ok(html.includes(JSON.stringify(f)), `embeds ${f}`);
 });
 

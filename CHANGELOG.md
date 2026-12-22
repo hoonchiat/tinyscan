@@ -10,7 +10,9 @@ In development; not released yet. The latest release is 1.1.0.
   trace plot and dialogs all follow it.
 - Text size: **A−** and **A+** scale all the IDE's text, the editor
   included, from 80 % to 200 %.
-- Both are remembered in the browser.
+- Both are remembered in the browser (localStorage) across reloads and
+  restarts, and applied before the page is drawn, so it opens in the chosen
+  theme and size with no flash of the default.
 
 **Firmware**
 - ESP32 boards: `pwm_freq` below about 77 Hz did nothing, because a 10-bit

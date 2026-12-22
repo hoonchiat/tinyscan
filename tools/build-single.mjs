@@ -121,6 +121,8 @@ const swap = (from, to) => {
   if (!html.includes(from)) throw new Error(`index.html: "${from}" not found`);
   html = html.replace(from, () => to);
 };
+const prefs = readFileSync(join(ide, 'js', 'prefs.js'), 'utf8');
+swap('<script src="js/prefs.js"></script>', `<script>${safe(prefs)}</script>`);
 swap('<link rel="stylesheet" href="style.css">', `<style>\n${css}</style>`);
 swap('<script type="module" src="js/app.js"></script>', `<script type="module">${safe(runtime)}</script>`);
 
@@ -131,7 +133,7 @@ swap('<script type="module" src="js/app.js"></script>', `<script type="module">$
 const sha = (s) => `'sha256-${createHash('sha256').update(s, 'utf8').digest('base64')}'`;
 const csp = [
   "default-src 'none'",
-  `script-src ${sha(safe(runtime))}`,
+  `script-src ${sha(safe(prefs))} ${sha(safe(runtime))}`,
   `style-src ${sha(`\n${css}`)}`,
   "img-src data: blob:",
   "connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com",

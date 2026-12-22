@@ -19,8 +19,10 @@ const STORE_KEY = 'tinyscan.source';
 const RETAIN_KEY = 'tinyscan.retain';
 const BP_KEY = 'tinyscan.breakpoints';
 const SPLIT_KEY = 'tinyscan.bottomHeight';
-const THEME_KEY = 'tinyscan.theme';
-const FONT_KEY = 'tinyscan.fontScale';
+// set by js/prefs.js, which applies the saved theme and text size early
+const PREFS = globalThis.TINYSCAN_PREFS ?? {};
+const THEME_KEY = PREFS.THEME_KEY ?? 'tinyscan.theme';
+const FONT_KEY = PREFS.FONT_KEY ?? 'tinyscan.fontScale';
 const MAX_SOURCE_BYTES = 1 << 20;   // a source over 1 MB is not a TinyScan program
 
 // Saved breakpoints come from localStorage, which anything on this origin can
@@ -855,9 +857,12 @@ function drawTrace() {
 // Theme: Auto follows the system (in style.css, so the page never flashes
 // the wrong colours), or Dark / Light as chosen. Text size scales every font
 // in the IDE through --k. Both are remembered in this browser.
-const THEMES = ['auto', 'dark', 'light'];
+const THEMES = PREFS.THEMES ?? ['auto', 'dark', 'light'];
 const THEME_TEXT = { auto: ['◐ Auto', 'Auto (follows the system)'], dark: ['☾ Dark', 'Dark'], light: ['☀ Light', 'Light'] };
-const FONT_STEPS = [0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2];
+const FONT_STEPS = PREFS.FONT_STEPS ?? [0.8, 0.9, 1, 1.1, 1.25, 1.4, 1.6, 1.8, 2];
+// localStorage can be refused (private windows, storage turned off): then the
+// choice lasts until the page closes
+const savePref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* not kept */ } };
 function applyTheme(t) {
   if (!THEMES.includes(t)) t = 'auto';
   if (t === 'auto') delete document.documentElement.dataset.theme;
@@ -879,16 +884,16 @@ function applyFont(k) {
   return k;
 }
 {
-  let theme = applyTheme(localStorage.getItem(THEME_KEY) ?? 'auto');
-  let font = applyFont(Number(localStorage.getItem(FONT_KEY)) || 1);
+  let theme = applyTheme(PREFS.theme ?? 'auto');
+  let font = applyFont(PREFS.font ?? 1);
   $('#btnTheme').addEventListener('click', () => {
     theme = applyTheme(THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length]);
-    localStorage.setItem(THEME_KEY, theme);
+    savePref(THEME_KEY, theme);
     drawTrace();
   });
   const step = (d) => {
     font = applyFont(FONT_STEPS[Math.min(FONT_STEPS.length - 1, Math.max(0, FONT_STEPS.indexOf(font) + d))]);
-    localStorage.setItem(FONT_KEY, String(font));
+    savePref(FONT_KEY, String(font));
     drawTrace();
   };
   $('#btnFontDown').addEventListener('click', () => step(-1));
