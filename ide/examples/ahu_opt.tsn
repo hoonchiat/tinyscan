@@ -1,0 +1,106 @@
+// Air handler (VAV), optimised in the style of ASHRAE Guideline 36:
+// - duct static pressure and supply air temperature are both reset by trim &
+//   respond from the VAV boxes' requests, so the fan and the coils do only
+//   what the worst zone needs;
+// - the supply air setpoint is lowest only in warm weather;
+// - demand-controlled ventilation: minimum outdoor air follows CO2;
+// - fixed dry-bulb economizer, used before any mechanical cooling;
+// - one control loop for heating, economizer and cooling in sequence, so
+//   they never run against each other;
+// - soft fan start, fan failure alarm, freeze protection.
+// Uses the HVAC library. Compare with the simpler `ahu` example.
+program ahu_opt
+cycle 200ms
+
+input  occupied : bool @ DI0     // run command from the schedule
+input  fanProof : bool @ DI1     // supply fan status (differential pressure switch)
+input  freeze   : bool @ DI2     // freeze-stat: true = coil too cold
+input  sapReq   : bool @ DI3     // a VAV box damper is over 95 % open (pressure request)
+input  coolReq  : bool @ DI4     // a zone is too warm at full cooling (cooling request)
+input  satRaw   : int  @ AI0     // supply air, tenths of a degree C
+input  oatRaw   : int  @ AI1     // outdoor air, 0..1000 = -40..+60 C
+input  sapRaw   : int  @ AI2     // duct static pressure, Pa
+input  co2Raw   : int  @ AI3     // return air CO2, 0..1000 = 0..2000 ppm
+output fan      : bool @ DO0
+output alarm    : bool @ DO1
+output heatV    : int  @ AO0     // heating valve, 0..1000 = 0..100 %
+output coolV    : int  @ AO1     // cooling valve
+output damperO  : int  @ AO2     // outdoor air damper
+output fanSpeed : int  @ AO3     // supply fan VFD
+
+const  SAT_MIN  = 12.8           // coldest supply air, C
+const  SAT_MAX  = 18.0           // warmest supply air the reset may ask for
+const  HI_LIMIT = 24.0           // economizer high limit (fixed dry bulb), C
+const  OA_MIN   = 15.0           // outdoor air for the building alone, %
+const  OA_DCV   = 40.0           // outdoor air with the design number of people, %
+const  FAN_MIN  = 30.0           // lowest fan speed, %
+
+var    sat, oat, sap, co2 : float
+var    spSap, spTr, spSat, y, speed, cmd, oaMin : float
+var    heat, cool, damper : float
+var    proven, econOk, tripped, fanFail : bool
+timer  proofT
+
+loop
+  sat = lag(float(satRaw) / 10.0, 5s)
+  oat = lag(float(oatRaw) / 10.0 - 40.0, 30s)
+  sap = lag(float(sapRaw), 2s)
+  co2 = lag(float(co2Raw) * 2.0, 30s)
+
+  // freeze protection latches until the unit is switched off
+  if freeze then
+    tripped = true
+  elsif not occupied then
+    tripped = false
+  end
+
+  // fan, with a failure alarm when there's no proof within 30 s
+  fan = occupied and not tripped
+  proven = fan and fanProof
+  fanFail = ton(proofT, fan and not fanProof, 30s)
+  alarm = fanFail or tripped
+
+  // 1. duct static: start at 250 Pa; every 2 min lower it 10 Pa while no box
+  //    asks, raise it 15 Pa when one does. PID on the fan speed.
+  spSap = trim_respond(proven, int(sapReq), 250.0, 100.0, 500.0, -10.0, 15.0, 15.0, 0, 2m)
+  speed = pid(proven, spSap, sap, 0.1, 30s, 0, FAN_MIN, 100.0)
+  cmd = ramp(speed, 5.0, 1s)                    // soft start: at most 5 % a second
+
+  // 2. supply air: start at the warmest; every 5 min 0.1 C warmer while no
+  //    zone asks, 0.2 C colder when one does. Warmer air means less cooling,
+  //    more economizer hours and less reheat at the boxes.
+  spTr = trim_respond(proven, int(coolReq), SAT_MAX, SAT_MIN, SAT_MAX, 0.1, -0.2, -0.2, 0, 5m)
+  //    in warm weather the air must also dry the building: the reset only
+  //    applies below 16 C outside and gives way to SAT_MIN by 21 C
+  spSat = reset_sched(oat, 16.0, 21.0, spTr, SAT_MIN)
+
+  // 3. demand-controlled ventilation: 600 ppm or less = OA_MIN, 1000 ppm = OA_DCV
+  oaMin = reset_sched(co2, 600.0, 1000.0, OA_MIN, OA_DCV)
+
+  // 4. one loop for the supply air: -100 = full heat, 0 = minimum air, +100 = full cooling
+  y = pid(proven, spSat, sat, -8.0, 2m, 0, -100.0, 100.0)
+  econOk = econ(oat, HI_LIMIT, HI_LIMIT, 1.0)   // no return air sensor: high limit only
+  heat = clamp(-y, 0.0, 100.0)
+  if econOk then
+    damper = max(oaMin, clamp(y * 2.0, 0.0, 100.0))   // 0..50: outdoor air first
+    cool = clamp((y - 50.0) * 2.0, 0.0, 100.0)        // 50..100: then the valve
+  else
+    damper = oaMin
+    cool = clamp(y, 0.0, 100.0)
+  end
+
+  if not proven then
+    damper = 0.0
+    cool = 0.0
+    heat = 0.0
+    cmd = 0.0
+  end
+  if tripped then
+    heat = 100.0          // keep the coil from freezing
+  end
+
+  heatV = int(heat * 10.0)
+  coolV = int(cool * 10.0)
+  damperO = int(damper * 10.0)
+  fanSpeed = int(cmd * 10.0)
+end

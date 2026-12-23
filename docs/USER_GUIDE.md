@@ -861,7 +861,8 @@ TinyScan has a library for building services: PID control, staging,
 lead/lag, anti-short-cycle timers, reset schedules, trim & respond, an
 economizer switch and psychrometrics. The whole list is in the
 [language reference](LANGUAGE.md#hvac-library); the IDE's **Language** tab
-has it too. Open the **ahu** and **chiller** examples to see them at work.
+has it too. Open the **ahu** and **chiller** examples to see them at work,
+and the four optimised ones below for complete sequences.
 
 Two kinds of function:
 
@@ -956,6 +957,28 @@ duty. `minrun` keeps a chiller on for at least 10 minutes and off for at least
 5 (also after power-up), so it never short-cycles. The **chiller** example
 adds the load calculation, a weekly rotation, chilled water reset and a
 low-flow cut-out.
+
+### Optimised examples: AHU, rooftop unit, fan coil, two-chiller plant
+
+Four examples show complete sequences with the usual energy-saving
+measures. Each fits the standard slots of the **Generic** board (8 DI,
+8 DO, 4 AI, 4 AO) and every board but the Arduino Uno; on a smaller board,
+move or drop inputs to match. The test suite runs each one through
+scenarios and checks safety rules on every scan: never heating and cooling
+together, no stage without its fan, no chiller without its pumps.
+
+| Example | What it controls | What makes it efficient |
+|---|---|---|
+| **ahu_opt** | VAV air handler: supply fan VFD, heating and cooling valves, outdoor air damper | Duct static pressure and supply air temperature both reset by trim & respond from the VAV boxes' requests (ASHRAE Guideline 36); the coldest supply air only in warm weather; demand-controlled ventilation from CO2; economizer before mechanical cooling; one loop for heating, economizer and cooling, so they never fight |
+| **rtu** | Rooftop unit: two-speed fan, two DX compressors, two gas heat stages, economizer | Setback setpoints with a dead band and a slow morning ramp; compressors only after the economizer has been fully open for 5 min; compressor lockout below 10 °C and heat lockout above 18 °C outside; low fan speed except for stage 2; dehumidification at low speed; lead/lag by run hours |
+| **fcu** | Four-pipe fan coil: three-speed fan, heating and cooling valves | Guideline 36 zone modes: occupied, occupied-standby (nobody seen for 15 min: wider dead band, fan off with no load), unoccupied and window open; fan speed follows the load and runs on 2 min; setpoint knob limited to ±2 °C; condensate and discharge-air protection |
+| **chiller2** | Two chillers with their chilled water and condenser water pumps, cooling tower fan and bypass | Chilled water reset by trim & respond from air handler valve requests; staging on measured load (second chiller above 90 % of one, back to one below 40 % of two); lead by run hours, instant standby on a fault; condenser water at wet bulb + approach; pumps before and after each chiller |
+
+The sensor scalings follow the comments at the top of each program (tenths
+of a degree, outdoor air as −40…+60 °C over 0…1000, and so on): adjust them,
+the setpoints and the constants (`CAP`, `FLOW`, `OA_MIN` …) to the real
+plant before using one. They are starting points for your own sequence,
+not tested on a real plant.
 
 ### Testing it in the simulator
 
@@ -1300,4 +1323,4 @@ Problems that don't produce an error:
 
 The smaller examples compile to 44–335 bytes, so even an Uno (384 bytes)
 has room for real programs; `holiday` is about 490 bytes and the HVAC ones
-(`ahu`, `chiller`) 1.1–1.3 KB.
+1.1–2.2 KB (`rtu`, the largest, uses 120 variable slots).

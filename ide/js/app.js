@@ -1176,7 +1176,7 @@ Both sides of <code>and</code>/<code>or</code> are always evaluated.
 <h3>Built-in functions</h3>
 <table>${Object.values(BUILTINS).map((b) => `<tr><td><code>${b.doc.split(':')[0]}</code></td><td>${b.doc.split(':').slice(1).join(':') || ''}</td></tr>`).join('')}</table>
 <h3>HVAC library</h3>
-Air side, chiller plant and control blocks (see the <code>ahu</code> and <code>chiller</code> examples). Times in ms (<code>30s</code>, <code>5m</code>).
+Air side, chiller plant and control blocks (see the <code>ahu</code>, <code>chiller</code>, <code>ahu_opt</code>, <code>rtu</code>, <code>fcu</code> and <code>chiller2</code> examples). Times in ms (<code>30s</code>, <code>5m</code>).
 Psychrometric functions use SI units (°C); the ones ending in <code>_ip</code> use I-P units (°F).
 Control blocks remember things between scans: each call has its own memory, so call them every scan (not inside an <code>if</code>).
 ${Object.entries(GROUPS).map(([g, title]) => `<h4>${title}</h4><table>${Object.values(LIBRARY).filter((b) => b.group === g).map((b) => `<tr><td><code>${b.doc.split(':')[0]}</code></td><td>${b.doc.split(':').slice(1).join(':') || ''}</td></tr>`).join('')}</table>`).join('')}

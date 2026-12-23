@@ -1144,6 +1144,7 @@ await t('the programs in docs/WIRING.md compile cleanly', () => {
 
 await (await import('./ai_tests.mjs')).aiTests({ t, eq, ok, root });
 await (await import('./hvac_tests.mjs')).hvacTests({ t, eq, ok, cTrace, jsTrace });
+await (await import('./hvac_examples_tests.mjs')).hvacExampleTests({ t, eq, ok, root });
 await (await import('./struct_tests.mjs')).structTests({ t, eq, ok, cTrace, jsTrace });
 
 if (haveHost) {
@@ -1157,9 +1158,9 @@ if (haveHost) {
     }
   });
 
-  await t('C VM == JS VM on the HVAC examples (air handler, chiller plant), with power cuts', () => {
+  await t('C VM == JS VM on the HVAC examples (air handlers, rooftop, fan coil, chiller plants), with power cuts', () => {
     const rand = rng(77);
-    for (const f of ['ahu', 'chiller']) {
+    for (const f of ['ahu', 'chiller', 'ahu_opt', 'rtu', 'fcu', 'chiller2']) {
       const r = compile(readFileSync(join(root, 'ide/examples', `${f}.tsn`), 'utf8'));
       ok(r.ok, f);
       // slow random inputs, so the controllers and stages really move

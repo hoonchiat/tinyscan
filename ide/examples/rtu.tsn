@@ -1,0 +1,162 @@
+// Packaged rooftop unit: constant volume with a two-speed fan, two DX
+// compressors, two gas heat stages and an integrated economizer. Optimised:
+// - occupied and setback (unoccupied) setpoints with a dead band, and a
+//   slow setpoint ramp so the morning recovery doesn't start every stage;
+// - free cooling first: the compressors only help once the economizer has
+//   been fully open for 5 minutes;
+// - compressor lockout in cold weather, heat lockout in warm weather;
+// - low fan speed for ventilation and stage 1, high speed only for stage 2;
+// - dehumidification: compressor 1 at low fan speed when the room is humid;
+// - lead/lag by run hours (kept through power cuts), standby on a trip,
+//   anti-short-cycle timers (a compressor also waits 5 min after a power
+//   cut), smoke shutdown.
+// Uses the HVAC library.
+program rtu
+cycle 500ms
+
+input  occupied : bool @ DI0     // schedule
+input  fanProof : bool @ DI1     // fan status
+input  smoke    : bool @ DI2     // duct smoke detector: true = smoke, unit stops
+input  trip1    : bool @ DI3     // compressor 1 safety (high/low pressure) tripped
+input  trip2    : bool @ DI4     // compressor 2 safety
+input  filter   : bool @ DI5     // dirty filter switch
+input  ztRaw    : int  @ AI0     // zone temperature, tenths of a degree C
+input  satRaw   : int  @ AI1     // supply air, tenths of a degree C
+input  oatRaw   : int  @ AI2     // outdoor air, 0..1000 = -40..+60 C
+input  rhRaw    : int  @ AI3     // zone humidity, 0..1000 = 0..100 %
+output fanLo    : bool @ DO0     // fan, low speed
+output fanHi    : bool @ DO1     // fan, high speed (never together with fanLo)
+output comp1    : bool @ DO2
+output comp2    : bool @ DO3
+output heat1    : bool @ DO4     // gas heat, low fire
+output heat2    : bool @ DO5     // gas heat, high fire
+output alarm    : bool @ DO6
+output damperO  : int  @ AO0     // outdoor air damper, 0..1000 = 0..100 %
+
+const  OCC_HEAT   = 21.0         // occupied: heat below 21 C, cool above 24 C
+const  OCC_COOL   = 24.0
+const  UNOCC_HEAT = 16.0         // setback
+const  UNOCC_COOL = 29.0
+const  OA_MIN     = 20.0         // ventilation while occupied, %
+const  SAT_ECON   = 13.0         // the economizer mixes to this supply air, C
+
+retain var hours : int[2]        // compressor run hours, for lead/lag
+
+var    zt, sat, oat, rh, tgtH, tgtC, spH, spC, cDem, hDem, econD, damper : float
+var    nCool, nHeat, cMax, hMax, lead, dehumN : int
+var    econOk, econFull, lockC, lockH, lowSat, humid, dehum, freeCool : bool
+var    wantFan, run, proven, want1, want2, anyStage, tail, fanFail, tick : bool
+timer  proofT, econT, tailT, hourT
+
+loop
+  zt = lag(float(ztRaw) / 10.0, 30s)
+  sat = lag(float(satRaw) / 10.0, 5s)
+  oat = lag(float(oatRaw) / 10.0 - 40.0, 60s)
+  rh = lag(float(rhRaw) / 10.0, 60s)
+
+  // setpoints, ramped 1 C every 10 min after a mode change (optimal recovery);
+  // ramp is a block, so it is called on every scan, outside the if
+  tgtH = UNOCC_HEAT
+  tgtC = UNOCC_COOL
+  if occupied then
+    tgtH = OCC_HEAT
+    tgtC = OCC_COOL
+  end
+  spH = ramp(tgtH, 1.0, 10m)
+  spC = ramp(tgtC, 1.0, 10m)
+
+  // zone loops: 0..100 % demand each; the dead band keeps them apart
+  cDem = pid(not smoke, spC, zt, -20.0, 10m, 0, 0.0, 100.0)
+  hDem = pid(not smoke, spH, zt, 20.0, 10m, 0, 0.0, 100.0)
+
+  // lockouts, with 1 C hysteresis
+  lockC = hyst(oat, 10.0, 11.0)       // no compressors at 10 C or below: free cooling does it
+  lockH = hyst(oat, 18.0, 17.0)       // no heat at 18 C or above
+  lowSat = hyst(sat, 9.0, 12.0)       // coil icing: drop the compressors below 9 C supply air
+  humid = hyst(rh, 60.0, 55.0)
+
+  // economizer: outdoor air cooler than the room and below 21 C
+  econOk = econ(oat, zt, 21.0, 1.0)
+  freeCool = econOk and cDem > 1.0
+  econD = pid(freeCool and proven, SAT_ECON, sat, -10.0, 2m, 0, 0.0, 100.0)
+  econFull = ton(econT, freeCool and econD > 95.0, 5m)
+
+  // fan: always on (low) while occupied for ventilation; otherwise only for
+  // a call, plus 90 s afterwards to use the cold or heat left in the coil
+  wantFan = occupied or cDem > 10.0 or hDem > 10.0 or tail
+  run = wantFan and not smoke
+  proven = run and fanProof
+  fanFail = ton(proofT, run and not fanProof, 30s)
+
+  // cooling stages: only with the fan proven, when the economizer can't keep up
+  if proven and not lockC and not lowSat and (not econOk or econFull) and not heat1 and not heat2 then
+    cMax = 2
+  else
+    cMax = 0                           // n = 0: all stages off at once
+  end
+  nCool = stage(cDem, cMax, 70.0, 20.0, 5m)
+
+  // dehumidify: compressor 1 at low fan speed (more moisture comes out of the air)
+  dehum = occupied and humid and proven and not lockC and not lowSat and hDem < 1.0
+  dehumN = 0
+  if dehum then
+    dehumN = 1
+  end
+
+  // heating stages; never together with cooling
+  if proven and not lockH and nCool == 0 and not dehum and not comp1 and not comp2 then
+    hMax = 2
+  else
+    hMax = 0
+  end
+  nHeat = stage(hDem, hMax, 70.0, 20.0, 3m)
+
+  // lead compressor: the one with fewer hours, chosen while both are off;
+  // a tripped compressor hands its stage to the other at once
+  if trip1 then
+    lead = 1
+  elsif trip2 then
+    lead = 0
+  elsif nCool == 0 and dehumN == 0 then
+    lead = 0
+    if hours[1] < hours[0] then
+      lead = 1
+    end
+  end
+  want1 = seq_on(0, max(nCool, dehumN), lead, 2) and not trip1
+  want2 = seq_on(1, max(nCool, dehumN), lead, 2) and not trip2
+  // anti-short-cycle: 3 min on, 5 min off. The safeties (fan proven, smoke,
+  // trips) act at once, after minrun: it may not keep a stage on through them.
+  comp1 = minrun(want1, 3m, 5m) and proven and not trip1
+  comp2 = minrun(want2, 3m, 5m) and proven and not trip2
+  heat1 = minrun(nHeat >= 1, 2m, 2m) and proven
+  heat2 = minrun(nHeat >= 2, 2m, 2m) and proven
+
+  anyStage = comp1 or comp2 or heat1 or heat2
+  tail = tof(tailT, anyStage, 90s)
+
+  // fan speed: high for the second stage, low otherwise and when dehumidifying
+  fanHi = run and (nCool >= 2 or nHeat >= 2) and not dehum
+  fanLo = run and not fanHi
+
+  // outdoor air: free cooling, or at least the ventilation minimum when occupied
+  damper = econD
+  if occupied then
+    damper = max(OA_MIN, econD)
+  end
+  if not proven then
+    damper = 0.0
+  end
+  damperO = int(damper * 10.0)
+
+  // compressor hour meters (a tick every hour)
+  tick = rise(blink(hourT, 30m))
+  if tick and comp1 then
+    hours[0] = hours[0] + 1
+  end
+  if tick and comp2 then
+    hours[1] = hours[1] + 1
+  end
+
+  alarm = smoke or fanFail or trip1 or trip2 or filter
+end

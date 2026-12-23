@@ -1,0 +1,150 @@
+// Two-chiller plant, optimised. Constant primary flow: each chiller has its
+// own chilled water pump and condenser water pump, and one cooling tower.
+// - chilled water temperature reset by trim & respond from the air
+//   handlers' valve requests: as warm as the worst coil allows (each 1 C
+//   warmer saves roughly 2-3 % of chiller energy);
+// - staging on the measured plant load: the second chiller starts above
+//   90 % of one, and stops when both run below 40 % (one chiller at 80 % is
+//   more efficient than two at 40 %; check your chillers' part-load curve);
+// - the lead chiller is the one with fewer run hours (kept through power
+//   cuts), and a faulted chiller hands over to the other at once;
+// - condenser water reset: the tower aims for outdoor wet bulb + approach,
+//   within what the chillers accept; a bypass valve protects a cold start;
+// - pumps start 30 s before their chiller and run on 3 min after it;
+//   anti-short-cycle timers (15 min on, 10 min off; after a power cut a
+//   chiller also waits 10 min before it starts); low-flow and fault alarms.
+// Uses the HVAC library. Compare with the simpler `chiller` example.
+program chiller2
+cycle 500ms
+
+input  enable  : bool @ DI0      // plant enable (schedule or BMS)
+input  fault1  : bool @ DI1      // chiller 1 fault (from its own controller)
+input  fault2  : bool @ DI2      // chiller 2 fault
+input  flowOk  : bool @ DI3      // chilled water flow switch
+input  chwReq  : bool @ DI4      // an air handler's cooling valve is over 95 % open
+input  supRaw  : int  @ AI0      // chilled water supply, tenths of a degree C
+input  retRaw  : int  @ AI1      // chilled water return
+input  cwsRaw  : int  @ AI2      // condenser water supply (leaving the tower)
+input  wbRaw   : int  @ AI3      // outdoor wet bulb, 0..1000 = -40..+60 C
+output ch1     : bool @ DO0      // chiller enables
+output ch2     : bool @ DO1
+output chwp1   : bool @ DO2      // chilled water pumps
+output chwp2   : bool @ DO3
+output cwp1    : bool @ DO4      // condenser water pumps
+output cwp2    : bool @ DO5
+output tower   : bool @ DO6      // cooling tower fan enable
+output alarm   : bool @ DO7
+output spOut   : int  @ AO0      // chilled water setpoint to the chillers, tenths of C
+output towerV  : int  @ AO1      // tower fan speed, 0..1000 = 0..100 %
+output bypassV : int  @ AO2      // tower bypass valve (open = water skips the tower)
+
+const  CAP      = 500.0          // kW per chiller
+const  FLOW     = 24.0           // chilled water per running chiller, L/s
+const  CHW_MIN  = 6.0            // chilled water reset range, C
+const  CHW_MAX  = 10.0
+const  APPROACH = 4.0            // tower approach to wet bulb, K
+const  CW_MIN   = 20.0           // condenser water range the chillers accept, C
+const  CW_MAX   = 29.5
+
+retain var hours : int[2]        // chiller run hours
+
+var    sup, ret, cws, wb, sp, cwSp, load, plr, fan, byp : float
+var    k, extra, nMax, lead, running : int
+var    ok1, ok2, want1, want2, pump1, pump2, ready1, ready2 : bool
+var    tooWarm, noFlow, anyPump, fanOn, tick : bool
+timer  warmT, flowT, p1T, p2T, r1T, r2T, hourT
+
+loop
+  sup = lag(float(supRaw) / 10.0, 10s)
+  ret = lag(float(retRaw) / 10.0, 10s)
+  cws = lag(float(cwsRaw) / 10.0, 10s)
+  wb = lag(float(wbRaw) / 10.0 - 40.0, 60s)
+  ok1 = not fault1
+  ok2 = not fault2
+
+  // 1. chilled water setpoint: start at 7 C; every 5 min 0.2 C warmer while no
+  //    air handler asks, 0.3 C colder when one does
+  sp = trim_respond(enable, int(chwReq), 7.0, CHW_MIN, CHW_MAX, 0.2, -0.3, -0.3, 0, 5m)
+  spOut = int(sp * 10.0)
+
+  // 2. load as a share of the running chillers' capacity
+  running = int(ch1) + int(ch2)
+  load = chw_kw(FLOW * float(max(running, 1)), ret, sup)
+  plr = 100.0 * load / (float(max(running, 1)) * CAP)
+  tooWarm = ton(warmT, running > 0 and sup > sp + 1.5, 10m)
+  if tooWarm then
+    plr = 100.0                       // can't hold the setpoint: counts as full load
+  end
+  if running < k then
+    plr = 65.0                        // a chiller is still starting: hold the count
+  end
+
+  // lead: the healthy chiller with fewer hours, chosen while the plant is off
+  // (or when the lead has run a week longer than the other)
+  if not ok1 then
+    lead = 1
+  elsif not ok2 then
+    lead = 0
+  elsif k == 0 or hours[lead] > hours[1 - lead] + 168 then
+    lead = 0
+    if hours[1] < hours[0] then
+      lead = 1
+    end
+  end
+
+  // staging: the lead runs while enabled; a second one if both are healthy
+  nMax = 0
+  if enable and ok1 and ok2 then
+    nMax = 1
+  end
+  extra = stage(plr, nMax, 90.0, 40.0, 10m)
+  k = 0
+  if enable and (ok1 or ok2) then
+    k = 1 + extra
+  end
+  want1 = seq_on(0, k, lead, 2) and ok1
+  want2 = seq_on(1, k, lead, 2) and ok2
+
+  // 3. pumps first, run-on afterwards; a chiller starts once its pumps have
+  //    run 30 s and the flow is proven. The pumps follow the chiller too (as
+  //    it was last scan), not only the request: minrun may keep a chiller
+  //    running for a while after it is no longer asked for.
+  pump1 = tof(p1T, want1 or ch1, 3m)
+  pump2 = tof(p2T, want2 or ch2, 3m)
+  chwp1 = pump1
+  cwp1 = pump1
+  chwp2 = pump2
+  cwp2 = pump2
+  ready1 = ton(r1T, pump1, 30s)
+  ready2 = ton(r2T, pump2, 30s)
+  noFlow = ton(flowT, (pump1 or pump2) and not flowOk, 20s)
+  // anti-short-cycle: 15 min on, 10 min off; a fault or lost flow stops a
+  // chiller at once, whatever minrun says
+  ch1 = minrun(want1 and ready1 and flowOk and not noFlow, 15m, 10m) and ok1 and flowOk
+  ch2 = minrun(want2 and ready2 and flowOk and not noFlow, 15m, 10m) and ok2 and flowOk
+
+  // 4. condenser water: wet bulb + approach, kept within the chillers' range
+  anyPump = pump1 or pump2
+  cwSp = clamp(wb + APPROACH, CW_MIN, CW_MAX)
+  fan = pid(anyPump, cwSp, cws, -10.0, 3m, 0, 0.0, 100.0)
+  fanOn = hyst(fan, 10.0, 2.0)
+  tower = anyPump and fanOn
+  towerV = 0
+  if tower then
+    towerV = int(max(fan, 20.0) * 10.0)      // VFD minimum 20 %
+  end
+  //    cold condenser water (winter start): bypass the tower until it warms up
+  byp = pid(anyPump, CW_MIN, cws, 15.0, 2m, 0, 0.0, 100.0)
+  bypassV = int(byp * 10.0)
+
+  // run hours (a tick every hour)
+  tick = rise(blink(hourT, 30m))
+  if tick and ch1 then
+    hours[0] = hours[0] + 1
+  end
+  if tick and ch2 then
+    hours[1] = hours[1] + 1
+  end
+
+  alarm = fault1 or fault2 or noFlow or (tooWarm and extra >= nMax)
+end

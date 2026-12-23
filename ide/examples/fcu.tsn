@@ -1,0 +1,120 @@
+// Four-pipe fan coil unit with a three-speed fan, optimised for energy:
+// - zone modes as in ASHRAE Guideline 36: occupied, occupied-standby (the
+//   schedule says occupied but the occupancy sensor has seen nobody for
+//   15 min: wider dead band, fan off when nothing is needed), unoccupied
+//   (setback) and window open (frost protection only);
+// - a dead band so heating and cooling never fight;
+// - the fan speed follows the load, with hysteresis so the relays don't
+//   chatter, and runs on for 2 min to use the heat or cold left in the coil;
+// - the room's setpoint knob is limited to +/- 2 C;
+// - cooling stops when the condensate pan is full, and is limited so the
+//   discharge air stays above 12 C (no cold draughts or sweating grilles).
+// Uses the HVAC library.
+program fcu
+cycle 500ms
+
+input  sched    : bool @ DI0     // occupied hours, from the schedule
+input  present  : bool @ DI1     // occupancy sensor: someone is in the room
+input  window   : bool @ DI2     // window contact: true = open
+input  drain    : bool @ DI3     // condensate float switch: true = pan full
+input  rtRaw    : int  @ AI0     // room temperature, tenths of a degree C
+input  adjRaw   : int  @ AI1     // setpoint knob, 0..1000 = -2..+2 C
+input  datRaw   : int  @ AI2     // discharge air temperature, tenths of a degree C
+output fan1     : bool @ DO0     // fan speed 1 (low)
+output fan2     : bool @ DO1     // fan speed 2
+output fan3     : bool @ DO2     // fan speed 3 (high); one speed relay at a time
+output alarm    : bool @ DO3
+output heatV    : int  @ AO0     // heating valve, 0..1000 = 0..100 %
+output coolV    : int  @ AO1     // cooling valve
+
+const  BASE       = 22.0         // middle of the dead band, C
+const  BAND_OCC   = 1.0          // occupied: heat below 21 C, cool above 23 C
+const  BAND_STBY  = 2.0          // standby: 20 C and 24 C
+const  UNOCC_HEAT = 16.0
+const  UNOCC_COOL = 28.0
+const  FROST      = 8.0          // window open: heat only below 8 C
+
+const  UNOCC = 0
+const  STBY  = 1
+const  OCC   = 2
+const  OPEN  = 3
+
+var    rt, adj, dat, spH, spC, h, c, cLim, load : float
+var    mode, speed : int
+var    vacant, panFull, s1, s2, s3, tail, tooFar : bool
+timer  vacT, panT, tailT, farT
+
+loop
+  rt = lag(float(rtRaw) / 10.0, 20s)
+  adj = clamp(float(adjRaw) / 250.0 - 2.0, -2.0, 2.0)
+  dat = lag(float(datRaw) / 10.0, 5s)
+  vacant = ton(vacT, not present, 15m)          // nobody seen for 15 min
+  panFull = ton(panT, drain, 5s)                // debounced float switch
+
+  if window then
+    mode = OPEN
+  elsif not sched then
+    mode = UNOCC
+  elsif vacant then
+    mode = STBY
+  else
+    mode = OCC
+  end
+
+  switch mode
+  case OCC:
+    spH = BASE + adj - BAND_OCC
+    spC = BASE + adj + BAND_OCC
+  case STBY:
+    spH = BASE + adj - BAND_STBY
+    spC = BASE + adj + BAND_STBY
+  case UNOCC:
+    spH = UNOCC_HEAT
+    spC = UNOCC_COOL
+  else
+    spH = FROST
+    spC = 99.0                                  // no cooling with the window open
+  end
+
+  // PI loops, 0..100 % each
+  h = pid(true, spH, rt, 30.0, 8m, 0, 0.0, 100.0)
+  c = pid(not panFull, spC, rt, -30.0, 8m, 0, 0.0, 100.0)
+  // discharge air low limit: close the cooling valve as the air nears 12 C
+  cLim = 100.0 - pid(true, 13.0, dat, 25.0, 1m, 0, 0.0, 100.0)
+  c = min(c, cLim)
+  if h > 0.0 then
+    c = 0.0                                     // never both
+  end
+
+  // fan speed from the larger demand; occupied keeps speed 1 for ventilation
+  load = max(h, c)
+  s1 = hyst(load, 5.0, 1.0)
+  s2 = hyst(load, 40.0, 30.0)
+  s3 = hyst(load, 75.0, 65.0)
+  tail = tof(tailT, s1, 2m)                     // run-on after the valves close
+  speed = 0
+  if s1 or tail or mode == OCC then
+    speed = 1
+  end
+  if s2 then
+    speed = 2
+  end
+  if s3 then
+    speed = 3
+  end
+  fan1 = speed == 1
+  fan2 = speed == 2
+  fan3 = speed == 3
+
+  // valves only with the fan running
+  if speed == 0 then
+    h = 0.0
+    c = 0.0
+  end
+  heatV = int(h * 10.0)
+  coolV = int(c * 10.0)
+
+  // alarm: pan full, or an occupied room 2 C outside its band for an hour
+  tooFar = ton(farT, mode == OCC and (rt < spH - 2.0 or rt > spC + 2.0), 60m)
+  alarm = panFull or tooFar
+end

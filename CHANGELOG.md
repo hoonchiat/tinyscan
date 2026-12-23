@@ -4,6 +4,18 @@
 
 In development; not released yet. The latest release is 1.2.1.
 
+**Examples**
+- Four optimised HVAC examples: `ahu_opt` (VAV air handler with static
+  pressure and supply air trim & respond, demand-controlled ventilation and
+  economizer), `rtu` (rooftop unit: DX and gas stages, economizer first,
+  lockouts, two-speed fan, dehumidification, lead/lag by run hours), `fcu`
+  (four-pipe fan coil with occupied, standby, unoccupied and window modes)
+  and `chiller2` (two chillers: chilled water reset, load-based staging,
+  lead by run hours, fault standby, condenser water reset, pump sequencing).
+  The tests run each through scenarios, check safety rules on every scan
+  (no heating with cooling, no stage without its fan, no chiller without its
+  pumps), and compare the C and JS VMs on them with power cuts.
+
 **Security**
 - CodeQL static analysis (GitHub code scanning, `security-extended`
   queries) of the C runtime and ports, the IDE and tools, and the CI

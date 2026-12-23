@@ -1,1 +1,1 @@
-["blink", "heater", "conveyor", "holiday", "fan", "pump", "ahu", "chiller", {"name": "rgb", "board": "ESP32-C6 (IDF port)"}, {"name": "yd_rgb", "board": "YD-RP2040"}]
+["blink", "heater", "conveyor", "holiday", "fan", "pump", "ahu", "chiller", "ahu_opt", "rtu", "fcu", "chiller2", {"name": "rgb", "board": "ESP32-C6 (IDF port)"}, {"name": "yd_rgb", "board": "YD-RP2040"}]
