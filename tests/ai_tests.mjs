@@ -65,6 +65,12 @@ export async function aiTests({ t, eq, ok, root }) {
     const ed = makeTools({ ...ctx, editor: { get: () => text, set: (s) => { text = s; } }, board: () => boardByName('Arduino Uno') });
     ok((await ed.call('write_editor', { source: PROG })).includes('Compiled OK on board Arduino Uno'), 'write_editor compiles on the IDE board');
     eq(await ed.call('read_editor'), PROG);
+    // names that exist on every object never reach a handler (CodeQL js/unvalidated-dynamic-method-call)
+    for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf']) {
+      let e = null;
+      try { await ed.call(name, {}); } catch (x) { e = x; }
+      ok(e instanceof ToolError && e.message === `unknown tool ${name}`, `${name}: ${e?.message}`);
+    }
   });
 
   await t('AI providers: Claude, Gemini and OpenAI requests and the tool loop (recorded API shapes)', async () => {

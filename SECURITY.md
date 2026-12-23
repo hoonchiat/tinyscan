@@ -137,7 +137,17 @@ Methods:
 - Since then: CodeQL static analysis (`security-extended` queries) of the C
   runtime and ports, the JavaScript IDE and tools, and the CI workflows, on
   every push to `main`, on pull requests and weekly. Findings appear on the
-  repository's *Security* tab under *Code scanning*.
+  repository's *Security* tab under *Code scanning*. Its first run found
+  four alerts. One was in the AI tools' dispatch (`aitools.js`): a tool
+  name was already checked against the list, but the handler was then
+  looked up on a plain object, so an inherited name such as `constructor`
+  would have reached the wrong function had the list and the handlers ever
+  disagreed. It now uses a `Map`, and the test suite tries such names. The
+  other three were `fopen()` of a command-line argument in the host tools
+  and a C test: they open the file the person running them names, so there
+  is no boundary to cross, and the firmware never opens files. That rule
+  (`cpp/path-injection`) is turned off in `.github/codeql/codeql-config.yml`,
+  with the reason.
 
 | # | Where | Finding | Fix |
 |---|---|---|---|

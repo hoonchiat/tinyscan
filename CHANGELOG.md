@@ -9,7 +9,11 @@ In development; not released yet. The latest release is 1.2.1.
   queries) of the C runtime and ports, the IDE and tools, and the CI
   workflows: on every push to `main`, on pull requests and weekly. Results
   are on the repository's *Security* tab. The action is pinned to a commit
-  like the others.
+  like the others. Its first run's four alerts are dealt with: the AI
+  tools look a tool up in a `Map`, so no name can reach an inherited
+  method such as `constructor`; the three `fopen()` alerts in the host
+  tools and a C test are not reachable by an attacker, so that rule is
+  turned off, with the reason in the config.
 - SECURITY.md covers the Raspberry Pi Pico, Pico 2 and YD-RP2040: anyone
   with their USB port can reflash them or read their flash out, even with
   the write-protect input on (BOOTSEL button, or the core's 1200-baud reset

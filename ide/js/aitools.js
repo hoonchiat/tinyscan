@@ -283,12 +283,17 @@ export function makeTools(ctx = {}) {
       return 'Written to the editor.\n' + compileText(compile(src, board), board);
     },
   };
+  const byName = new Map(list.filter((t) => Object.hasOwn(handlers, t.name)).map((t) => [t.name, handlers[t.name]]));
   return {
     list,
     async call(name, args = {}) {
       if (!list.some((t) => t.name === name)) throw new ToolError(`unknown tool ${name}`);
       if (args === null || typeof args !== 'object' || Array.isArray(args)) throw new ToolError('arguments must be an object');
-      return String(await handlers[name](args));
+      // A Map lookup, not handlers[name]: a name can only reach a handler
+      // listed above, never an inherited method such as constructor.
+      const run = byName.get(name);
+      if (typeof run !== 'function') throw new ToolError(`unknown tool ${name}`);
+      return String(await run(args));
     },
   };
 }

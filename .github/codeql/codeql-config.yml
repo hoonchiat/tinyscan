@@ -2,6 +2,14 @@
 name: TinyScan
 queries:
   - uses: security-extended   # the security queries, plus the extended set
+query-filters:
+  # cpp/path-injection flags fopen() of a command-line argument. Only the
+  # host tools (host/tsrun.c, host/tsdev.c) and the C tests open files, and
+  # they open the file named by the person running them, who can read it
+  # anyway: there is no boundary to cross. The firmware never opens files.
+  # (Reviewed December 2026; alerts #2-#4.)
+  - exclude:
+      id: cpp/path-injection
 paths-ignore:
   # third-party, vendored as published (checked against npm by the tests)
   - ide/vendor
