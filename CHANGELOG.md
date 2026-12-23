@@ -1,8 +1,10 @@
 # Changelog
 
-## 1.2.1-dev
+## 1.2.1
 
-In development; not released yet. The latest release is 1.2.0.
+2026-12-23. A fix for the AI tab's model list. Nothing else changed: the
+firmware, the language and the image format are the same as in 1.2.0, so
+boards need no update; only the IDE does.
 
 **IDE**
 - AI tab: after **↻**, the models your key can use are in a real drop-down

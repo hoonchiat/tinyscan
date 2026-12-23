@@ -1,6 +1,6 @@
 # TinyScan language reference
 
-For TinyScan 1.2.1-dev. The [user guide](USER_GUIDE.md) teaches the same step by
+For TinyScan 1.2.1. The [user guide](USER_GUIDE.md) teaches the same step by
 step.
 
 ## Program layout
