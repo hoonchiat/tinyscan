@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Packs the IDE into one self-contained HTML file: scripts, styles, examples,
-// esptool-js and the bundled firmware (ESP32-S3/C6, STM32F103, GD32F303). Open it straight from disk
+// esptool-js and the bundled firmware (ESP32, ESP32-S3/C6, STM32F103, GD32F303, Pico UF2). Open it straight from disk
 // (file://) in Chrome or Edge; no server and no internet needed.
 //
 //   node tools/build-single.mjs [--out FILE] [--no-firmware]
@@ -86,7 +86,7 @@ const walk = (dir) => readdirSync(join(ide, dir)).sort().flatMap((f) => {
 });
 // only what the IDE loads: no stray build outputs (a compiled .tsb) from a work tree
 for (const p of walk('examples').filter((f) => /\.(tsn|json)$/.test(f))) assets[p] = { t: readFileSync(join(ide, p), 'utf8') };
-if (withFirmware) for (const p of walk('firmware').filter((f) => /\.(bin|json)$/.test(f))) {
+if (withFirmware) for (const p of walk('firmware').filter((f) => /\.(bin|uf2|json)$/.test(f))) {
   assets[p] = p.endsWith('.json') ? { t: readFileSync(join(ide, p), 'utf8') } : { b: readFileSync(join(ide, p)).toString('base64') };
 }
 

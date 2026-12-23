@@ -65,7 +65,7 @@
   <div class="group device">
     <button id="btnConnect">Connect</button>
     <button id="btnUpload" class="primary" disabled>Upload</button>
-    <button id="btnFlash" title="Install the TinyScan firmware (VM) on an ESP32, ESP32-S3, ESP32-C6, STM32F103 or GD32F303 board">Flash…</button>
+    <button id="btnFlash" title="Install the TinyScan firmware (VM) on an ESP32, ESP32-S3, ESP32-C6, STM32F103, GD32F303, Raspberry Pi Pico or Pico 2 board">Flash…</button>
   </div>
 </header>
 
@@ -155,7 +155,17 @@
     <li>Click <b>Flash</b> and pick the adapter's serial port. The firmware is written, checked and started.</li>
     <li>Then set <b>BOOT0 back to 0</b>, or the board starts the bootloader again at the next reset.</li>
   </ol>
-  <label class="chk"><input type="checkbox" id="flashErase"> Erase the whole flash first (also erases the stored script; on STM32/GD32 it also removes read protection)</label>
+  <ol class="steps" id="flashStepsUf2" hidden>
+    <li>Put the board in <b>BOOTSEL</b> mode: unplug it, hold its <b>BOOTSEL</b> button, plug it in with a USB <b>data</b> cable, and let go.
+        A drive named <b id="flashDrive">RPI-RP2</b> appears.
+        If the board already runs TinyScan, tick the box below instead: the IDE restarts it into BOOTSEL.</li>
+    <li>Click <b>Save firmware</b>. The IDE checks the file and saves <b id="flashFile">tinyscan-pico.uf2</b> (usually to Downloads).</li>
+    <li>Drag that file onto the drive. The board writes it and restarts with TinyScan, and the drive goes away
+        (Windows may warn that it was removed: that is normal).</li>
+    <li>The IDE connects when the board comes back, if you have connected to it from this browser before; otherwise click <b>Connect</b> and pick its port.</li>
+  </ol>
+  <label class="chk" id="flashBootselRow" hidden><input type="checkbox" id="flashBootsel"> It already runs TinyScan: restart it into BOOTSEL first (asks for its serial port)</label>
+  <label class="chk" id="flashEraseRow"><input type="checkbox" id="flashErase"> Erase the whole flash first (also erases the stored script; on STM32/GD32 it also removes read protection)</label>
   <div class="progress"><div id="flashBar"></div></div>
   <div id="flashStep" class="muted">Ready.</div>
   <pre id="flashLog"></pre>

@@ -1,6 +1,6 @@
 # TinyScan user guide
 
-For TinyScan 1.2.1.
+For TinyScan 1.3.0-dev.
 
 This guide teaches the TinyScan language step by step, then shows how to test
 and debug programs in the IDE. For exact rules, see the
@@ -1211,11 +1211,13 @@ number, for building a fixed program into your own firmware (see
 
 ## 19. Running on a board
 
-A board needs the TinyScan firmware once. For an **ESP32-S3** or
+A board needs the TinyScan firmware once. For an **ESP32**, **ESP32-S3** or
 **ESP32-C6**, click **Flash…** in the toolbar, then **Flash**, and pick the
 board's port: the IDE installs the firmware and connects. For an
 **STM32F103** or **GD32F303**, pick the chip in the dialog, set BOOT0 to 1
-and press RESET first (the dialog lists the steps). For other boards,
+and press RESET first (the dialog lists the steps). For a **Raspberry Pi
+Pico** or **Pico 2**, pick it in the dialog and click **Save firmware**, then
+drag the file onto the board's drive in BOOTSEL mode. For other boards,
 see the [installation guide](INSTALL.md). Then:
 
 1. Select **Device** and press **Connect**, then choose the board's serial

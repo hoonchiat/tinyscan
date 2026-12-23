@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.3.0-dev
+
+In development; not released yet. The latest release is 1.2.1.
+
+**IDE**
+- **Flash…** installs TinyScan on a **Raspberry Pi Pico** (RP2040) or
+  **Pico 2** (RP2350, Arm cores) with no Arduino IDE: it saves the firmware
+  as a UF2 file (`tinyscan-pico.uf2`, `tinyscan-pico2.uf2`) to drag onto the
+  board's USB drive in BOOTSEL mode. A web page can't write to that drive
+  itself, so this is one drag. The IDE checks the file first (SHA-256 from
+  the manifest, and every UF2 block: marks, chip family, order, flash
+  addresses), can restart a Pico that already runs TinyScan into BOOTSEL
+  (Chrome or Edge; the core's 1200-baud reset), and connects when the board
+  comes back. Saving the file works in any browser.
+- The firmware is the Arduino sketch with its default pins, built by
+  `tools/build-firmware.mjs rp2040 rp2350` with arduino-cli and the
+  arduino-pico core 6.5.0; CI rebuilds it and warns if the bundled files
+  differ. The single-file IDE grows by about 500 KB.
+
 ## 1.2.1
 
 2026-12-23. A fix for the AI tab's model list. Nothing else changed: the

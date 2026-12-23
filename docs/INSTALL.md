@@ -1,6 +1,6 @@
 # TinyScan installation guide
 
-For TinyScan 1.2.1.
+For TinyScan 1.3.0-dev.
 
 Step by step: get the IDE running on your computer, then put the TinyScan
 firmware on a board so you can upload programs to it.
@@ -39,7 +39,7 @@ Contents
 ### Easiest: the single-file IDE
 
 `tinyscan-ide.html` is the whole IDE in one file, with the examples and the
-firmware for ESP32, ESP32-S3, ESP32-C6, STM32F103 and GD32F303 inside. Save it anywhere and double-click it: it opens in
+firmware for ESP32, ESP32-S3, ESP32-C6, STM32F103, GD32F303, Raspberry Pi Pico and Pico 2 inside. Save it anywhere and double-click it: it opens in
 your browser from disk, with no server, no install and no internet (only
 the optional AI assistant goes online, to the provider you choose). For
 uploading and flashing, open it in **Chrome or Edge** (if another browser is
@@ -56,7 +56,7 @@ Get it in any of these ways:
   page has `tinyscan-ide.html` as an asset of each release.
 - Build it from the code (needs Node.js): `node tools/build-single.mjs`
   writes `dist/tinyscan-ide.html`. Add `--no-firmware` for a smaller file
-  (about 500 KB instead of 1.4 MB) without **Flash…** support.
+  (about 700 KB instead of 2.5 MB) without **Flash…** support.
 
 The copy in the repository is rebuilt with each change to the IDE; it is the
 same as `dist/tinyscan-ide.html` built from that commit.
@@ -130,7 +130,8 @@ are uploaded from the IDE, with no more compiling or flashing.
 | Arduino Uno, Nano, Mega, Leonardo | Path A |
 | ESP32 (classic, e.g. DevKitC), ESP32-S3, ESP32-C6 | [Flash from the IDE](#esp32-esp32-s3-or-esp32-c6-flash-from-the-ide) (easiest, no tools), or Path B |
 | ESP32-C3 | Path B (recommended), or Path A with the ESP32 Arduino core |
-| Raspberry Pi Pico (RP2040), Pico 2 (RP2350), ESP8266 (Wemos D1 mini, NodeMCU), SAMD and other Arduino-compatible boards | Path A |
+| Raspberry Pi Pico (RP2040), Pico 2 (RP2350) | [A file from the IDE](#raspberry-pi-pico-or-pico-2-a-file-from-the-ide) (easiest, no tools), or Path A to change pins |
+| ESP8266 (Wemos D1 mini, NodeMCU), SAMD and other Arduino-compatible boards | Path A |
 | STM32F103 ("Blue Pill"), GD32F303 and their clones | [The bare-metal port](#stm32f103-or-gd32f303-the-bare-metal-port) |
 | Something else | Port the runtime yourself: see [PORTING.md](PORTING.md) |
 
@@ -177,6 +178,34 @@ tools:
    reads it back to check it, starts it and connects.
 5. Set **BOOT0 back to 0**, so the board starts TinyScan at the next power-up.
    Continue with [step 7](#7-connect-the-ide-to-the-board-and-upload).
+
+### Raspberry Pi Pico or Pico 2: a file from the IDE
+
+The IDE carries the TinyScan firmware for the Pico (RP2040) and Pico 2
+(RP2350, Arm cores) as a UF2 file: the Arduino sketch of Path A with its
+default pins, built with the arduino-pico core. The chip's boot ROM shows
+up as a USB drive and installs any UF2 file copied onto it. No Arduino IDE
+is needed, and any browser can save the file.
+
+1. In the IDE pick the board **RP2040 Pico** or **RP2350 Pico 2**, then click
+   **Flash…**. The dialog selects the same board.
+2. Put the board in **BOOTSEL** mode: unplug it, hold its **BOOTSEL** button,
+   plug it into the computer, and let go. A drive named **RPI-RP2** (Pico 2:
+   **RP2350**) appears. If the board already runs TinyScan, tick *It already
+   runs TinyScan* instead (Chrome or Edge): the IDE asks for its port and
+   restarts it into BOOTSEL.
+3. Click **Save firmware**. The IDE checks the file and saves
+   `tinyscan-pico.uf2` (Pico 2: `tinyscan-pico2.uf2`), usually to Downloads.
+4. Drag the file onto the drive. The board writes it, restarts with TinyScan
+   and the drive goes away; Windows may warn that it was removed, which is
+   normal.
+5. If you have connected to the board from this browser before, the IDE
+   connects by itself when it comes back. Otherwise click **Connect** and
+   pick its port ([step 7](#7-connect-the-ide-to-the-board-and-upload)).
+
+The pins are those of the [IO map](IO_MAP.md); programs can be up to
+4094 bytes. To change pins, use Path A. On a Pico W the LED is on the Wi-Fi
+chip, so `DO7` doesn't light it.
 
 To change pins or sizes, build `ports/stm32` yourself (only `arm-none-eabi-gcc`
 is needed) and flash it with an ST-Link, OpenOCD or `stm32flash`.
@@ -407,7 +436,7 @@ git pull
 
 Restart `node tools/serve.mjs` and reload the browser page. When the
 `runtime/` or `ports/` folders changed, rebuild and reflash the board
-firmware too (**Flash…** in the IDE for ESP32, ESP32-S3/C6 and STM32F103/GD32F303, Path A step 5, Path B
+firmware too (**Flash…** in the IDE for ESP32, ESP32-S3/C6, STM32F103/GD32F303 and the Pico, Path A step 5, Path B
 step 6), then upload your program again.
 
 ## 11. Optional: command-line tools and tests

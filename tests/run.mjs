@@ -32,6 +32,8 @@ const eq = (a, b, msg = '') => {
   if (sa !== sb) throw new Error(`${msg}\n     expected ${sb}\n     got      ${sa}`);
 };
 const ok = (c, msg) => { if (!c) throw new Error(msg); };
+const throws = (fn, re, msg = '') => { try { fn(); } catch (e) { ok(re.test(e.message), `${msg} wrong error: ${e.message}`); return; } throw new Error(`${msg} expected an error ${re}`); };
+const rejects = async (p, re, msg = '') => { try { await p; } catch (e) { ok(re.test(e.message), `${msg} wrong error: ${e.message}`); return; } throw new Error(`${msg} expected an error ${re}`); };
 
 const build = (src) => {
   const r = compile(src);
@@ -71,8 +73,8 @@ await t('bundled ESP32 firmware: manifest, image files and MD5', async () => {
   }
   const fw = join(root, 'ide', 'firmware');
   const m = JSON.parse(readFileSync(join(fw, 'manifest.json'), 'utf8'));
-  eq(Object.values(m.targets).map((x) => x.chip).sort(), ['ESP32', 'ESP32-C6', 'ESP32-S3', 'GD32F303', 'STM32F103']);
-  for (const [name, tg] of Object.entries(m.targets).filter(([, x]) => x.family !== 'stm32')) {
+  eq(Object.values(m.targets).map((x) => x.chip).sort(), ['ESP32', 'ESP32-C6', 'ESP32-S3', 'GD32F303', 'RP2040', 'RP2350', 'STM32F103']);
+  for (const [name, tg] of Object.entries(m.targets).filter(([, x]) => !x.family)) {
     // the classic ESP32's ROM loads the bootloader from 0x1000, the newer chips' from 0
     eq(tg.files.map((f) => f.offset), [name === 'esp32' ? 0x1000 : 0, 0x8000, 0x10000], `${name} offsets`);
     for (const f of tg.files) {
@@ -100,6 +102,48 @@ await t('bundled STM32/GD32 firmware: manifest and images', async () => {
     const rv = d.readUInt32LE(4);
     ok(rv & 1 && rv > 0x08000000 && rv < 0x08000000 + d.length, `${name} reset vector`);
     ok(f.size + 4096 < tg.minFlashKB * 1024, `${name} fits`);
+  }
+});
+
+await t('bundled Pico and Pico 2 firmware: UF2 files for the boot ROM drive', async () => {
+  const { parseUf2, loadUf2, checkUf2Target, UF2 } = await import('../ide/js/uf2.js');
+  const fw = join(root, 'ide', 'firmware');
+  const m = JSON.parse(readFileSync(join(fw, 'manifest.json'), 'utf8'));
+  const local = async (u) => new Response(readFileSync(join(root, 'ide', u)));
+  for (const [name, family, fileName] of [['rp2040', 0xe48bff56, 'tinyscan-pico.uf2'], ['rp2350', 0xe48bff59, 'tinyscan-pico2.uf2']]) {
+    const tg = m.targets[name];
+    checkUf2Target(tg);
+    eq([tg.uf2Family, tg.fileName, tg.core], [family, fileName, 'rp2040:rp2040@6.5.0'], `${name} manifest`);
+    const { data, info } = await loadUf2(m, name, { f: local });
+    // the sketch from the start of flash, well below the 8 retain sectors
+    // under the core's file system at the end of the 2 MB (4 MB) flash
+    eq(info.start, 0x10000000, `${name} starts at flash`);
+    ok(info.end - info.start > 32 * 1024 && info.end < 0x10000000 + 1024 * 1024, `${name} size ${info.end - info.start}`);
+    // the Arm vector table: stack pointer in RAM, reset handler in flash (Thumb);
+    // the RP2040's image starts with its 256-byte second-stage boot loader
+    const blocks = [];
+    for (let o = 0; o < data.length; o += 512) {
+      const v = new DataView(data.buffer, data.byteOffset + o, 512);
+      if (v.getUint32(28, true) === family) blocks.push({ addr: v.getUint32(12, true), d: data.subarray(o + 32, o + 32 + v.getUint32(16, true)) });
+    }
+    const vt = blocks.find((b) => b.addr === (name === 'rp2040' ? 0x10000100 : 0x10000000)).d;
+    const dv = new DataView(vt.buffer, vt.byteOffset, 8);
+    ok(dv.getUint32(0, true) >>> 28 === 2, `${name} stack pointer in RAM (0x${dv.getUint32(0, true).toString(16)})`);
+    const rv = dv.getUint32(4, true);
+    ok(rv & 1 && rv > 0x10000000 && rv < info.end, `${name} reset vector`);
+    // a damaged or swapped file is refused before it is offered
+    const bad = (mut, why) => { const d = Uint8Array.from(data); mut(d, new DataView(d.buffer)); throws(() => parseUf2(d, family), why); };
+    bad((d) => { d[512] ^= 1; }, /no UF2 marks/);
+    bad((d, v) => { v.setUint32(name === 'rp2040' ? 28 : 540, 0xe48bff56 ^ 1, true); }, /another (chip|family)/);
+    bad((d, v) => { v.setUint32(d.length - 512 + 20, 9999, true); }, /out of sequence/);
+    bad((d, v) => { v.setUint32(d.length - 512 + 12, 0x20000000, true); }, /outside flash|overlaps/);
+    throws(() => parseUf2(data.subarray(0, 1000), family), /whole number/);
+    throws(() => parseUf2(data, family === 0xe48bff56 ? 0xe48bff59 : 0xe48bff56), /another chip/);
+    const wrong = structuredClone(m); wrong.targets[name].files[0].sha256 = '0'.repeat(64);
+    await rejects(loadUf2(wrong, name, { f: local }), /SHA-256/);
+    const evil = structuredClone(m); evil.targets[name].files[0].path = '../index.html';
+    await rejects(loadUf2(evil, name, { f: local }), /bad UF2 entry/);
+    eq(UF2.ABSOLUTE === family, false);
   }
 });
 
@@ -216,7 +260,7 @@ await t('single-file IDE build embeds everything', () => {
   for (const m of html.matchAll(/<script(?: type="module")?>([\s\S]*?)<\/script>/g)) {
     ok(csp.includes(`'sha256-${createHash('sha256').update(m[1], 'utf8').digest('base64')}'`), 'inline script hash in the CSP');
   }
-  for (const f of ['examples/rgb.tsn', 'firmware/manifest.json', 'firmware/esp32s3/tinyscan_esp.bin', 'firmware/esp32c6/bootloader.bin', 'firmware/esp32/tinyscan_esp.bin', 'firmware/stm32f103/tinyscan.bin', 'firmware/gd32f303/tinyscan.bin']) ok(html.includes(JSON.stringify(f)), `embeds ${f}`);
+  for (const f of ['examples/rgb.tsn', 'firmware/manifest.json', 'firmware/esp32s3/tinyscan_esp.bin', 'firmware/esp32c6/bootloader.bin', 'firmware/esp32/tinyscan_esp.bin', 'firmware/stm32f103/tinyscan.bin', 'firmware/gd32f303/tinyscan.bin', 'firmware/rp2040/tinyscan.uf2', 'firmware/rp2350/tinyscan.uf2']) ok(html.includes(JSON.stringify(f)), `embeds ${f}`);
 });
 
 await t('serial link: disconnect closes the port; flasher refuses an open port', async () => {

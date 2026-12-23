@@ -3,7 +3,7 @@
 A small, non-object-oriented scripting language for microcontrollers, plus a
 browser IDE to write, simulate, debug and download programs.
 
-**Version 1.2.1** · [what's in it](CHANGELOG.md)
+**Version 1.3.0-dev** (in development; latest release: 1.2.1) · [what's in it](CHANGELOG.md)
 
 Programs work like a PLC **scan cycle**. You choose a fixed interval
 (`cycle 50ms`), and every interval the device:
@@ -83,7 +83,9 @@ prebuilt firmware (`ide/firmware/`) and installs it over USB with Espressif's
 esptool-js. For the ESP32-C3, build and flash the ESP-IDF port: see
 [ports/esp-idf](ports/esp-idf/README.md). **Flash…** also installs the
 STM32F103 and GD32F303 firmware, through the chip's serial bootloader and a
-USB-serial adapter: see [ports/stm32](ports/stm32/README.md).
+USB-serial adapter: see [ports/stm32](ports/stm32/README.md). For a
+Raspberry Pi Pico or Pico 2 it saves the firmware as a UF2 file to drag onto
+the board's USB drive (BOOTSEL mode).
 
 For Arduino-compatible boards (Uno, Nano, Mega, ESP8266, Raspberry Pi Pico and Pico 2 …),
 flash `runtime/examples/tinyscan_basic/tinyscan_basic.ino`

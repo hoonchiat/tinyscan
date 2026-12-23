@@ -217,6 +217,7 @@ dialog#flashDlg::backdrop { background: rgba(0,0,0,.55); }
 #flashDlg .steps { margin: 6px 0 10px; padding-left: 20px; line-height: 1.5; }
 #flashDlg .row { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
 #flashDlg .chk { display: flex; gap: 6px; align-items: center; margin: 8px 0; }
+#flashDlg .chk[hidden] { display: none; }
 #flashDlg .progress { height: 8px; background: var(--code-bg); border: 1px solid var(--line2); border-radius: 4px; overflow: hidden; margin: 10px 0 4px; }
 #flashBar { height: 100%; width: 0; background: var(--accent); transition: width .15s; }
 #flashBar.ok { background: var(--ok); } #flashBar.bad { background: var(--err); }

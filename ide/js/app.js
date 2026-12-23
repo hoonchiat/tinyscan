@@ -327,18 +327,20 @@ let flashing = false;
 async function flashOpen() {
   const dlg = $('#flashDlg');
   if (!dlg.open) dlg.showModal();
-  if (!serialSupported()) { flashStep('Web Serial is not available. Use Chrome or Edge, from https:// or http://localhost.', 'bad'); $('#flashGo').disabled = true; return; }
   try {
     flasher ??= await import('./flasher.js');
     manifest ??= await flasher.loadManifest();
     const stm = Object.entries(manifest.targets).filter(([, t]) => t.family === 'stm32');
+    const pico = Object.entries(manifest.targets).filter(([, t]) => t.family === 'uf2');
     const esp = flasher.supportedChips(manifest);
     const sel = $('#flashTarget'), was = sel.value;
     sel.replaceChildren();
     if (esp.length) sel.append(new Option(`${esp.join(' or ')} (detected automatically)`, 'esp'));
     for (const [k, t] of stm) sel.append(new Option(`${t.chip} (through its serial bootloader)`, k));
+    for (const [k, t] of pico) sel.append(new Option(`${t.board}, ${t.chip} (a file for its USB drive)`, k));
     // start with the chip of the board selected in the IDE
-    const want = /^GD32F303/.test(S.board.name) ? 'gd32f303' : /^STM32F103/.test(S.board.name) ? 'stm32f103' : null;
+    const want = /^GD32F303/.test(S.board.name) ? 'gd32f303' : /^STM32F103/.test(S.board.name) ? 'stm32f103'
+      : /^RP2040/.test(S.board.name) ? 'rp2040' : /^RP2350/.test(S.board.name) ? 'rp2350' : null;
     sel.value = was && !want ? was : (want && manifest.targets[want] ? want : sel.options[0]?.value);
     flashTargetChanged();
   } catch (e) {
@@ -347,12 +349,24 @@ async function flashOpen() {
   }
 }
 
-const flashIsStm = () => manifest?.targets[$('#flashTarget').value]?.family === 'stm32';
+const flashFamily = () => manifest?.targets[$('#flashTarget').value]?.family;
+const flashIsStm = () => flashFamily() === 'stm32';
 function flashTargetChanged() {
-  $('#flashStepsEsp').hidden = flashIsStm();
-  $('#flashStepsStm').hidden = !flashIsStm();
-  const all = Object.values(manifest.targets).map((t) => t.chip);
-  const m = flashIsStm() ? manifest.targets[$('#flashTarget').value] : manifest;
+  const fam = flashFamily(), t = manifest.targets[$('#flashTarget').value];
+  $('#flashStepsEsp').hidden = !!fam;
+  $('#flashStepsStm').hidden = fam !== 'stm32';
+  $('#flashStepsUf2').hidden = fam !== 'uf2';
+  $('#flashBootselRow').hidden = fam !== 'uf2' || !serialSupported();
+  // only the Pico's file can be saved without Web Serial (Firefox, Safari)
+  const noSerial = !serialSupported() && fam !== 'uf2';
+  $('#flashGo').disabled = noSerial;
+  if (noSerial) flashStep('Web Serial is not available. Use Chrome or Edge, from https:// or http://localhost.', 'bad');
+  else if (!flashing) flashStep('Ready.', '');
+  $('#flashEraseRow').hidden = fam === 'uf2';
+  $('#flashGo').textContent = fam === 'uf2' ? 'Save firmware' : 'Flash';
+  if (fam === 'uf2') { $('#flashDrive').textContent = t.drive; $('#flashFile').textContent = t.fileName; }
+  const all = [...new Set(Object.values(manifest.targets).map((x) => x.chip))];
+  const m = fam ? t : manifest;
   const v = m.baseCommit ? ` · this firmware was built from commit ${m.baseCommit}${m.built ? ` on ${m.built.slice(0, 10)}` : ''}` : '';
   $('#flashChips').textContent = `Supported chips: ${all.join(', ')}${v}`;
 }
@@ -368,8 +382,73 @@ function flashLog(text) {
   el.scrollTop = el.scrollHeight;
 }
 
+// Raspberry Pi Pico / Pico 2: check the UF2 file and save it; the person
+// drags it onto the boot ROM's drive. Optionally restart a Pico that runs
+// TinyScan into BOOTSEL first, and connect when it comes back.
+async function flashUf2() {
+  const target = $('#flashTarget').value, t = manifest.targets[target];
+  const uf2 = await import('./uf2.js');
+  let bootPort = null;
+  if ($('#flashBootsel').checked && serialSupported()) {
+    try { bootPort = await navigator.serial.requestPort(); } catch { return; } // picker cancelled
+  }
+  flashing = true;
+  $('#flashGo').disabled = true;
+  $('#flashLog').textContent = '';
+  $('#flashBar').style.width = '0';
+  flashStep('Checking the firmware file…', '');
+  let watch = null;
+  try {
+    const { data, info } = await uf2.loadUf2(manifest, target);
+    flashLog(`${t.files[0].path}: ${info.blocks} blocks, flash 0x${info.start.toString(16)}–0x${info.end.toString(16)} (${((info.end - info.start) / 1024).toFixed(0)} KB), SHA-256 checked`);
+    if (bootPort) {
+      if (S.dev) { await S.dev.disconnect(); devGone(); }
+      flashStep('Restarting the board into BOOTSEL…');
+      await uf2.rebootToBootsel(bootPort);
+      flashLog(`asked the board to restart into BOOTSEL: the ${t.drive} drive should appear in a few seconds`);
+    }
+    // the ports there are now: the board, flashed, comes back as a new one
+    const before = serialSupported() ? new Set(await navigator.serial.getPorts()) : null;
+    uf2.saveFile(data, t.fileName);
+    $('#flashBar').style.width = '100%';
+    flashStep(`Saved ${t.fileName}. Drag it onto the ${t.drive} drive${before ? '; the IDE connects when the board restarts with TinyScan' : ''}.`, 'ok');
+    flashLog(`saved ${t.fileName} (${data.length} bytes)`);
+    if (before) watch = waitForNewPico(before);
+  } catch (e) {
+    flashLog(`error: ${e.message ?? e}`);
+    flashStep(`Failed: ${e.message ?? e}.${bootPort ? ' Put the board in BOOTSEL mode with its button instead (step 1).' : ''}`, 'bad');
+  } finally {
+    flashing = false;
+    $('#flashGo').disabled = false;
+  }
+  const port = await watch;
+  if (port && !S.dev) {
+    flashLog('the board is back as a serial port: connecting');
+    await devConnect(port);
+    if (S.dev) flashStep(`Done: TinyScan runs on the ${t.board}, and the IDE is connected.`, 'ok');
+  }
+}
+
+// A Raspberry Pi (USB vendor 0x2E8A) serial port the IDE may use that was not
+// there before: the board, restarted with the new firmware. Only ports the
+// person allowed earlier are visible; gives up after 3 minutes or when the
+// dialog closes.
+async function waitForNewPico(before) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < 180000 && $('#flashDlg').open) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const ports = await navigator.serial.getPorts();
+    // forget a port that went away (the board went into BOOTSEL), so its return counts
+    for (const p of before) if (!ports.includes(p)) before.delete(p);
+    const fresh = !S.dev && ports.find((p) => !before.has(p) && p.getInfo().usbVendorId === 0x2e8a && !p.readable);
+    if (fresh) { await new Promise((r) => setTimeout(r, 1000)); return fresh; } // let it boot
+  }
+  return null;
+}
+
 async function flashGo() {
   if (flashing || !manifest) return;
+  if (flashFamily() === 'uf2') return flashUf2();
   let port;
   try { port = await navigator.serial.requestPort(); } catch { return; } // user cancelled the picker
   flashing = true;

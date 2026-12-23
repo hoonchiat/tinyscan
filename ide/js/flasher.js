@@ -12,7 +12,7 @@ export async function loadManifest(base = 'firmware/') {
 
 // ESP32 targets (flashed with esptool-js); the STM32/GD32 ones (family
 // 'stm32') are flashed by stmflash.js
-const espTargets = (manifest) => Object.entries(manifest.targets).filter(([, t]) => t.family !== 'stm32');
+const espTargets = (manifest) => Object.entries(manifest.targets).filter(([, t]) => !t.family);
 export const supportedChips = (manifest) => espTargets(manifest).map(([, t]) => t.chip);
 
 /**
