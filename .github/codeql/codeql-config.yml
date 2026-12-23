@@ -1,0 +1,13 @@
+# CodeQL code scanning (.github/workflows/codeql.yml): what is analysed.
+name: TinyScan
+queries:
+  - uses: security-extended   # the security queries, plus the extended set
+paths-ignore:
+  # third-party, vendored as published (checked against npm by the tests)
+  - ide/vendor
+  # generated: the single-file IDE is built from ide/ (analysed there)
+  - tinyscan-ide.html
+  - dist
+  # tests feed hostile input on purpose (JavaScript only: for C, CodeQL
+  # analyses everything the build compiles, the C tests included)
+  - tests

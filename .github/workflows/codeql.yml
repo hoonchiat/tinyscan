@@ -1,0 +1,54 @@
+name: codeql
+# Static analysis (GitHub CodeQL) of the C runtime and ports, the IDE and
+# tools (JavaScript), and these workflows. Findings appear under the
+# repository's Security tab → Code scanning. Runs on every push to main, on
+# pull requests, and weekly, so new queries also look at unchanged code.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 4 * * 1'
+# Read-only by default; only the analysis job may upload its results.
+permissions:
+  contents: read
+jobs:
+  analyze:
+    name: analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: c-cpp
+            build-mode: manual
+          - language: javascript-typescript
+            build-mode: none
+          - language: actions
+            build-mode: none
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config-file: ./.github/codeql/codeql-config.yml
+      - name: Build the C code CodeQL watches (runtime, host tools, flash log, sketch, STM32 port)
+        if: matrix.language == 'c-cpp'
+        run: |
+          sudo apt-get install -y -q gcc-arm-none-eabi
+          make -C host
+          # the shared flash log and the Arduino sketch's flash and retain code, as the tests build them
+          cc -std=c99 -O2 -DRT_MAPPED -Iruntime/src tests/c/retain_log_test.c runtime/src/tinyscan_vm.c -lm -o /tmp/rlt
+          cc -std=c99 -O2 -Iruntime/src tests/c/retain_delay_test.c runtime/src/ts_runtime.c runtime/src/tinyscan_vm.c -lm -o /tmp/rdt
+          cc -std=c99 -O2 -c -Iruntime/src runtime/src/tinyscan_vm.c -o /tmp/vm.o
+          cc -std=c99 -O2 -c -Iruntime/src runtime/src/ts_runtime.c -o /tmp/rt.o
+          c++ -std=c++11 -O2 -DARDUINO_ARCH_ESP8266 -DE2END=4095 -Itests/c/arduino -Iruntime/src tests/c/sketch_flash_test.cpp /tmp/vm.o /tmp/rt.o -o /tmp/sft
+          # the bare-metal port (Cortex-M)
+          make -C ports/stm32 TARGET=stm32f103
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}

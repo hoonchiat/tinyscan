@@ -4,6 +4,19 @@
 
 In development; not released yet. The latest release is 1.2.1.
 
+**Security**
+- CodeQL static analysis (GitHub code scanning, `security-extended`
+  queries) of the C runtime and ports, the IDE and tools, and the CI
+  workflows: on every push to `main`, on pull requests and weekly. Results
+  are on the repository's *Security* tab. The action is pinned to a commit
+  like the others.
+- SECURITY.md covers the Raspberry Pi Pico, Pico 2 and YD-RP2040: anyone
+  with their USB port can reflash them or read their flash out, even with
+  the write-protect input on (BOOTSEL button, or the core's 1200-baud reset
+  with no button at all), so on these boards the USB port must stay inside
+  the enclosure. Also: the RP2350's secure boot, the UF2 checks, and the
+  1.2 code review's findings.
+
 **IDE**
 - **Flash…** installs TinyScan on a **Raspberry Pi Pico** (RP2040) or
   **Pico 2** (RP2350, Arm cores) with no Arduino IDE: it saves the firmware
