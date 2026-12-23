@@ -97,6 +97,43 @@ export async function rebootToBootsel(port) {
   }
 }
 
+/**
+ * Save the bytes where the person chooses, ideally straight onto the board's
+ * drive: the browser's save window (Chrome, Edge), which reopens in the same
+ * folder next time (id). Must run soon after a click. Without that window
+ * (Firefox, Safari) the file is downloaded instead. Returns 'written',
+ * 'gone' (written, then the drive went away while the browser finished: the
+ * board restarting with the new firmware), 'downloaded' or 'cancelled'.
+ */
+export async function saveToPlace(data, name, win = globalThis) {
+  if (typeof win.showSaveFilePicker !== 'function') { saveFile(data, name, win.document); return 'downloaded'; }
+  let handle;
+  try {
+    handle = await win.showSaveFilePicker({
+      id: 'tinyscan-uf2', suggestedName: name,
+      types: [{ description: 'UF2 firmware', accept: { 'application/octet-stream': ['.uf2'] } }],
+    });
+  } catch (e) {
+    if (e?.name === 'AbortError') return 'cancelled';
+    saveFile(data, name, win.document); // e.g. the click was too long ago
+    return 'downloaded';
+  }
+  const w = await handle.createWritable();
+  let written = false;
+  try {
+    await w.write(data);
+    written = true;
+    await w.close(); // the browser writes a temporary file, then renames it
+    return 'written';
+  } catch (e) {
+    // The boot ROM takes UF2 blocks whatever the file is called: once all are
+    // written it restarts, and the drive can vanish before the rename.
+    if (written) return 'gone';
+    await w.abort?.().catch(() => {});
+    throw e;
+  }
+}
+
 /** Offer the bytes as a file download. */
 export function saveFile(data, name, doc = document) {
   const url = URL.createObjectURL(new Blob([data], { type: 'application/octet-stream' }));

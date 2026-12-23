@@ -191,15 +191,18 @@ is needed, and any browser can save the file.
    **YD-RP2040**, then click **Flash…**. The dialog selects the same board.
 2. Put the board in **BOOTSEL** mode: unplug it, hold its **BOOTSEL** button,
    plug it into the computer, and let go. A drive named **RPI-RP2** (Pico 2:
-   **RP2350**) appears. If the board already runs TinyScan, tick *It already
-   runs TinyScan* instead (Chrome or Edge): the IDE asks for its port and
+   **RP2350**) appears. If the board already runs TinyScan, click **Restart
+   into BOOTSEL…** instead (Chrome or Edge) and pick its port: the IDE
    restarts it into BOOTSEL.
-3. Click **Save firmware**. The IDE checks the file and saves
-   `tinyscan-pico.uf2` (Pico 2: `tinyscan-pico2.uf2`, YD-RP2040:
-   `tinyscan-yd-rp2040.uf2`), usually to Downloads.
-4. Drag the file onto the drive. The board writes it, restarts with TinyScan
-   and the drive goes away; Windows may warn that it was removed, which is
-   normal.
+3. Click **Save firmware**. The IDE checks the file (`tinyscan-pico.uf2`;
+   Pico 2: `tinyscan-pico2.uf2`, YD-RP2040: `tinyscan-yd-rp2040.uf2`), then
+   Chrome or Edge asks where to save it: choose the **RPI-RP2** drive. The
+   board writes the file, restarts with TinyScan and the drive goes away;
+   Windows may say it was removed, which is normal. The next time, the
+   window opens on the same drive. A web page can't find the drive by
+   itself: browsers don't let pages see your drives.
+4. In a browser without that window (Firefox, Safari) the file goes to your
+   downloads: drag it onto the drive.
 5. If you have connected to the board from this browser before, the IDE
    connects by itself when it comes back. Otherwise click **Connect** and
    pick its port ([step 7](#7-connect-the-ide-to-the-board-and-upload)).

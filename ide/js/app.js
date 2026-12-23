@@ -364,7 +364,11 @@ function flashTargetChanged() {
   else if (!flashing) flashStep('Ready.', '');
   $('#flashEraseRow').hidden = fam === 'uf2';
   $('#flashGo').textContent = fam === 'uf2' ? 'Save firmware' : 'Flash';
-  if (fam === 'uf2') { $('#flashDrive').textContent = t.drive; $('#flashFile').textContent = t.fileName; }
+  if (fam === 'uf2') {
+    $('#flashDrive').textContent = t.drive;
+    for (const el of document.querySelectorAll('.flashDrive2')) el.textContent = t.drive;
+    $('#flashFile').textContent = t.fileName;
+  }
   const all = [...new Set(Object.values(manifest.targets).map((x) => x.chip))];
   const m = fam ? t : manifest;
   const v = m.baseCommit ? ` · this firmware was built from commit ${m.baseCommit}${m.built ? ` on ${m.built.slice(0, 10)}` : ''}` : '';
@@ -385,38 +389,58 @@ function flashLog(text) {
 // Raspberry Pi Pico / Pico 2: check the UF2 file and save it; the person
 // drags it onto the boot ROM's drive. Optionally restart a Pico that runs
 // TinyScan into BOOTSEL first, and connect when it comes back.
+async function flashBootsel() {
+  if (flashing || !serialSupported()) return;
+  const t = manifest.targets[$('#flashTarget').value];
+  let port;
+  try { port = await navigator.serial.requestPort(); } catch { return; } // picker cancelled
+  flashing = true;
+  $('#flashGo').disabled = true; $('#flashBootsel').disabled = true;
+  try {
+    if (S.dev) { await S.dev.disconnect(); devGone(); }
+    flashStep('Restarting the board into BOOTSEL…', '');
+    const uf2 = await import('./uf2.js');
+    await uf2.rebootToBootsel(port);
+    flashLog(`asked the board to restart into BOOTSEL: the ${t.drive} drive should appear in a few seconds`);
+    flashStep(`The board is restarting into BOOTSEL. When the ${t.drive} drive appears, click Save firmware.`, '');
+  } catch (e) {
+    flashLog(`error: ${e.message ?? e}`);
+    flashStep(`Could not restart it: ${e.message ?? e}. Put the board in BOOTSEL mode with its button instead (step 1).`, 'bad');
+  } finally {
+    flashing = false;
+    $('#flashGo').disabled = false; $('#flashBootsel').disabled = false;
+  }
+}
+
 async function flashUf2() {
   const target = $('#flashTarget').value, t = manifest.targets[target];
   const uf2 = await import('./uf2.js');
-  let bootPort = null;
-  if ($('#flashBootsel').checked && serialSupported()) {
-    try { bootPort = await navigator.serial.requestPort(); } catch { return; } // picker cancelled
-  }
   flashing = true;
   $('#flashGo').disabled = true;
-  $('#flashLog').textContent = '';
   $('#flashBar').style.width = '0';
   flashStep('Checking the firmware file…', '');
   let watch = null;
   try {
     const { data, info } = await uf2.loadUf2(manifest, target);
     flashLog(`${t.files[0].path}: ${info.blocks} blocks, flash 0x${info.start.toString(16)}–0x${info.end.toString(16)} (${((info.end - info.start) / 1024).toFixed(0)} KB), SHA-256 checked`);
-    if (bootPort) {
-      if (S.dev) { await S.dev.disconnect(); devGone(); }
-      flashStep('Restarting the board into BOOTSEL…');
-      await uf2.rebootToBootsel(bootPort);
-      flashLog(`asked the board to restart into BOOTSEL: the ${t.drive} drive should appear in a few seconds`);
-    }
     // the ports there are now: the board, flashed, comes back as a new one
     const before = serialSupported() ? new Set(await navigator.serial.getPorts()) : null;
-    uf2.saveFile(data, t.fileName);
+    const how = await uf2.saveToPlace(data, t.fileName);
+    const back = before ? '; the IDE connects when it is back' : '';
+    if (how === 'cancelled') { flashStep('Not saved.', ''); return; }
     $('#flashBar').style.width = '100%';
-    flashStep(`Saved ${t.fileName}. Drag it onto the ${t.drive} drive${before ? '; the IDE connects when the board restarts with TinyScan' : ''}.`, 'ok');
-    flashLog(`saved ${t.fileName} (${data.length} bytes)`);
+    if (how === 'downloaded') {
+      flashStep(`Saved ${t.fileName} to your downloads. Drag it onto the ${t.drive} drive${before ? '; the IDE connects when the board restarts with TinyScan' : ''}.`, 'ok');
+    } else if (how === 'gone') {
+      flashStep(`Written: the drive went away as the board restarted with the new firmware${back}.`, 'ok');
+    } else {
+      flashStep(`Saved ${t.fileName}. If you chose the ${t.drive} drive, the board is now restarting with TinyScan${before ? ' (the IDE connects when it is back)' : ''}; if not, drag the file onto the drive.`, 'ok');
+    }
+    flashLog(`${how} ${t.fileName} (${data.length} bytes)`);
     if (before) watch = waitForNewPico(before);
   } catch (e) {
     flashLog(`error: ${e.message ?? e}`);
-    flashStep(`Failed: ${e.message ?? e}.${bootPort ? ' Put the board in BOOTSEL mode with its button instead (step 1).' : ''}`, 'bad');
+    flashStep(`Failed: ${e.message ?? e}.`, 'bad');
   } finally {
     flashing = false;
     $('#flashGo').disabled = false;
@@ -1219,6 +1243,7 @@ async function init() {
   $('#btnFlash').onclick = flashOpen;
   $('#flashGo').onclick = flashGo;
   $('#flashTarget').onchange = flashTargetChanged;
+  $('#flashBootsel').onclick = flashBootsel;
   $('#flashClose').onclick = () => $('#flashDlg').close();
   $('#flashDlg').addEventListener('cancel', (e) => { if (flashing) e.preventDefault(); });
   $('#btnUpload').onclick = devUpload;

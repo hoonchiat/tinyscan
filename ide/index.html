@@ -158,13 +158,14 @@
   <ol class="steps" id="flashStepsUf2" hidden>
     <li>Put the board in <b>BOOTSEL</b> mode: unplug it, hold its <b>BOOTSEL</b> button, plug it in with a USB <b>data</b> cable, and let go.
         A drive named <b id="flashDrive">RPI-RP2</b> appears.
-        If the board already runs TinyScan, tick the box below instead: the IDE restarts it into BOOTSEL.</li>
-    <li>Click <b>Save firmware</b>. The IDE checks the file and saves <b id="flashFile">tinyscan-pico.uf2</b> (usually to Downloads).</li>
-    <li>Drag that file onto the drive. The board writes it and restarts with TinyScan, and the drive goes away
-        (Windows may warn that it was removed: that is normal).</li>
+        If the board already runs TinyScan, click <b>Restart into BOOTSEL…</b> instead and pick its port.</li>
+    <li>Click <b>Save firmware</b>. The IDE checks <b id="flashFile">tinyscan-pico.uf2</b>, then asks where to save it:
+        choose the <b class="flashDrive2">RPI-RP2</b> drive. The board writes the file and restarts with TinyScan, and the drive goes away
+        (Windows may say it was removed: that is normal). The next time, the window opens on the same drive.
+        <span class="muted">(A browser without that window, such as Firefox, saves to Downloads: drag the file onto the drive.)</span></li>
     <li>The IDE connects when the board comes back, if you have connected to it from this browser before; otherwise click <b>Connect</b> and pick its port.</li>
   </ol>
-  <label class="chk" id="flashBootselRow" hidden><input type="checkbox" id="flashBootsel"> It already runs TinyScan: restart it into BOOTSEL first (asks for its serial port)</label>
+  <div class="chk" id="flashBootselRow" hidden><button id="flashBootsel" title="For a board that already runs TinyScan: restarts it into BOOTSEL through its serial port, so its drive appears">Restart into BOOTSEL…</button></div>
   <label class="chk" id="flashEraseRow"><input type="checkbox" id="flashErase"> Erase the whole flash first (also erases the stored script; on STM32/GD32 it also removes read protection)</label>
   <div class="progress"><div id="flashBar"></div></div>
   <div id="flashStep" class="muted">Ready.</div>

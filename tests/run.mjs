@@ -147,6 +147,37 @@ await t('bundled Pico and Pico 2 firmware: UF2 files for the boot ROM drive', as
   }
 });
 
+await t('Pico firmware: saved straight to the chosen drive, or downloaded', async () => {
+  const { saveToPlace } = await import('../ide/js/uf2.js');
+  const data = Uint8Array.from([1, 2, 3]);
+  const doc = { body: { appendChild() {} }, createElement: () => ({ click() { doc.clicked++; }, remove() {} }), clicked: 0 };
+  globalThis.URL.createObjectURL ??= () => 'blob:x';
+  const win = (mode) => {
+    const log = [];
+    return { log, document: doc, showSaveFilePicker: async (o) => {
+      log.push(`pick ${o.id} ${o.suggestedName}`);
+      if (mode === 'cancel') throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      if (mode === 'late') throw Object.assign(new Error('needs a click'), { name: 'SecurityError' });
+      return { createWritable: async () => ({
+        write: async (d) => { log.push(`write ${d.length}`); if (mode === 'full') throw new Error('disk full'); },
+        close: async () => { log.push('close'); if (mode === 'gone') throw Object.assign(new Error('not found'), { name: 'NotFoundError' }); },
+        abort: async () => { log.push('abort'); } }) };
+    } };
+  };
+  for (const [mode, want, log] of [
+    ['ok', 'written', ['pick tinyscan-uf2 f.uf2', 'write 3', 'close']],
+    ['gone', 'gone', ['pick tinyscan-uf2 f.uf2', 'write 3', 'close']], // the board restarted before the rename
+    ['cancel', 'cancelled', ['pick tinyscan-uf2 f.uf2']],
+    ['late', 'downloaded', ['pick tinyscan-uf2 f.uf2']],
+  ]) { const w = win(mode); eq([await saveToPlace(data, 'f.uf2', w), w.log], [want, log], mode); }
+  const w = win('full');
+  await rejects(saveToPlace(data, 'f.uf2', w), /disk full/);
+  eq(w.log.at(-1), 'abort', 'a failed write is abandoned');
+  const before = doc.clicked;
+  eq(await saveToPlace(data, 'f.uf2', { document: doc }), 'downloaded', 'no save window: a download');
+  eq(doc.clicked, before + 1);
+});
+
 await t('STM32 flasher: writes, verifies and starts the firmware through the bootloader model', async () => {
   const { flashStm32 } = await import('../ide/js/stmflash.js');
   const { BootSim, simPort } = await import('./stm32boot-sim.mjs');
