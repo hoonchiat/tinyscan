@@ -1,8 +1,13 @@
 # Changelog
 
-## 1.3.0-dev
+## 1.3.0
 
-In development; not released yet. The latest release is 1.2.1.
+2026-12-23. An I/O expander for the ESP32-C6, ESP32-S3 and RP2040/RP2350
+boards, four HVAC examples with their guide and interface-board hardware,
+Flash… for the Raspberry Pi Pico and Pico 2, the YD-RP2040 board, and
+CodeQL scanning. The language and the image format are the same as in
+1.2: programs need no change. Install the new firmware (**Flash…**) on
+the ESP32-C6, ESP32-S3 and RP2040/RP2350 boards to use the expander.
 
 **Boards**
 - I/O expander: an MCP23017 (8 digital inputs, 8 digital outputs) and an

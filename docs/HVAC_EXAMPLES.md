@@ -1,6 +1,6 @@
 # HVAC examples: user guide
 
-For TinyScan 1.3.0-dev.
+For TinyScan 1.3.0.
 
 This guide explains the four HVAC examples that come with the IDE:
 

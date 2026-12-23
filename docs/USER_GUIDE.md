@@ -1,6 +1,6 @@
 # TinyScan user guide
 
-For TinyScan 1.3.0-dev.
+For TinyScan 1.3.0.
 
 This guide teaches the TinyScan language step by step, then shows how to test
 and debug programs in the IDE. For exact rules, see the

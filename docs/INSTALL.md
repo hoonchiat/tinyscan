@@ -1,6 +1,6 @@
 # TinyScan installation guide
 
-For TinyScan 1.3.0-dev.
+For TinyScan 1.3.0.
 
 Step by step: get the IDE running on your computer, then put the TinyScan
 firmware on a board so you can upload programs to it.
