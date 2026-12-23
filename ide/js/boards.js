@@ -9,6 +9,11 @@
 // (`pins`, for docs/IO_MAP.md), and named slots for on-board parts
 // (`input b : bool @ BOOT`).
 //
+// "+ I/O expander" profiles: the same board with the TinyScan I/O expander
+// on its I2C pins (runtime/src/ts_xio.h): 8 more DI, 8 DO and 4 AI after its
+// own slots, also named XI0..XI7, XO0..XO7, XA0..XA3. The firmware adds them
+// when it finds the expander at start-up.
+//
 // The counts and pins must match the firmware's tables
 // (ports/esp-idf/main/board.h, ports/stm32/board.h,
 // runtime/examples/tinyscan_basic): the tests
@@ -79,8 +84,36 @@ export const BOARDS = [
   { name: 'Tiny (ATtiny85)', DI: 2, DO: 2, AI: 1, AO: 1, PWM: 0 },
 ];
 
+export const XIO = { DI: 8, DO: 8, AI: 4 };
+const XIO_PINS = {
+  DI: Array.from({ length: XIO.DI }, (_, i) => `MCP23017 GPA${i}`),
+  DO: Array.from({ length: XIO.DO }, (_, i) => `MCP23017 GPB${i}`),
+  AI: Array.from({ length: XIO.AI }, (_, i) => `ADS1115 AIN${i}`),
+};
+// base: the board's profile; sda, scl: its I2C pins; busy: its own slots on
+// those pins (they read false while the expander is used)
+function withExpander(baseName, name, sda, scl, busy = {}) {
+  const b = BOARDS.find((x) => x.name === baseName);
+  const pins = Object.fromEntries(KINDS.map((k) => [k, [...b.pins[k].map((p, i) => busy[`${k}${i}`] ?? p), ...(XIO_PINS[k] ?? [])]]));
+  const aliases = Object.fromEntries(Object.entries(b.aliases ?? {}).filter(([, slot]) => !busy[slot]));
+  for (const [k, x] of [['DI', 'XI'], ['DO', 'XO'], ['AI', 'XA']]) for (let i = 0; i < XIO[k]; i++) aliases[`${x}${i}`] = `${k}${b[k] + i}`;
+  return board(name, pins, { aliases, firmware: b.firmware, expander: { base: baseName, sda, scl } });
+}
+BOARDS.push(
+  withExpander('ESP32-C6 (IDF port)', 'ESP32-C6 + I/O expander', 'GPIO15', 'GPIO9', { DI4: 'GPIO9 (I2C SCL: reads false)' }),
+  withExpander('ESP32-S3 (IDF port)', 'ESP32-S3 + I/O expander', 'GPIO8', 'GPIO9'),
+  withExpander('RP2040 Pico', 'RP2040 Pico + I/O expander', 'GP0', 'GP1'),
+  withExpander('RP2350 Pico 2', 'RP2350 Pico 2 + I/O expander', 'GP0', 'GP1'),
+  withExpander('YD-RP2040', 'YD-RP2040 + I/O expander', 'GP0', 'GP1'),
+);
+
 // What a named slot is, for labels in the IO panel.
 export const ALIAS_LABELS = {
+  ...Object.fromEntries([
+    ...Array.from({ length: 8 }, (_, i) => [`XI${i}`, `expander input ${i} (MCP23017 GPA${i})`]),
+    ...Array.from({ length: 8 }, (_, i) => [`XO${i}`, `expander output ${i} (MCP23017 GPB${i})`]),
+    ...Array.from({ length: 4 }, (_, i) => [`XA${i}`, `expander analog input ${i} (ADS1115 AIN${i}, 0..1000 = 0..2.048 V)`]),
+  ]),
   BOOT: 'BOOT button', KEY: 'USR key', LED: 'on-board LED', DAC0: 'true analog output (DAC)', DAC1: 'true analog output (DAC)', LED_R: 'RGB LED red', LED_G: 'RGB LED green', LED_B: 'RGB LED blue',
 };
 
@@ -88,9 +121,13 @@ export const boardByName = (name) => BOARDS.find((b) => b.name === name);
 
 // The profile that matches a connected device's channel counts (DI DO AI AO
 // PWM; firmware before protocol 2 reports no PWM). Several boards can share
-// counts: prefer `preferred` (the one selected), then the first match.
+// counts: prefer `preferred` (the one selected), then the same board with or
+// without the I/O expander, then the first match.
 export function matchBoard(ch, preferred) {
   const fits = (b) => b && KINDS.every((k, i) => (b[k] ?? 0) === (ch[i] ?? 0));
   if (fits(preferred) && preferred.aliases) return preferred;
-  return BOARDS.find((b) => b.aliases && fits(b)) ?? null;
+  // the same board with or without the I/O expander (the device found it, or not)
+  const pair = preferred && BOARDS.find((b) => b.aliases && fits(b) &&
+    (b.name === preferred.expander?.base || b.expander?.base === preferred.name));
+  return pair ?? BOARDS.find((b) => b.aliases && fits(b)) ?? null;
 }

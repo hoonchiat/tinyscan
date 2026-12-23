@@ -21,6 +21,10 @@
  * - DO_INVERT: DO slots wired active-low (an on-board LED lit by LOW).
  * - RGB_PIN: an on-board WS2812 RGB LED (RP2040/RP2350), as three more AO
  *   slots after the AO pins: red, green, blue, 0..1000 each.
+ * - XIO_SDA, XIO_SCL (RP2040/RP2350): an I2C bus where the sketch looks for
+ *   the TinyScan I/O expander at start-up, an MCP23017 (0x20) and an ADS1115
+ *   (0x48). If both answer, it adds 8 DI, 8 DO and 4 AI slots after the
+ *   others (XI0..XI7, XO0..XO7, XA0..XA3 in programs; ts_xio.h).
  * The default pin tables are for an Arduino Uno/Nano, a Raspberry Pi Pico or
  * Pico 2, a VCC-GND YD-RP2040 and an ESP8266 (Wemos D1 mini, NodeMCU); if you
  * change them, change the board profile in ide/js/boards.js too.
@@ -65,6 +69,11 @@ static const uint8_t DI_PINS[] = { 2, 3, 4, 5 };
 static const uint8_t DO_PINS[] = { 13, 12, 8, 7 };
 static const uint8_t AI_PINS[] = { A0, A1, A2, A3 };
 static const uint8_t AO_PINS[] = { 9, 10, 6, 11 };
+#endif
+#if defined(ARDUINO_ARCH_RP2040) && !defined(XIO_SDA)
+/* I/O expander on I2C0: GP0 = SDA, GP1 = SCL (header pins 1 and 2) */
+#define XIO_SDA 0
+#define XIO_SCL 1
 #endif
 /* highest analogRead() value: 1023 for the 10-bit default of most cores */
 #if defined(ARDUINO_ARCH_ESP32)
@@ -210,12 +219,57 @@ static void rgb_set(uint8_t i, int32_t v) { (void)i; (void)v; }
 static void rgb_flush(void) {}
 #endif
 
+/* ---- I/O expander ---- */
+#ifdef XIO_SDA
+#include <Wire.h>
+#include <ts_xio.h>
+static bool xio_on;
+
+static int xio_write(uint8_t addr, const uint8_t *buf, uint8_t n)
+{
+    Wire.beginTransmission(addr);
+    Wire.write(buf, n);
+    return Wire.endTransmission() == 0 ? 0 : -1;
+}
+
+static int xio_read(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t n)
+{
+    Wire.beginTransmission(addr);
+    Wire.write(reg);
+    if (Wire.endTransmission(false) != 0) return -1;
+    if (Wire.requestFrom(addr, (size_t)n) != n) return -1;
+    for (uint8_t i = 0; i < n; i++) buf[i] = (uint8_t)Wire.read();
+    return 0;
+}
+
+static const ts_xio_bus_t XIO_BUS = { xio_write, xio_read };
+
+/* Look for the expander; if it isn't there, give the pins back. */
+static void xio_setup(void)
+{
+    Wire.setSDA(XIO_SDA);
+    Wire.setSCL(XIO_SCL);
+    Wire.setClock(400000);
+    Wire.setTimeout(20);
+    Wire.begin();
+    xio_on = ts_xio_begin(&XIO_BUS) == 1;
+    if (!xio_on) Wire.end();
+}
+#define N_XDI (xio_on ? TS_XIO_DI : 0)
+#define N_XDO (xio_on ? TS_XIO_DO : 0)
+#define N_XAI (xio_on ? TS_XIO_AI : 0)
+#endif
+
 /* The ts_hal_* hooks below have C linkage from their declarations in
  * tinyscan.h and ts_runtime.h. (No extern "C" block here: the Arduino
  * builder's generated prototypes break on static functions inside one.) */
 
 int32_t ts_hal_read(uint8_t kind, uint8_t ch)
 {
+#ifdef XIO_SDA
+    if (kind == TS_IO_DI && ch >= COUNT(DI_PINS)) return ts_xio_di((uint8_t)(ch - COUNT(DI_PINS)));
+    if (kind == TS_IO_AI && ch >= COUNT(AI_PINS)) return ts_xio_ai((uint8_t)(ch - COUNT(AI_PINS)));
+#endif
     if (kind == TS_IO_DI) return digitalRead(DI_PINS[ch]) == LOW;
     /* standard range 0..1000, rounded */
     return (int32_t)((analogRead(AI_PINS[ch]) * 1000L + AI_FULL_SCALE / 2) / AI_FULL_SCALE);
@@ -226,6 +280,9 @@ void ts_hal_pwm(uint8_t ch, int32_t duty, int32_t freq_hz) { (void)ch; (void)dut
 void ts_hal_write(uint8_t kind, uint8_t ch, int32_t v)
 {
     if (kind == TS_IO_DO) {
+#ifdef XIO_SDA
+        if (ch >= COUNT(DO_PINS)) { ts_xio_do((uint8_t)(ch - COUNT(DO_PINS)), v); return; }
+#endif
         digitalWrite(DO_PINS[ch], (v != 0) != ((DO_INVERT >> ch) & 1u) ? HIGH : LOW);
     } else {
         if (v < 0) v = 0;
@@ -441,15 +498,22 @@ void setup()
     }
     for (uint8_t i = 0; i < COUNT(AO_PINS); i++) pinMode(AO_PINS[i], OUTPUT);
     rgb_setup();
+#ifdef XIO_SDA
+    xio_setup();
+#else
+#define N_XDI 0
+#define N_XDO 0
+#define N_XAI 0
+#endif
 
     ts_rt_config_t cfg = {}; /* zero every field, including the optional hooks */
     cfg.mem.vars = vars;
     cfg.mem.vars_max = VARS_MAX;
     cfg.mem.stack = stack_mem;
     cfg.mem.stack_max = STACK_MAX;
-    cfg.mem.n_ch[TS_IO_DI] = COUNT(DI_PINS);
-    cfg.mem.n_ch[TS_IO_DO] = COUNT(DO_PINS);
-    cfg.mem.n_ch[TS_IO_AI] = COUNT(AI_PINS);
+    cfg.mem.n_ch[TS_IO_DI] = (uint8_t)(COUNT(DI_PINS) + N_XDI);
+    cfg.mem.n_ch[TS_IO_DO] = (uint8_t)(COUNT(DO_PINS) + N_XDO);
+    cfg.mem.n_ch[TS_IO_AI] = (uint8_t)(COUNT(AI_PINS) + N_XAI);
     cfg.mem.n_ch[TS_IO_AO] = COUNT(AO_PINS) + N_RGB;
     cfg.prog = prog;
     cfg.prog_max = PROG_MAX;
@@ -466,5 +530,8 @@ void loop()
 {
     while (Serial.available() > 0) ts_rt_rx((uint8_t)Serial.read());
     ts_rt_poll();
+#ifdef XIO_SDA
+    if (xio_on) ts_xio_poll(millis());
+#endif
     rgb_flush();
 }

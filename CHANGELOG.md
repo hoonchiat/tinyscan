@@ -4,6 +4,20 @@
 
 In development; not released yet. The latest release is 1.2.1.
 
+**Boards**
+- I/O expander: an MCP23017 (8 digital inputs, 8 digital outputs) and an
+  ADS1115 (4 analog inputs, 16 bits) on I2C. The ESP32-C6, ESP32-S3,
+  Pico, Pico 2 and YD-RP2040 firmware look for both chips at start-up
+  and, when they find them, add 8 DI, 8 DO and 4 AI slots after their own,
+  named `XI0`…`XI7`, `XO0`…`XO7` and `XA0`…`XA3` (I2C on GPIO15/GPIO9 on
+  the C6, GPIO8/GPIO9 on the S3, GP0/GP1 on the RP2040 boards). Without
+  them, nothing changes. A chip that stops answering reads as failed and
+  is set up again when it answers. New board profiles "… + I/O expander";
+  on Connect the IDE picks the right one from the slot counts. The driver
+  (`runtime/src/ts_xio.c`) is portable and tested against simulated chips
+  with bus faults, power resets and a stuck converter; the Arduino sketch
+  is tested with it on the host. See [IO_MAP.md](docs/IO_MAP.md#io-expander).
+
 **Examples**
 - Four optimised HVAC examples: `ahu_opt` (VAV air handler with static
   pressure and supply air trim & respond, demand-controlled ventilation and
@@ -42,6 +56,9 @@ In development; not released yet. The latest release is 1.2.1.
   considerations. `tools/hvac-boards.mjs` makes the program for a board
   (`node tools/hvac-boards.mjs fcu pico`); the tests compile and run every
   variant on its board. `tools/gen-hvac-schematics.mjs` draws the sheets.
+- With the I/O expander every example runs in full on every one of these
+  boards: board variants `esp32c6x`, `esp32s3x` and `picox`, the
+  expander's schematic (sheet 13), and its parts in the bills of materials.
 - The examples' analog inputs have a `RAW_FULL` constant (the count at
   20 mA), so a shunt that doesn't reach the ADC's full scale is supported.
 

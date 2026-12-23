@@ -111,6 +111,40 @@ Board notes:
   lights it. PA9/PA10 are the link to the IDE (USART1), PA13/PA14 are SWD.
   PWM0..2 are on TIM4, TIM1 and TIM2, so each has its own frequency (up to 100 kHz).
 
+## I/O expander
+
+Boards with few pins can have the **TinyScan I/O expander**: an MCP23017 (16
+digital pins) and an ADS1115 (4 analog inputs, 16-bit) on the board's I2C pins.
+The firmware looks for both chips at start-up; when it finds them it adds 8 DI,
+8 DO and 4 AI slots after the board's own, with fixed names on every board:
+
+| Name | Chip pin | Kind | Value |
+|---|---|---|---|
+| `XI0` … `XI7` | MCP23017 GPA0 … GPA7 | digital input | `true` = pin pulled to GND (active low, internal pull-up on), like `DI` |
+| `XO0` … `XO7` | MCP23017 GPB0 … GPB7 | digital output | `true` = pin high (drives a relay driver input) |
+| `XA0` … `XA3` | ADS1115 AIN0 … AIN3 | analog input | 0..1000 = 0 .. 2.048 V; 4–20 mA in a 100 Ω shunt reads 195 (4 mA) to 977 (20 mA) |
+
+Write `input fireOk : bool @ XI3` and the program runs on any of these profiles.
+Choose the **+ I/O expander** profile in the IDE; on Connect, the IDE picks it
+from the slot counts the board reports.
+
+| Profile | I2C SDA, SCL | Slots (DI DO AI AO PWM) | `XI0` | `XO0` | `XA0` |
+|---|---|---|---|---|---|
+| ESP32-C6 + I/O expander | GPIO15, GPIO9 | 13 12 8 5 2 | DI5 | DO4 | AI4 |
+| ESP32-S3 + I/O expander | GPIO8, GPIO9 | 13 12 6 5 2 | DI5 | DO4 | AI2 |
+| RP2040 Pico + I/O expander | GP0, GP1 | 16 16 7 4 0 | DI8 | DO8 | AI3 |
+| RP2350 Pico 2 + I/O expander | GP0, GP1 | 16 16 7 4 0 | DI8 | DO8 | AI3 |
+| YD-RP2040 + I/O expander | GP0, GP1 | 17 16 7 7 0 | DI9 | DO8 | AI3 |
+
+- **ESP32-C6**: GPIO15 is its one free pin, so SCL shares GPIO9, the BOOT button
+  (`DI4`). With the expander, `DI4` reads false and `BOOT` is not available.
+- **Pico, Pico 2, YD-RP2040**: GP0 and GP1 (header pins 1 and 2), I2C0.
+- If a chip stops answering, its inputs read as failed (contacts open, analog 0)
+  and the firmware keeps trying; outputs it can't reach keep their last state, so
+  keep hard-wired safeties in the equipment.
+
+Circuit, parts and an example: [HVAC_EXAMPLES.md](HVAC_EXAMPLES.md#the-io-expander).
+
 How to connect power, buttons, 24 V sensors, relays, 0–10 V signals and servos to
 these pins, with a schematic for each board: [WIRING.md](WIRING.md).
 

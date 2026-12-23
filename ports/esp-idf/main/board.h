@@ -22,6 +22,13 @@
  *   the PWM outputs: red, green, blue, each 0..1000. Several pins can be
  *   listed: the same colour is sent to each (covers board revisions that moved
  *   the LED).
+ *
+ * I/O expander (XIO_SDA, XIO_SCL, if defined): an I2C bus where the firmware
+ * looks for an MCP23017 (0x20) and an ADS1115 (0x48) at start-up
+ * (runtime/src/ts_xio.h). If both answer, it adds 8 DI, 8 DO and 4 AI slots
+ * after the ones above (named XI0..XI7, XO0..XO7, XA0..XA3 in programs);
+ * if not, the pins go back to what they were. A DI slot on one of the two
+ * pins reads false while the expander is used.
  */
 #pragma once
 #include "sdkconfig.h"
@@ -44,6 +51,8 @@ static const int AI_PINS[] = { 1, 2 };              /* ADC1 CH0, CH1 */
 static const int AO_PINS[] = { 39, 40 };
 #define PWM_PIN_LIST 10, 11
 static const int RGB_PINS[] = { 38, 48 };           /* AO2..AO4 = red, green, blue */
+#define XIO_SDA 8                                   /* I/O expander: free pins */
+#define XIO_SCL 9
 
 #elif CONFIG_IDF_TARGET_ESP32C3
 /* ESP32-C3-DevKitM-1: GPIO18/19 are the USB pins, 2/8/9 are strapping pins
@@ -64,6 +73,11 @@ static const int AI_PINS[] = { 0, 1, 2, 3 };        /* ADC1 CH0..CH3 */
 static const int AO_PINS[] = { 6, 7 };
 #define PWM_PIN_LIST 4, 5                           /* strapping pins: fine as outputs after boot */
 static const int RGB_PINS[] = { 8 };                /* AO2..AO4 = red, green, blue */
+/* I/O expander: GPIO15 is the one free pin; SCL shares the BOOT button
+ * (DI4), which is never wired to the field. Both are pulled up, so the chip
+ * boots normally. */
+#define XIO_SDA 15
+#define XIO_SCL 9
 
 #else
 #error "No default pin map for this target: add one to main/board.h"

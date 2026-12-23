@@ -11,7 +11,7 @@ import { VM, VMError } from '../ide/js/vm.js';
 import { crc32, IO } from '../ide/js/opcodes.js';
 import { Link } from '../ide/js/protocol.js';
 import { disassemble } from '../ide/js/disasm.js';
-import { BOARDS, boardByName, matchBoard } from '../ide/js/boards.js';
+import { BOARDS, KINDS, XIO, boardByName, matchBoard } from '../ide/js/boards.js';
 import { T, fromCells } from '../ide/js/num.js';
 
 // Example name -> board profile it is written for (from ide/examples/index.json).
@@ -994,6 +994,50 @@ await t('IDE board profiles match the ESP-IDF pin tables (board.h), pin for pin'
   }
 });
 
+await t('I/O expander profiles: the base board plus XI/XO/XA slots, on the firmware\'s I2C pins', () => {
+  const h = readFileSync(join(root, 'ports/esp-idf/main/board.h'), 'utf8');
+  const ino = readFileSync(join(root, 'runtime/examples/tinyscan_basic/tinyscan_basic.ino'), 'utf8');
+  const xio = readFileSync(join(root, 'runtime/src/ts_xio.h'), 'utf8');
+  const n = (k) => Number(new RegExp(`#define TS_XIO_${k} (\\d+)`).exec(xio)[1]);
+  eq([n('DI'), n('DO'), n('AI')], [XIO.DI, XIO.DO, XIO.AI], 'slot counts');
+  const espPins = (t) => {
+    const part = h.split(/#(?:el)?if CONFIG_IDF_TARGET_/).find((x) => x.startsWith(t + '\n'));
+    return ['SDA', 'SCL'].map((k) => `GPIO${new RegExp(`#define XIO_${k} (\\d+)`).exec(part)?.[1]}`);
+  };
+  const picoPins = ['SDA', 'SCL'].map((k) => `GP${new RegExp(`#define XIO_${k} (\\d+)`).exec(ino)?.[1]}`);
+  const want = {
+    'ESP32-C6 + I/O expander': ['ESP32-C6 (IDF port)', espPins('ESP32C6')],
+    'ESP32-S3 + I/O expander': ['ESP32-S3 (IDF port)', espPins('ESP32S3')],
+    'RP2040 Pico + I/O expander': ['RP2040 Pico', picoPins],
+    'RP2350 Pico 2 + I/O expander': ['RP2350 Pico 2', picoPins],
+    'YD-RP2040 + I/O expander': ['YD-RP2040', picoPins],
+  };
+  eq(BOARDS.filter((b) => b.expander).map((b) => b.name).sort(), Object.keys(want).sort(), 'one profile per board with expander pins');
+  for (const [name, [baseName, [sda, scl]]] of Object.entries(want)) {
+    const b = boardByName(name), base = boardByName(baseName);
+    eq([b.expander.base, b.expander.sda, b.expander.scl], [baseName, sda, scl], `${name} I2C pins`);
+    for (const k of ['DI', 'DO', 'AI']) {
+      eq(b[k], base[k] + XIO[k], `${name} ${k} count`);
+      eq(b.pins[k].length, b[k], `${name} ${k} pins`);
+    }
+    for (const k of ['AO', 'PWM']) eq(b[k], base[k], `${name} ${k}`);
+    for (const [x, k] of [['XI', 'DI'], ['XO', 'DO'], ['XA', 'AI']]) eq(b.aliases[`${x}0`], `${k}${base[k]}`, `${name} ${x}0`);
+    eq(matchBoard(KINDS.map((k) => b[k]), b).name, name, `${name}: the device's counts pick it`);
+    eq(matchBoard(KINDS.map((k) => base[k]), b).name, baseName, `${name}: without the expander, the plain board`);
+    eq(matchBoard(KINDS.map((k) => b[k]), base).name, name, `${name}: plain board selected, the device has the expander`);
+    // a DI slot on an I2C pin has lost its name (BOOT on the C6)
+    for (const [alias, slot] of Object.entries(b.aliases)) ok(!/I2C/.test(b.pins[slot.replace(/\d+$/, '')]?.[Number(/\d+$/.exec(slot)[0])] ?? ''), `${name} ${alias} on an I2C pin`);
+  }
+  eq(boardByName('ESP32-C6 + I/O expander').aliases.BOOT, undefined, 'C6: BOOT is SCL');
+  eq(boardByName('ESP32-S3 + I/O expander').aliases.BOOT, 'DI4', 'S3 keeps BOOT');
+  // the IDF port and the sketch: slots after their own, counted only with the expander
+  const main = readFileSync(join(root, 'ports/esp-idf/main/main.c'), 'utf8');
+  ok(/n_ch\[TS_IO_DI\] = \(uint8_t\)\(N_DI \+ N_XDI\)/.test(main) && /n_ch\[TS_IO_DI\] = \(uint8_t\)\(COUNT\(DI_PINS\) \+ N_XDI\)/.test(ino), 'DI counts');
+  const r = compile('program t\ncycle 100ms\ninput a : bool @ XI7\ninput x : int @ XA3\noutput q : bool @ XO7\nloop\n  q = a and x > 500\nend\n', boardByName('RP2040 Pico + I/O expander'));
+  ok(r.ok, JSON.stringify(r.errors));
+  ok(/'XI7' is not an IO slot/.test(compile('program t\ncycle 100ms\ninput a : bool @ XI7\nloop\nend\n', boardByName('RP2040 Pico')).errors[0]?.msg), 'plain Pico has no XI7');
+});
+
 await t('IDE board profiles match the STM32/GD32 pin tables (board.h), pin for pin', () => {
   const h = readFileSync(join(root, 'ports/stm32/board.h'), 'utf8');
   const list = (re) => re.exec(h)[1].split(',').map((x) => x.trim()).filter(Boolean)
@@ -1328,6 +1372,22 @@ end
       'runtime/src/ts_runtime.c', 'runtime/src/tinyscan_vm.c', '-lm', '-o', ex], { cwd: root });
     const o = execFileSync(ex, [img], { encoding: 'utf8' });
     ok(/^ok:/.test(o), o);
+  });
+
+  await t('I/O expander driver (MCP23017 + ADS1115) against simulated chips, with faults', () => {
+    const ex = join(tmp, 'xio');
+    execFileSync('cc', ['-std=c99', '-O2', '-Wall', '-Wextra', '-Werror', '-Wconversion', '-Iruntime/src', 'tests/c/xio_test.c',
+      'runtime/src/ts_xio.c', '-o', ex], { cwd: root });
+    const o = execFileSync(ex, { encoding: 'utf8' });
+    ok(/xio ok/.test(o), o);
+    // the sketch with it (as on a Pico), behind a simulated Wire bus
+    const xo = join(tmp, 'xio.o'), vo = join(tmp, 'xvm.o'), sx = join(tmp, 'sxt');
+    execFileSync('cc', ['-std=c99', '-O2', '-c', '-Iruntime/src', 'runtime/src/ts_xio.c', '-o', xo], { cwd: root });
+    execFileSync('cc', ['-std=c99', '-O2', '-c', '-Iruntime/src', 'runtime/src/tinyscan_vm.c', '-o', vo], { cwd: root });
+    execFileSync('c++', ['-std=c++11', '-O2', '-DXIO_SDA=0', '-DXIO_SCL=1', '-Wall', '-Wextra', '-Werror', '-Itests/c/arduino', '-Iruntime/src',
+      'tests/c/sketch_xio_test.cpp', xo, vo, '-lm', '-o', sx], { cwd: root });
+    const so = execFileSync(sx, { encoding: 'utf8' });
+    ok(/^ok: sketch with the I\/O expander/.test(so), so);
   });
 
   await t('the flash log and the Arduino EEPROM ring keep retained values through power cuts', () => {

@@ -866,7 +866,9 @@ A bare MCU board cannot meet HVAC field wiring directly: its pins are
 loop. So the design is an **I/O interface board**. The MCU board plugs
 into female headers on it, and it provides the field terminals, the
 protection and the signal conditioning. It has five circuits, each drawn
-on its own schematic sheet and repeated once per channel:
+on its own schematic sheet and repeated once per channel, and an optional
+[I/O expander](#the-io-expander) for the applications that need more
+channels than a board has:
 
 | Sheet | Circuit | Schematic |
 |---|---|---|
@@ -879,6 +881,7 @@ on its own schematic sheet and repeated once per channel:
 | 7 | ESP32-S3-DevKitC-1 connections | [hvac-board-esp32s3.svg](wiring/hvac-board-esp32s3.svg) |
 | 8 | Pico / Pico 2 connections | [hvac-board-pico.svg](wiring/hvac-board-pico.svg) |
 | 9–12 | Field wiring of ahu_opt, rtu, fcu, chiller2 | [ahu_opt](wiring/hvac-field-ahu_opt.svg), [rtu](wiring/hvac-field-rtu.svg), [fcu](wiring/hvac-field-fcu.svg), [chiller2](wiring/hvac-field-chiller2.svg) |
+| 13 | I/O expander: MCP23017 (8 DI, 8 DO) and ADS1115 (4 AI) on I2C | [hvac-expander.svg](wiring/hvac-expander.svg) |
 
 The sheets give every part's reference, value and pin numbers. They are a
 **reference design**: build and test a prototype, and have the product
@@ -895,6 +898,11 @@ moved to the board's slots. Where a board runs out, points become
 TinyScan link), and on the Pico the chiller plant drives each chiller's
 two pumps from one 2-pole relay. The [board matrix](#board-matrix) below
 says which variants exist and what each one loses.
+
+With the **[I/O expander](#the-io-expander)** (two chips on the board's
+I2C pins) every board has 8 contacts, 8 relays and 4 analog inputs, and
+every application runs **in full** on every board: no BMS points, no
+shared relays. The matrix lists these as the **+ expander** columns.
 
 Two things to watch in variants that use a BMS:
 
@@ -918,13 +926,17 @@ node tools/hvac-boards.mjs fcu pico > fcu_pico.tsn
 
 The first argument is the example (`ahu_opt`, `rtu`, `fcu`, `chiller2`),
 the second the board (`esp32c6`, `esp32s3`, `pico`; use `pico` for the
-Pico 2 too). The output starts with a comment that lists every change it
+Pico 2 too; add `x` for the board with the I/O expander: `esp32c6x`,
+`esp32s3x`, `picox`). The output starts with a comment that lists every change it
 made. It sets `RAW_ZERO`, `RAW_FULL` and `RAW_FAULT` for the interface
 board's 100 Ω shunt. Every variant is compiled and run in the automated
 tests (section 8), on its board's profile.
 
 In the IDE, choose the board profile: **ESP32-C6 (IDF port)**, **ESP32-S3
-(IDF port)**, **RP2040 Pico** or **RP2350 Pico 2**. The generic example
+(IDF port)**, **RP2040 Pico** or **RP2350 Pico 2**, or the same name with
+**+ I/O expander** for an `x` variant. On Connect, the IDE picks the profile
+from the channels the board reports, so a board with the expander gets the
+expander profile. The generic example
 does not compile for these boards as it is, because it uses slots they do
 not have.
 
@@ -1004,13 +1016,15 @@ D30 and D31 take surges on the field terminals.
 - Use shielded twisted pair, the shield to FE at the controller end only.
 - **3-wire and 4-wire transmitters** (humidity, CO2): power from the
   +24V terminal, signal to AIn, 0 V to J1-2.
-- **The fcu knob** (sheet 4, bottom; only the ESP32-C6 variant has one)
-  is a 10 kΩ potentiometer between REF (3.3 V through R34) and 0 V; its
-  wiper is read through R35 and C31. It reads from 0 to about 1000, so
-  its middle position is close to 500 (no change). Set the range each
-  way with `ADJ`.
+- **The fcu knob** (sheet 4, bottom; the ESP32-C6 and the expander
+  variants have one) is a 10 kΩ potentiometer between REF (3.3 V through
+  R34) and 0 V; its wiper is read through R35 and C31. It reads from 0 to
+  about 1000, so its middle position is close to 500 (no change). Set the
+  range each way with `ADJ`. On the expander, R34 is **6.2 kΩ**, so the
+  top of the knob (about 2.04 V) stays in the ADS1115's 2.048 V range.
 - The Pico has only **three** analog inputs (GP26–GP28), and the ESP32-S3
-  firmware maps two. That is why some sensors move to the BMS.
+  firmware maps two. That is why some sensors move to the BMS, unless you
+  add the I/O expander.
 
 ### 0–10 V outputs (sheet 5)
 
@@ -1055,10 +1069,86 @@ its channel circuit. Slots that are not used stay unconnected.
 Each terminal is named after the program point. Which slot it is on
 depends on the board: see the allocation tables below.
 
+### The I/O expander
+
+![I/O expander schematic](wiring/hvac-expander.svg)
+
+The rtu and chiller2 need 8 contacts and 8 relays; ahu_opt and chiller2
+need 4 analog inputs. The ESP32 boards have 4 field contacts, 4 relays and
+2–4 analog inputs, the Pico 3 analog inputs. The **I/O expander** adds two
+chips on the board's I2C bus:
+
+| Chip | Gives | Names in a program | Slots |
+|---|---|---|---|
+| U50 MCP23017, address 0x20 | port A: 8 contact inputs; port B: 8 relay outputs | `XI0`…`XI7`, `XO0`…`XO7` | after the board's own DI and DO |
+| U51 ADS1115, address 0x48 | 4 analog inputs, 16 bits, ±2.048 V | `XA0`…`XA3` | after the board's own AI |
+
+**Why I2C chips and not a multiplexer.** An analog multiplexer (CD4051 and
+the like) only shares one ADC pin among inputs: it needs three more
+select pins, gives no outputs and no contacts, and its switch resistance
+and charge injection add errors to a 4–20 mA reading. The two I2C chips
+use two pins for everything, they latch their outputs (a relay stays on
+between scans), and the ADS1115 has its own reference: its 2.048 V range
+is the same on every board, so the counts no longer vary from chip to
+chip as an ESP32's ADC does.
+
+Pins (the I2C pins are free on each board, except on the C6):
+
+| Board | SDA | SCL | Notes |
+|---|---|---|---|
+| ESP32-C6-DevKitC-1 | GPIO15 | GPIO9 | GPIO9 is the BOOT button (DI4): never wired to the field, so the bus can share it; with the expander, DI4 reads false |
+| ESP32-S3-DevKitC-1 | GPIO8 | GPIO9 | |
+| Pico, Pico 2 | GP0 (pin 1) | GP1 (pin 2) | I2C0 |
+| YD-RP2040 | GP0 | GP1 | I2C0 |
+
+How it works:
+
+- **The channel circuits stay the same.** Each contact input's GPIO end
+  (sheet 2, after R13) goes to a port A pin instead of the MCU; port B
+  drives the relay driver U20 (sheet 3); each 4–20 mA channel's filtered
+  signal (sheet 4, after R33/C30 and the D32 clamp) goes to an ADS1115
+  input. The 0–10 V outputs stay on the board's own AO and PWM pins
+  (sheet 5).
+- **The firmware finds it at start-up.** The ESP32-C6, ESP32-S3, Pico,
+  Pico 2 and YD-RP2040 firmware look for both chips when they start. Only
+  if **both** answer does the board report the extra channels; otherwise
+  it gives the I2C pins back and works as before. Install the current
+  firmware (**Flash…** in the IDE) to get this.
+- **Timing.** Contacts are read every 5 ms; outputs are written as soon
+  as the program changes them. The ADS1115 converts one input per 5 ms at
+  860 samples per second, so each analog input is new every 20 ms: far
+  faster than any HVAC loop needs.
+- **Scaling.** 0..1000 = 0..2.048 V, so with the 100 Ω shunt 4 mA = 195,
+  20 mA = 977 and 3.6 mA (NAMUR fault) = 176, on every board. The `x`
+  variants set `RAW_ZERO`, `RAW_FULL` and `RAW_FAULT` to these. Calibrate
+  them as below if you need better than about 0.5 %.
+
+**Faults.** If a chip stops answering (a broken bus, a chip reset), its
+inputs read as **failed**: every contact open, every analog input 0,
+which the examples treat as a failed sensor or an open safety contact.
+The firmware keeps trying, sets the chip up again when it answers, and
+rewrites the outputs. When the MCP23017 loses power or resets, its pins
+float and U20's input pull-downs turn every relay **off**. One case the
+firmware cannot cover: if the bus fails while the MCP23017 stays powered,
+its outputs **keep their last state**. So, as with any controller, keep
+the safeties (fire, freeze, high pressure, flow) hard-wired in the
+equipment, and use the `alarm` output to tell the BMS.
+
+Layout: keep U50 and U51 within about 10 cm of the MCU board's header
+(R53 and R54, 33 Ω, slow the edges and take ESD); 4.7 kΩ pull-ups (R50,
+R51) give 400 kHz with up to about 100 pF on the bus. The A0–A2 and ADDR
+pins are tied to GND for the addresses above. Tie unused ADS1115 inputs to
+AGND through 10 kΩ.
+
+The expander parts are in each application's
+[bill of materials](#board-tables-and-bills-of-materials) under the
+**+ expander** columns (U50, U51, R50–R54, C50–C53).
+
 ### Calibrating the analog inputs
 
 The counts in the [field channels table](#field-channels-per-board) are
-nominal (the ESP32 ADC's gain varies from chip to chip by several percent).
+nominal (the ESP32 ADC's gain varies from chip to chip by several percent;
+the ADS1115 on the I/O expander is within about 0.2 %).
 On site, for each board:
 
 1. Connect a loop calibrator in place of a transmitter.
@@ -1087,14 +1177,14 @@ before ordering.
 
 #### Board matrix
 
-| Application | ESP32-C6 | ESP32-S3 | Pico / Pico 2 |
-|---|---|---|---|
-| **ahu_opt** | **Yes, with a BMS**: Requests, filter and humidity contacts through a BMS | **Reduced**: No outdoor or CO2 sensor: no economizer, supply air at SAT_MIN, design outdoor air (suits hot, humid climates) | **Yes, with a BMS**: CO2 through a BMS (or design outdoor air) |
-| **rtu** | **No**: Needs 8 contacts and 8 relays; the board has 4 and 4 | **No**: Needs 8 contacts, 8 relays and 4 analog inputs; the board has 4, 4 and 2 | **Yes, with a BMS**: Humidity through a BMS; maintenance alarm on the on-board LED and the BMS |
-| **fcu** | **Yes, with a BMS**: Maintenance alarm through the BMS (no relay) | **Reduced**: No discharge air sensor (no low limit, cooling valve at most 70 %) and no knob (setpoint offset from a BMS) | **Yes, with a BMS**: No local knob: the setpoint offset comes from a BMS |
-| **chiller2** | **No**: Needs 6 contacts and 8 relays; the board has 4 and 4 | **No**: Needs 6 contacts, 8 relays and 4 analog inputs; the board has 4, 4 and 2 | **Reduced**: Each chiller's two pumps on one 2-pole relay (no idle tower circulation); wet bulb through a BMS (else condenser water at CW_MAX) |
+| Application | ESP32-C6 | ESP32-S3 | Pico / Pico 2 | ESP32-C6 + expander | ESP32-S3 + expander | Pico / Pico 2 + expander |
+|---|---|---|---|---|---|---|
+| **ahu_opt** | **Yes, with a BMS**: Requests, filter and humidity contacts through a BMS | **Reduced**: No outdoor or CO2 sensor: no economizer, supply air at SAT_MIN, design outdoor air (suits hot, humid climates) | **Yes, with a BMS**: CO2 through a BMS (or design outdoor air) | **Full**: Every point on its own channel (contacts, relays and analog inputs on the expander) | **Full**: Every point on its own channel (contacts, relays and analog inputs on the expander) | **Full**: Every point on its own channel (contacts, relays and analog inputs on the expander) |
+| **rtu** | **No**: Needs 8 contacts and 8 relays; the board has 4 and 4 | **No**: Needs 8 contacts, 8 relays and 4 analog inputs; the board has 4, 4 and 2 | **Yes, with a BMS**: Humidity through a BMS; maintenance alarm on the on-board LED and the BMS | **Full**: Every point on its own channel (contacts, relays and analog inputs on the expander) | **Full**: Every point on its own channel (contacts, relays and analog inputs on the expander) | **Full**: Every point on its own channel (contacts, relays and analog inputs on the expander) |
+| **fcu** | **Yes, with a BMS**: Maintenance alarm through the BMS (no relay) | **Reduced**: No discharge air sensor (no low limit, cooling valve at most 70 %) and no knob (setpoint offset from a BMS) | **Yes, with a BMS**: No local knob: the setpoint offset comes from a BMS | **Full**: Every point on its own channel (contacts, relays and analog inputs on the expander) | **Full**: Every point on its own channel (contacts, relays and analog inputs on the expander) | **Full**: Every point on its own channel (contacts, relays and analog inputs on the expander) |
+| **chiller2** | **No**: Needs 6 contacts and 8 relays; the board has 4 and 4 | **No**: Needs 6 contacts, 8 relays and 4 analog inputs; the board has 4, 4 and 2 | **Reduced**: Each chiller's two pumps on one 2-pole relay (no idle tower circulation); wet bulb through a BMS (else condenser water at CW_MAX) | **Full**: Every point on its own channel (contacts, relays and analog inputs on the expander) | **Full**: Every point on its own channel (contacts, relays and analog inputs on the expander) | **Full**: Every point on its own channel (contacts, relays and analog inputs on the expander) |
 
-**Full**: every point on the board. **Yes, with a BMS**: every function works when a BMS (a gateway on the TinyScan link) writes or reads the points marked BMS; without one, those points use the sequence's fallback. **Reduced**: some functions are lost and their fallbacks apply. **No**: not enough channels.
+**Full**: every point on the board. The **+ expander** columns are the same boards with the [I/O expander](#the-io-expander). **Yes, with a BMS**: every function works when a BMS (a gateway on the TinyScan link) writes or reads the points marked BMS; without one, those points use the sequence's fallback. **Reduced**: some functions are lost and their fallbacks apply. **No**: not enough channels.
 
 #### Field channels per board
 
@@ -1103,401 +1193,429 @@ before ordering.
 | ESP32-C6-DevKitC-1 | 4 | 4 | 4 | 4 (2 AO + 2 PWM) | 3.1 V | 129 / 645 / 116 |
 | ESP32-S3-DevKitC-1 | 4 | 4 | 2 | 4 (2 AO + 2 PWM) | 3.1 V | 129 / 645 / 116 |
 | Raspberry Pi Pico or Pico 2 | 8 | 7 (+ the on-board LED) | 3 | 4 | 3.3 V | 121 / 606 / 109 |
+| ESP32-C6-DevKitC-1 with the I/O expander | 8 | 8 | 4 | 4 (2 AO + 2 PWM) | 2.048 V | 195 / 977 / 176 |
+| ESP32-S3-DevKitC-1 with the I/O expander | 8 | 8 | 4 | 4 (2 AO + 2 PWM) | 2.048 V | 195 / 977 / 176 |
+| Raspberry Pi Pico or Pico 2 with the I/O expander | 8 | 8 | 4 | 4 | 2.048 V | 195 / 977 / 176 |
 
 #### I/O allocation: ahu_opt
 
-| Point | Kind | Field device | ESP32-C6 | ESP32-S3 | Pico / Pico 2 |
-|---|---|---|---|---|---|
-| `occupied` | DI | Time switch or BMS relay contact | DI0 · GPIO18 | DI0 · GPIO4 | DI0 · GP2 (4) |
-| `fanProof` | DI | Fan dP switch 20–300 Pa (or the VFD run relay) | DI1 · GPIO19 | DI1 · GPIO5 | DI1 · GP3 (5) |
-| `freezeOk` | DI | Freeze-stat, capillary, manual reset, NC | DI2 · GPIO20 | DI2 · GPIO6 | DI2 · GP4 (6) |
-| `fireOk` | DI | Fire alarm panel relay, NC (by the fire contractor) | DI3 · GPIO21 | DI3 · GPIO7 | DI3 · GP5 (7) |
-| `filterDP` | DI | Filter dP switch 50–500 Pa | BMS | BMS | DI4 · GP6 (9) |
-| `pressReq` | DI | Pressure request contact from the VAV system | BMS | BMS | DI5 · GP7 (10) |
-| `coolReq` | DI | Cooling request contact from the VAV system | BMS | BMS | DI6 · GP8 (11) |
-| `hiRH` | DI | Return air humidistat, 30–90 % RH | BMS | BMS | DI7 · GP9 (12) |
-| `satRaw` | AI | Duct temperature transmitter, Pt1000, 4–20 mA, 0–50 °C | AI0 · GPIO0 | AI0 · GPIO1 | AI0 · GP26 (31) |
-| `oatRaw` | AI | Outdoor temperature transmitter, 4–20 mA, −40–60 °C, sun shield | AI1 · GPIO1 | BMS | AI1 · GP27 (32) |
-| `dspRaw` | AI | Duct static pressure transmitter, 4–20 mA, 0–500 Pa | AI2 · GPIO2 | AI1 · GPIO2 | AI2 · GP28 (34) |
-| `co2Raw` | AI | CO2 transmitter, NDIR, 4–20 mA, 0–2000 ppm | AI3 · GPIO3 | BMS | BMS |
-| `fanCmd` | DO | VFD run input | DO0 · GPIO22 | DO0 · GPIO15 | DO0 · GP10 (14) |
-| `alarm` | DO | Critical alarm to the BMS or a lamp | DO1 · GPIO23 | DO1 · GPIO16 | DO1 · GP11 (15) |
-| `maint` | DO | Maintenance alarm to the BMS or a lamp | DO2 · GPIO10 | DO2 · GPIO17 | DO2 · GP12 (16) |
-| `heatV` | AO | Heating valve actuator, 0–10 V | AO0 · GPIO6 | AO0 · GPIO39 | AO0 · GP18 (24) |
-| `coolV` | AO | Chilled water valve actuator, 0–10 V | AO1 · GPIO7 | AO1 · GPIO40 | AO1 · GP19 (25) |
-| `oaDamper` | AO | Outdoor air damper actuator, 0–10 V, spring return | PWM0 · GPIO4 (as AO) | PWM0 · GPIO10 (as AO) | AO2 · GP20 (26) |
-| `fanSpeed` | AO | VFD speed reference input, 0–10 V | PWM1 · GPIO5 (as AO) | PWM1 · GPIO11 (as AO) | AO3 · GP21 (27) |
+| Point | Kind | Field device | ESP32-C6 | ESP32-S3 | Pico / Pico 2 | ESP32-C6 + expander | ESP32-S3 + expander | Pico / Pico 2 + expander |
+|---|---|---|---|---|---|---|---|---|
+| `occupied` | DI | Time switch or BMS relay contact | DI0 · GPIO18 | DI0 · GPIO4 | DI0 · GP2 (4) | XI0 · GPA0 (21) | XI0 · GPA0 (21) | XI0 · GPA0 (21) |
+| `fanProof` | DI | Fan dP switch 20–300 Pa (or the VFD run relay) | DI1 · GPIO19 | DI1 · GPIO5 | DI1 · GP3 (5) | XI1 · GPA1 (22) | XI1 · GPA1 (22) | XI1 · GPA1 (22) |
+| `freezeOk` | DI | Freeze-stat, capillary, manual reset, NC | DI2 · GPIO20 | DI2 · GPIO6 | DI2 · GP4 (6) | XI2 · GPA2 (23) | XI2 · GPA2 (23) | XI2 · GPA2 (23) |
+| `fireOk` | DI | Fire alarm panel relay, NC (by the fire contractor) | DI3 · GPIO21 | DI3 · GPIO7 | DI3 · GP5 (7) | XI3 · GPA3 (24) | XI3 · GPA3 (24) | XI3 · GPA3 (24) |
+| `filterDP` | DI | Filter dP switch 50–500 Pa | BMS | BMS | DI4 · GP6 (9) | XI4 · GPA4 (25) | XI4 · GPA4 (25) | XI4 · GPA4 (25) |
+| `pressReq` | DI | Pressure request contact from the VAV system | BMS | BMS | DI5 · GP7 (10) | XI5 · GPA5 (26) | XI5 · GPA5 (26) | XI5 · GPA5 (26) |
+| `coolReq` | DI | Cooling request contact from the VAV system | BMS | BMS | DI6 · GP8 (11) | XI6 · GPA6 (27) | XI6 · GPA6 (27) | XI6 · GPA6 (27) |
+| `hiRH` | DI | Return air humidistat, 30–90 % RH | BMS | BMS | DI7 · GP9 (12) | XI7 · GPA7 (28) | XI7 · GPA7 (28) | XI7 · GPA7 (28) |
+| `satRaw` | AI | Duct temperature transmitter, Pt1000, 4–20 mA, 0–50 °C | AI0 · GPIO0 | AI0 · GPIO1 | AI0 · GP26 (31) | XA0 · AIN0 (4) | XA0 · AIN0 (4) | XA0 · AIN0 (4) |
+| `oatRaw` | AI | Outdoor temperature transmitter, 4–20 mA, −40–60 °C, sun shield | AI1 · GPIO1 | BMS | AI1 · GP27 (32) | XA1 · AIN1 (5) | XA1 · AIN1 (5) | XA1 · AIN1 (5) |
+| `dspRaw` | AI | Duct static pressure transmitter, 4–20 mA, 0–500 Pa | AI2 · GPIO2 | AI1 · GPIO2 | AI2 · GP28 (34) | XA2 · AIN2 (6) | XA2 · AIN2 (6) | XA2 · AIN2 (6) |
+| `co2Raw` | AI | CO2 transmitter, NDIR, 4–20 mA, 0–2000 ppm | AI3 · GPIO3 | BMS | BMS | XA3 · AIN3 (7) | XA3 · AIN3 (7) | XA3 · AIN3 (7) |
+| `fanCmd` | DO | VFD run input | DO0 · GPIO22 | DO0 · GPIO15 | DO0 · GP10 (14) | XO0 · GPB0 (1) | XO0 · GPB0 (1) | XO0 · GPB0 (1) |
+| `alarm` | DO | Critical alarm to the BMS or a lamp | DO1 · GPIO23 | DO1 · GPIO16 | DO1 · GP11 (15) | XO1 · GPB1 (2) | XO1 · GPB1 (2) | XO1 · GPB1 (2) |
+| `maint` | DO | Maintenance alarm to the BMS or a lamp | DO2 · GPIO10 | DO2 · GPIO17 | DO2 · GP12 (16) | XO2 · GPB2 (3) | XO2 · GPB2 (3) | XO2 · GPB2 (3) |
+| `heatV` | AO | Heating valve actuator, 0–10 V | AO0 · GPIO6 | AO0 · GPIO39 | AO0 · GP18 (24) | AO0 · GPIO6 | AO0 · GPIO39 | AO0 · GP18 (24) |
+| `coolV` | AO | Chilled water valve actuator, 0–10 V | AO1 · GPIO7 | AO1 · GPIO40 | AO1 · GP19 (25) | AO1 · GPIO7 | AO1 · GPIO40 | AO1 · GP19 (25) |
+| `oaDamper` | AO | Outdoor air damper actuator, 0–10 V, spring return | PWM0 · GPIO4 (as AO) | PWM0 · GPIO10 (as AO) | AO2 · GP20 (26) | PWM0 · GPIO4 (as AO) | PWM0 · GPIO10 (as AO) | AO2 · GP20 (26) |
+| `fanSpeed` | AO | VFD speed reference input, 0–10 V | PWM1 · GPIO5 (as AO) | PWM1 · GPIO11 (as AO) | AO3 · GP21 (27) | PWM1 · GPIO5 (as AO) | PWM1 · GPIO11 (as AO) | AO3 · GP21 (27) |
 
 #### I/O allocation: rtu
 
-| Point | Kind | Field device | ESP32-C6 | ESP32-S3 | Pico / Pico 2 |
-|---|---|---|---|---|---|
-| `occupied` | DI | Time switch or BMS relay contact | — | — | DI0 · GP2 (4) |
-| `preOcc` | DI | Optimum start window contact (time switch) | — | — | DI1 · GP3 (5) |
-| `fanProof` | DI | Fan dP switch or current switch | — | — | DI2 · GP4 (6) |
-| `fireOk` | DI | Duct smoke detector / fire panel relay, NC | — | — | DI3 · GP5 (7) |
-| `c1Ok` | DI | Compressor 1 safety chain auxiliary contact, NC | — | — | DI4 · GP6 (9) |
-| `c2Ok` | DI | Compressor 2 safety chain auxiliary contact, NC | — | — | DI5 · GP7 (10) |
-| `heatOk` | DI | Furnace controller lockout contact, NC | — | — | DI6 · GP8 (11) |
-| `filterDP` | DI | Filter dP switch 50–500 Pa | — | — | DI7 · GP9 (12) |
-| `ztRaw` | AI | Room temperature transmitter, 4–20 mA, 0–50 °C | — | — | AI0 · GP26 (31) |
-| `satRaw` | AI | Duct temperature transmitter, 4–20 mA, 0–80 °C | — | — | AI1 · GP27 (32) |
-| `oatRaw` | AI | Outdoor temperature transmitter, 4–20 mA, −40–60 °C | — | — | AI2 · GP28 (34) |
-| `rhRaw` | AI | Room humidity transmitter, 4–20 mA, 0–100 % RH | — | — | BMS |
-| `fanLo` | DO | Fan low-speed contactor coil, 24 V AC | — | — | DO0 · GP10 (14) |
-| `fanHi` | DO | Fan high-speed contactor coil, 24 V AC | — | — | DO1 · GP11 (15) |
-| `comp1` | DO | Compressor 1 contactor coil, 24 V AC | — | — | DO2 · GP12 (16) |
-| `comp2` | DO | Compressor 2 contactor coil, 24 V AC | — | — | DO3 · GP13 (17) |
-| `heat1` | DO | Furnace W1 (low fire) input | — | — | DO4 · GP14 (19) |
-| `heat2` | DO | Furnace W2 (high fire) input | — | — | DO5 · GP15 (20) |
-| `alarm` | DO | Critical alarm to the BMS or a lamp | — | — | DO6 · GP16 (21) |
-| `maint` | DO | Maintenance alarm to the BMS or a lamp | — | — | DO7 · GP25 (on-board LED) |
-| `oaDamper` | AO | Economizer damper actuator, 0–10 V, spring return | — | — | AO0 · GP18 (24) |
+| Point | Kind | Field device | ESP32-C6 | ESP32-S3 | Pico / Pico 2 | ESP32-C6 + expander | ESP32-S3 + expander | Pico / Pico 2 + expander |
+|---|---|---|---|---|---|---|---|---|
+| `occupied` | DI | Time switch or BMS relay contact | — | — | DI0 · GP2 (4) | XI0 · GPA0 (21) | XI0 · GPA0 (21) | XI0 · GPA0 (21) |
+| `preOcc` | DI | Optimum start window contact (time switch) | — | — | DI1 · GP3 (5) | XI1 · GPA1 (22) | XI1 · GPA1 (22) | XI1 · GPA1 (22) |
+| `fanProof` | DI | Fan dP switch or current switch | — | — | DI2 · GP4 (6) | XI2 · GPA2 (23) | XI2 · GPA2 (23) | XI2 · GPA2 (23) |
+| `fireOk` | DI | Duct smoke detector / fire panel relay, NC | — | — | DI3 · GP5 (7) | XI3 · GPA3 (24) | XI3 · GPA3 (24) | XI3 · GPA3 (24) |
+| `c1Ok` | DI | Compressor 1 safety chain auxiliary contact, NC | — | — | DI4 · GP6 (9) | XI4 · GPA4 (25) | XI4 · GPA4 (25) | XI4 · GPA4 (25) |
+| `c2Ok` | DI | Compressor 2 safety chain auxiliary contact, NC | — | — | DI5 · GP7 (10) | XI5 · GPA5 (26) | XI5 · GPA5 (26) | XI5 · GPA5 (26) |
+| `heatOk` | DI | Furnace controller lockout contact, NC | — | — | DI6 · GP8 (11) | XI6 · GPA6 (27) | XI6 · GPA6 (27) | XI6 · GPA6 (27) |
+| `filterDP` | DI | Filter dP switch 50–500 Pa | — | — | DI7 · GP9 (12) | XI7 · GPA7 (28) | XI7 · GPA7 (28) | XI7 · GPA7 (28) |
+| `ztRaw` | AI | Room temperature transmitter, 4–20 mA, 0–50 °C | — | — | AI0 · GP26 (31) | XA0 · AIN0 (4) | XA0 · AIN0 (4) | XA0 · AIN0 (4) |
+| `satRaw` | AI | Duct temperature transmitter, 4–20 mA, 0–80 °C | — | — | AI1 · GP27 (32) | XA1 · AIN1 (5) | XA1 · AIN1 (5) | XA1 · AIN1 (5) |
+| `oatRaw` | AI | Outdoor temperature transmitter, 4–20 mA, −40–60 °C | — | — | AI2 · GP28 (34) | XA2 · AIN2 (6) | XA2 · AIN2 (6) | XA2 · AIN2 (6) |
+| `rhRaw` | AI | Room humidity transmitter, 4–20 mA, 0–100 % RH | — | — | BMS | XA3 · AIN3 (7) | XA3 · AIN3 (7) | XA3 · AIN3 (7) |
+| `fanLo` | DO | Fan low-speed contactor coil, 24 V AC | — | — | DO0 · GP10 (14) | XO0 · GPB0 (1) | XO0 · GPB0 (1) | XO0 · GPB0 (1) |
+| `fanHi` | DO | Fan high-speed contactor coil, 24 V AC | — | — | DO1 · GP11 (15) | XO1 · GPB1 (2) | XO1 · GPB1 (2) | XO1 · GPB1 (2) |
+| `comp1` | DO | Compressor 1 contactor coil, 24 V AC | — | — | DO2 · GP12 (16) | XO2 · GPB2 (3) | XO2 · GPB2 (3) | XO2 · GPB2 (3) |
+| `comp2` | DO | Compressor 2 contactor coil, 24 V AC | — | — | DO3 · GP13 (17) | XO3 · GPB3 (4) | XO3 · GPB3 (4) | XO3 · GPB3 (4) |
+| `heat1` | DO | Furnace W1 (low fire) input | — | — | DO4 · GP14 (19) | XO4 · GPB4 (5) | XO4 · GPB4 (5) | XO4 · GPB4 (5) |
+| `heat2` | DO | Furnace W2 (high fire) input | — | — | DO5 · GP15 (20) | XO5 · GPB5 (6) | XO5 · GPB5 (6) | XO5 · GPB5 (6) |
+| `alarm` | DO | Critical alarm to the BMS or a lamp | — | — | DO6 · GP16 (21) | XO6 · GPB6 (7) | XO6 · GPB6 (7) | XO6 · GPB6 (7) |
+| `maint` | DO | Maintenance alarm to the BMS or a lamp | — | — | DO7 · GP25 (on-board LED) | XO7 · GPB7 (8) | XO7 · GPB7 (8) | XO7 · GPB7 (8) |
+| `oaDamper` | AO | Economizer damper actuator, 0–10 V, spring return | — | — | AO0 · GP18 (24) | AO0 · GPIO6 | AO0 · GPIO39 | AO0 · GP18 (24) |
 
 #### I/O allocation: fcu
 
-| Point | Kind | Field device | ESP32-C6 | ESP32-S3 | Pico / Pico 2 |
-|---|---|---|---|---|---|
-| `sched` | DI | Time switch or BMS relay contact | DI0 · GPIO18 | DI0 · GPIO4 | DI0 · GP2 (4) |
-| `present` | DI | Occupancy sensor (PIR), relay output | DI1 · GPIO19 | DI1 · GPIO5 | DI1 · GP3 (5) |
-| `winShut` | DI | Window contact (reed), NC | DI2 · GPIO20 | DI2 · GPIO6 | DI2 · GP4 (6) |
-| `drainOk` | DI | Condensate float switch, NC | DI3 · GPIO21 | DI3 · GPIO7 | DI3 · GP5 (7) |
-| `rtRaw` | AI | Room temperature transmitter, 4–20 mA, 0–50 °C | AI0 · GPIO0 | AI0 · GPIO1 | AI0 · GP26 (31) |
-| `adjRaw` | AI (pot) | Setpoint knob, 10 kΩ linear potentiometer | AI1 · GPIO1 | BMS | BMS |
-| `datRaw` | AI | Discharge air temperature transmitter, 4–20 mA, 0–50 °C | AI2 · GPIO2 | BMS | AI1 · GP27 (32) |
-| `rhRaw` | AI | Room humidity transmitter, 4–20 mA, 0–100 % RH | AI3 · GPIO3 | AI1 · GPIO2 | AI2 · GP28 (34) |
-| `fan1` | DO | Fan speed 1 (motor tap, via the unit's relay) | DO0 · GPIO22 | DO0 · GPIO15 | DO0 · GP10 (14) |
-| `fan2` | DO | Fan speed 2 | DO1 · GPIO23 | DO1 · GPIO16 | DO1 · GP11 (15) |
-| `fan3` | DO | Fan speed 3 | DO2 · GPIO10 | DO2 · GPIO17 | DO2 · GP12 (16) |
-| `alarm` | DO | Critical alarm to the BMS or a lamp | DO3 · GPIO11 | DO3 · GPIO18 | DO3 · GP13 (17) |
-| `maint` | DO | Maintenance alarm to the BMS or a lamp | BMS | BMS | DO4 · GP14 (19) |
-| `heatV` | AO | Hot water valve actuator, 0–10 V (4-pipe only) | AO0 · GPIO6 | AO0 · GPIO39 | AO0 · GP18 (24) |
-| `coolV` | AO | Chilled water valve actuator, 0–10 V | AO1 · GPIO7 | AO1 · GPIO40 | AO1 · GP19 (25) |
-| `ecFan` | AO | EC fan speed input, 0–10 V (EC units only) | PWM0 · GPIO4 (as AO) | PWM0 · GPIO10 (as AO) | AO2 · GP20 (26) |
+| Point | Kind | Field device | ESP32-C6 | ESP32-S3 | Pico / Pico 2 | ESP32-C6 + expander | ESP32-S3 + expander | Pico / Pico 2 + expander |
+|---|---|---|---|---|---|---|---|---|
+| `sched` | DI | Time switch or BMS relay contact | DI0 · GPIO18 | DI0 · GPIO4 | DI0 · GP2 (4) | XI0 · GPA0 (21) | XI0 · GPA0 (21) | XI0 · GPA0 (21) |
+| `present` | DI | Occupancy sensor (PIR), relay output | DI1 · GPIO19 | DI1 · GPIO5 | DI1 · GP3 (5) | XI1 · GPA1 (22) | XI1 · GPA1 (22) | XI1 · GPA1 (22) |
+| `winShut` | DI | Window contact (reed), NC | DI2 · GPIO20 | DI2 · GPIO6 | DI2 · GP4 (6) | XI2 · GPA2 (23) | XI2 · GPA2 (23) | XI2 · GPA2 (23) |
+| `drainOk` | DI | Condensate float switch, NC | DI3 · GPIO21 | DI3 · GPIO7 | DI3 · GP5 (7) | XI3 · GPA3 (24) | XI3 · GPA3 (24) | XI3 · GPA3 (24) |
+| `rtRaw` | AI | Room temperature transmitter, 4–20 mA, 0–50 °C | AI0 · GPIO0 | AI0 · GPIO1 | AI0 · GP26 (31) | XA0 · AIN0 (4) | XA0 · AIN0 (4) | XA0 · AIN0 (4) |
+| `adjRaw` | AI (pot) | Setpoint knob, 10 kΩ linear potentiometer | AI1 · GPIO1 | BMS | BMS | XA1 · AIN1 (5) | XA1 · AIN1 (5) | XA1 · AIN1 (5) |
+| `datRaw` | AI | Discharge air temperature transmitter, 4–20 mA, 0–50 °C | AI2 · GPIO2 | BMS | AI1 · GP27 (32) | XA2 · AIN2 (6) | XA2 · AIN2 (6) | XA2 · AIN2 (6) |
+| `rhRaw` | AI | Room humidity transmitter, 4–20 mA, 0–100 % RH | AI3 · GPIO3 | AI1 · GPIO2 | AI2 · GP28 (34) | XA3 · AIN3 (7) | XA3 · AIN3 (7) | XA3 · AIN3 (7) |
+| `fan1` | DO | Fan speed 1 (motor tap, via the unit's relay) | DO0 · GPIO22 | DO0 · GPIO15 | DO0 · GP10 (14) | XO0 · GPB0 (1) | XO0 · GPB0 (1) | XO0 · GPB0 (1) |
+| `fan2` | DO | Fan speed 2 | DO1 · GPIO23 | DO1 · GPIO16 | DO1 · GP11 (15) | XO1 · GPB1 (2) | XO1 · GPB1 (2) | XO1 · GPB1 (2) |
+| `fan3` | DO | Fan speed 3 | DO2 · GPIO10 | DO2 · GPIO17 | DO2 · GP12 (16) | XO2 · GPB2 (3) | XO2 · GPB2 (3) | XO2 · GPB2 (3) |
+| `alarm` | DO | Critical alarm to the BMS or a lamp | DO3 · GPIO11 | DO3 · GPIO18 | DO3 · GP13 (17) | XO3 · GPB3 (4) | XO3 · GPB3 (4) | XO3 · GPB3 (4) |
+| `maint` | DO | Maintenance alarm to the BMS or a lamp | BMS | BMS | DO4 · GP14 (19) | XO4 · GPB4 (5) | XO4 · GPB4 (5) | XO4 · GPB4 (5) |
+| `heatV` | AO | Hot water valve actuator, 0–10 V (4-pipe only) | AO0 · GPIO6 | AO0 · GPIO39 | AO0 · GP18 (24) | AO0 · GPIO6 | AO0 · GPIO39 | AO0 · GP18 (24) |
+| `coolV` | AO | Chilled water valve actuator, 0–10 V | AO1 · GPIO7 | AO1 · GPIO40 | AO1 · GP19 (25) | AO1 · GPIO7 | AO1 · GPIO40 | AO1 · GP19 (25) |
+| `ecFan` | AO | EC fan speed input, 0–10 V (EC units only) | PWM0 · GPIO4 (as AO) | PWM0 · GPIO10 (as AO) | AO2 · GP20 (26) | PWM0 · GPIO4 (as AO) | PWM0 · GPIO10 (as AO) | AO2 · GP20 (26) |
 
 #### I/O allocation: chiller2
 
-| Point | Kind | Field device | ESP32-C6 | ESP32-S3 | Pico / Pico 2 |
-|---|---|---|---|---|---|
-| `enable` | DI | Plant enable: time switch or BMS relay contact | — | — | DI0 · GP2 (4) |
-| `ch1Ok` | DI | Chiller 1 common alarm relay, NC | — | — | DI1 · GP3 (5) |
-| `ch2Ok` | DI | Chiller 2 common alarm relay, NC | — | — | DI2 · GP4 (6) |
-| `chwFlow` | DI | Chilled water paddle flow switch | — | — | DI3 · GP5 (7) |
-| `cwFlow` | DI | Condenser water paddle flow switch | — | — | DI4 · GP6 (9) |
-| `chwReq` | DI | Chilled water request contact from the BMS | — | — | DI5 · GP7 (10) |
-| `supRaw` | AI | Immersion temperature transmitter, 4–20 mA, 0–30 °C, thermowell | — | — | AI0 · GP26 (31) |
-| `retRaw` | AI | Immersion temperature transmitter, 4–20 mA, 0–30 °C, thermowell | — | — | AI1 · GP27 (32) |
-| `cwsRaw` | AI | Immersion temperature transmitter, 4–20 mA, 0–50 °C, thermowell | — | — | AI2 · GP28 (34) |
-| `wbRaw` | AI | Outdoor temperature and humidity transmitter with wet bulb output, 4–20 mA | — | — | BMS |
-| `ch1` | DO | Chiller 1 remote start/stop input | — | — | DO0 · GP10 (14) |
-| `ch2` | DO | Chiller 2 remote start/stop input | — | — | DO1 · GP11 (15) |
-| `chwp1` | DO | Chilled water pump 1 starter coil | — | — | DO2 · GP12 (16) |
-| `chwp2` | DO | Chilled water pump 2 starter coil | — | — | DO3 · GP13 (17) |
-| `cwp1` | DO | Condenser water pump 1 starter coil | — | — | with chwp1 |
-| `cwp2` | DO | Condenser water pump 2 starter coil | — | — | with chwp2 |
-| `towerFan` | DO | Cooling tower VFD run input | — | — | DO4 · GP14 (19) |
-| `alarm` | DO | Common alarm to the BMS or a lamp | — | — | DO5 · GP15 (20) |
-| `spOut` | AO | Chiller setpoint input, 0–10 V (both chillers in parallel) | — | — | AO0 · GP18 (24) |
-| `towerV` | AO | Cooling tower VFD speed reference, 0–10 V | — | — | AO1 · GP19 (25) |
-| `bypassV` | AO | Tower bypass valve actuator, 0–10 V | — | — | AO2 · GP20 (26) |
-| `loadOut` | AO | Plant load to the BMS, 0–10 V | — | — | AO3 · GP21 (27) |
+| Point | Kind | Field device | ESP32-C6 | ESP32-S3 | Pico / Pico 2 | ESP32-C6 + expander | ESP32-S3 + expander | Pico / Pico 2 + expander |
+|---|---|---|---|---|---|---|---|---|
+| `enable` | DI | Plant enable: time switch or BMS relay contact | — | — | DI0 · GP2 (4) | XI0 · GPA0 (21) | XI0 · GPA0 (21) | XI0 · GPA0 (21) |
+| `ch1Ok` | DI | Chiller 1 common alarm relay, NC | — | — | DI1 · GP3 (5) | XI1 · GPA1 (22) | XI1 · GPA1 (22) | XI1 · GPA1 (22) |
+| `ch2Ok` | DI | Chiller 2 common alarm relay, NC | — | — | DI2 · GP4 (6) | XI2 · GPA2 (23) | XI2 · GPA2 (23) | XI2 · GPA2 (23) |
+| `chwFlow` | DI | Chilled water paddle flow switch | — | — | DI3 · GP5 (7) | XI3 · GPA3 (24) | XI3 · GPA3 (24) | XI3 · GPA3 (24) |
+| `cwFlow` | DI | Condenser water paddle flow switch | — | — | DI4 · GP6 (9) | XI4 · GPA4 (25) | XI4 · GPA4 (25) | XI4 · GPA4 (25) |
+| `chwReq` | DI | Chilled water request contact from the BMS | — | — | DI5 · GP7 (10) | XI5 · GPA5 (26) | XI5 · GPA5 (26) | XI5 · GPA5 (26) |
+| `supRaw` | AI | Immersion temperature transmitter, 4–20 mA, 0–30 °C, thermowell | — | — | AI0 · GP26 (31) | XA0 · AIN0 (4) | XA0 · AIN0 (4) | XA0 · AIN0 (4) |
+| `retRaw` | AI | Immersion temperature transmitter, 4–20 mA, 0–30 °C, thermowell | — | — | AI1 · GP27 (32) | XA1 · AIN1 (5) | XA1 · AIN1 (5) | XA1 · AIN1 (5) |
+| `cwsRaw` | AI | Immersion temperature transmitter, 4–20 mA, 0–50 °C, thermowell | — | — | AI2 · GP28 (34) | XA2 · AIN2 (6) | XA2 · AIN2 (6) | XA2 · AIN2 (6) |
+| `wbRaw` | AI | Outdoor temperature and humidity transmitter with wet bulb output, 4–20 mA | — | — | BMS | XA3 · AIN3 (7) | XA3 · AIN3 (7) | XA3 · AIN3 (7) |
+| `ch1` | DO | Chiller 1 remote start/stop input | — | — | DO0 · GP10 (14) | XO0 · GPB0 (1) | XO0 · GPB0 (1) | XO0 · GPB0 (1) |
+| `ch2` | DO | Chiller 2 remote start/stop input | — | — | DO1 · GP11 (15) | XO1 · GPB1 (2) | XO1 · GPB1 (2) | XO1 · GPB1 (2) |
+| `chwp1` | DO | Chilled water pump 1 starter coil | — | — | DO2 · GP12 (16) | XO2 · GPB2 (3) | XO2 · GPB2 (3) | XO2 · GPB2 (3) |
+| `chwp2` | DO | Chilled water pump 2 starter coil | — | — | DO3 · GP13 (17) | XO3 · GPB3 (4) | XO3 · GPB3 (4) | XO3 · GPB3 (4) |
+| `cwp1` | DO | Condenser water pump 1 starter coil | — | — | with chwp1 | XO4 · GPB4 (5) | XO4 · GPB4 (5) | XO4 · GPB4 (5) |
+| `cwp2` | DO | Condenser water pump 2 starter coil | — | — | with chwp2 | XO5 · GPB5 (6) | XO5 · GPB5 (6) | XO5 · GPB5 (6) |
+| `towerFan` | DO | Cooling tower VFD run input | — | — | DO4 · GP14 (19) | XO6 · GPB6 (7) | XO6 · GPB6 (7) | XO6 · GPB6 (7) |
+| `alarm` | DO | Common alarm to the BMS or a lamp | — | — | DO5 · GP15 (20) | XO7 · GPB7 (8) | XO7 · GPB7 (8) | XO7 · GPB7 (8) |
+| `spOut` | AO | Chiller setpoint input, 0–10 V (both chillers in parallel) | — | — | AO0 · GP18 (24) | AO0 · GPIO6 | AO0 · GPIO39 | AO0 · GP18 (24) |
+| `towerV` | AO | Cooling tower VFD speed reference, 0–10 V | — | — | AO1 · GP19 (25) | AO1 · GPIO7 | AO1 · GPIO40 | AO1 · GP19 (25) |
+| `bypassV` | AO | Tower bypass valve actuator, 0–10 V | — | — | AO2 · GP20 (26) | PWM0 · GPIO4 (as AO) | PWM0 · GPIO10 (as AO) | AO2 · GP20 (26) |
+| `loadOut` | AO | Plant load to the BMS, 0–10 V | — | — | AO3 · GP21 (27) | PWM1 · GPIO5 (as AO) | PWM1 · GPIO11 (as AO) | AO3 · GP21 (27) |
 
 #### Bill of materials: ahu_opt
 
 Quantities per board. Refs are those on the schematic sheets; a channel circuit is drawn once, so number each further channel's parts in a series of its own (DI1: U11, R14…).
 
-| Ref | Description | Example part | ESP32-C6 | ESP32-S3 | Pico / Pico 2 |
-|---|---|---|---:|---:|---:|
-| A1 | MCU board | Espressif ESP32-C6-DevKitC-1-N8; Espressif ESP32-S3-DevKitC-1-N8R8; Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W | 1 | 1 | 1 |
-| PS1 | 24 V DC power supply, DIN rail, NEC Class 2 / LPS, UL 62368-1 or UL 61010-1, CE | Mean Well HDR-30-24 (24 V 1.5 A) or equal | 1 | 1 | 1 |
-| F1 | Fuse 1 A time-lag, UL 248-14 | Littelfuse 0452001.MRL (NANO² 452) | 1 | 1 | 1 |
-| D1 | Reverse polarity diode, Schottky 40 V 3 A | SS34 (SMC) | 1 | 1 | 1 |
-| L1 | Common-mode choke, ≥ 1 A, ≥ 1 mH | Würth WE-CMB series or equal | 1 | 1 | 1 |
-| D2 | TVS 33 V, 600 W, unidirectional | Littelfuse SMBJ33A | 1 | 1 | 1 |
-| C1 | Electrolytic 100 µF 50 V, 105 °C | Panasonic EEU-FR1H101 | 1 | 1 | 1 |
-| C2, C4 | Ceramic 1 µF 50 V X7R 1206 |  | 2 | 2 | 2 |
-| U1 | DC/DC converter 24 V → 5 V 1 A, UL 62368-1 | RECOM R-78E5.0-1.0 | 1 | 1 | 1 |
-| C3 | Ceramic 10 µF 25 V X5R 1206 |  | 1 | 1 | 1 |
-| D3 | Schottky 40 V 1 A (Pico VSYS OR-ing) | SS14 (SMA) | 0 | 0 | 1 |
-| LED1, R1 | Power LED green + 10 kΩ |  | 1 | 1 | 1 |
-| R2, C5 | Functional earth: 1 MΩ 0.25 W + 4.7 nF 1 kV |  | 1 | 1 | 1 |
-| F2 | PTC 0.2 A 60 V, contact wetting supply | Bourns MF-R020 | 1 | 1 | 1 |
-| J | Plug-in terminal blocks 5.08 mm, UL 1059 (300 V, 10 A), per position | Phoenix Contact MSTB 2,5/..-ST-5,08 + MSTBA 2,5/..-G-5,08 | 33 | 29 | 39 |
-| PCB | FR-4, UL 94 V-0, UL 796 recognized, 4 layers (solid ground plane) |  | 1 | 1 | 1 |
-| ENC | DIN-rail enclosure, UL 94 V-0, IP20 inside a panel | Phoenix Contact ME-MAX or BC series, or equal | 1 | 1 | 1 |
-| U10 | Optocoupler, 5 kV, UL 1577 / VDE | Lite-On LTV-817 | 4 | 4 | 8 |
-| R10 | 4.7 kΩ 0.25 W 1206 (LED current, about 5 mA at 24 V) |  | 4 | 4 | 8 |
-| R11 | 22 kΩ 0.125 W (across the LED: ignores leakage) |  | 4 | 4 | 8 |
-| D11 | 1N4148W (reverse protection of the LED) |  | 4 | 4 | 8 |
-| D10 | TVS 33 V 400 W | Littelfuse SMAJ33A | 4 | 4 | 8 |
-| R12, R13 | 10 kΩ pull-up to 3V3 + 1 kΩ series to the GPIO |  | 8 | 8 | 16 |
-| C10 | 100 nF 50 V X7R (debounce, ESD) |  | 4 | 4 | 8 |
-| U20 | Relay driver, 8 channels, 3.3 V inputs, built-in clamp diodes and input pull-downs | Toshiba TBD62083APG (DIP-18) or TBD62083AFWG | 1 | 1 | 1 |
-| K20… | Relay 1 NO 12 A 250 V AC, 24 V DC coil, reinforced insulation, UL 508 / ENEC | Omron G2RL-1A DC24 | 3 | 3 | 3 |
-| RV20… | Varistor across the contact (24 V AC loads; S07K275 for 230 V AC) | TDK S07K30 | 3 | 3 | 3 |
-| LD20…, R20… | Relay LED + 4.7 kΩ across the coil |  | 3 | 3 | 3 |
-| Q30 | NPN 80 V 1 A, SOT-223 (loop supply limiter, pass) | Nexperia BCP56 | 4 | 2 | 3 |
-| Q31 | NPN 65 V (loop supply limiter, sense) | Nexperia BC846B | 4 | 2 | 3 |
-| R31, R30 | 22 Ω (limit about 30 mA) + 4.7 kΩ (bias) |  | 8 | 4 | 6 |
-| R32 | Shunt 100 Ω 0.1 % 25 ppm/K 0.25 W | Vishay TNPW1206 series | 4 | 2 | 3 |
-| R33, C30 (R35, C31) | 10 kΩ + 100 nF C0G/X7R (ADC filter, 1 ms) |  | 8 | 4 | 6 |
-| D32 (D34) | Dual Schottky clamp to 3V3 and GND | Nexperia BAT54S | 4 | 2 | 3 |
-| D30, D31 | TVS 30 V 400 W (signal and loop terminals) | Littelfuse SMAJ30A | 8 | 4 | 6 |
-| U40 | Dual Schmitt buffer, 3.3 V (isolates the PWM pin: no load on strapping pins) | TI SN74LVC2G17DBVR | 2 | 2 | 2 |
-| U41 | Dual op-amp, 3–30 V, −40…125 °C | TI LM2904BIDR | 2 | 2 | 2 |
-| R40, R41, C40, C41 | 2-pole filter: 2 × 10 kΩ + 2 × 1 µF X7R |  | 16 | 16 | 16 |
-| R42, R43 | Gain: 20.0 kΩ + 9.76 kΩ 0.1 % (gain 3.05: 3.3 V → 10 V) |  | 8 | 8 | 8 |
-| R44 | 100 Ω output resistor |  | 4 | 4 | 4 |
-| D40 | TVS 15 V 400 W (output terminal) | Littelfuse SMAJ15A | 4 | 4 | 4 |
-| C20, C42… | 100 nF decoupling per IC |  | 5 | 5 | 5 |
+| Ref | Description | Example part | ESP32-C6 | ESP32-S3 | Pico / Pico 2 | ESP32-C6 + expander | ESP32-S3 + expander | Pico / Pico 2 + expander |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| A1 | MCU board | Espressif ESP32-C6-DevKitC-1-N8; Espressif ESP32-S3-DevKitC-1-N8R8; Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W; Espressif ESP32-C6-DevKitC-1-N8; Espressif ESP32-S3-DevKitC-1-N8R8; Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W | 1 | 1 | 1 | 1 | 1 | 1 |
+| PS1 | 24 V DC power supply, DIN rail, NEC Class 2 / LPS, UL 62368-1 or UL 61010-1, CE | Mean Well HDR-30-24 (24 V 1.5 A) or equal | 1 | 1 | 1 | 1 | 1 | 1 |
+| F1 | Fuse 1 A time-lag, UL 248-14 | Littelfuse 0452001.MRL (NANO² 452) | 1 | 1 | 1 | 1 | 1 | 1 |
+| D1 | Reverse polarity diode, Schottky 40 V 3 A | SS34 (SMC) | 1 | 1 | 1 | 1 | 1 | 1 |
+| L1 | Common-mode choke, ≥ 1 A, ≥ 1 mH | Würth WE-CMB series or equal | 1 | 1 | 1 | 1 | 1 | 1 |
+| D2 | TVS 33 V, 600 W, unidirectional | Littelfuse SMBJ33A | 1 | 1 | 1 | 1 | 1 | 1 |
+| C1 | Electrolytic 100 µF 50 V, 105 °C | Panasonic EEU-FR1H101 | 1 | 1 | 1 | 1 | 1 | 1 |
+| C2, C4 | Ceramic 1 µF 50 V X7R 1206 |  | 2 | 2 | 2 | 2 | 2 | 2 |
+| U1 | DC/DC converter 24 V → 5 V 1 A, UL 62368-1 | RECOM R-78E5.0-1.0 | 1 | 1 | 1 | 1 | 1 | 1 |
+| C3 | Ceramic 10 µF 25 V X5R 1206 |  | 1 | 1 | 1 | 1 | 1 | 1 |
+| D3 | Schottky 40 V 1 A (Pico VSYS OR-ing) | SS14 (SMA) | 0 | 0 | 1 | 0 | 0 | 1 |
+| LED1, R1 | Power LED green + 10 kΩ |  | 1 | 1 | 1 | 1 | 1 | 1 |
+| R2, C5 | Functional earth: 1 MΩ 0.25 W + 4.7 nF 1 kV |  | 1 | 1 | 1 | 1 | 1 | 1 |
+| F2 | PTC 0.2 A 60 V, contact wetting supply | Bourns MF-R020 | 1 | 1 | 1 | 1 | 1 | 1 |
+| J | Plug-in terminal blocks 5.08 mm, UL 1059 (300 V, 10 A), per position | Phoenix Contact MSTB 2,5/..-ST-5,08 + MSTBA 2,5/..-G-5,08 | 33 | 29 | 39 | 41 | 41 | 41 |
+| PCB | FR-4, UL 94 V-0, UL 796 recognized, 4 layers (solid ground plane) |  | 1 | 1 | 1 | 1 | 1 | 1 |
+| ENC | DIN-rail enclosure, UL 94 V-0, IP20 inside a panel | Phoenix Contact ME-MAX or BC series, or equal | 1 | 1 | 1 | 1 | 1 | 1 |
+| U10 | Optocoupler, 5 kV, UL 1577 / VDE | Lite-On LTV-817 | 4 | 4 | 8 | 8 | 8 | 8 |
+| R10 | 4.7 kΩ 0.25 W 1206 (LED current, about 5 mA at 24 V) |  | 4 | 4 | 8 | 8 | 8 | 8 |
+| R11 | 22 kΩ 0.125 W (across the LED: ignores leakage) |  | 4 | 4 | 8 | 8 | 8 | 8 |
+| D11 | 1N4148W (reverse protection of the LED) |  | 4 | 4 | 8 | 8 | 8 | 8 |
+| D10 | TVS 33 V 400 W | Littelfuse SMAJ33A | 4 | 4 | 8 | 8 | 8 | 8 |
+| R12, R13 | 10 kΩ pull-up to 3V3 + 1 kΩ series to the GPIO |  | 8 | 8 | 16 | 16 | 16 | 16 |
+| C10 | 100 nF 50 V X7R (debounce, ESD) |  | 4 | 4 | 8 | 8 | 8 | 8 |
+| U20 | Relay driver, 8 channels, 3.3 V inputs, built-in clamp diodes and input pull-downs | Toshiba TBD62083APG (DIP-18) or TBD62083AFWG | 1 | 1 | 1 | 1 | 1 | 1 |
+| K20… | Relay 1 NO 12 A 250 V AC, 24 V DC coil, reinforced insulation, UL 508 / ENEC | Omron G2RL-1A DC24 | 3 | 3 | 3 | 3 | 3 | 3 |
+| RV20… | Varistor across the contact (24 V AC loads; S07K275 for 230 V AC) | TDK S07K30 | 3 | 3 | 3 | 3 | 3 | 3 |
+| LD20…, R20… | Relay LED + 4.7 kΩ across the coil |  | 3 | 3 | 3 | 3 | 3 | 3 |
+| Q30 | NPN 80 V 1 A, SOT-223 (loop supply limiter, pass) | Nexperia BCP56 | 4 | 2 | 3 | 4 | 4 | 4 |
+| Q31 | NPN 65 V (loop supply limiter, sense) | Nexperia BC846B | 4 | 2 | 3 | 4 | 4 | 4 |
+| R31, R30 | 22 Ω (limit about 30 mA) + 4.7 kΩ (bias) |  | 8 | 4 | 6 | 8 | 8 | 8 |
+| R32 | Shunt 100 Ω 0.1 % 25 ppm/K 0.25 W | Vishay TNPW1206 series | 4 | 2 | 3 | 4 | 4 | 4 |
+| R33, C30 (R35, C31) | 10 kΩ + 100 nF C0G/X7R (ADC filter, 1 ms) |  | 8 | 4 | 6 | 8 | 8 | 8 |
+| D32 (D34) | Dual Schottky clamp to 3V3 and GND | Nexperia BAT54S | 4 | 2 | 3 | 4 | 4 | 4 |
+| D30, D31 | TVS 30 V 400 W (signal and loop terminals) | Littelfuse SMAJ30A | 8 | 4 | 6 | 8 | 8 | 8 |
+| U40 | Dual Schmitt buffer, 3.3 V (isolates the PWM pin: no load on strapping pins) | TI SN74LVC2G17DBVR | 2 | 2 | 2 | 2 | 2 | 2 |
+| U41 | Dual op-amp, 3–30 V, −40…125 °C | TI LM2904BIDR | 2 | 2 | 2 | 2 | 2 | 2 |
+| R40, R41, C40, C41 | 2-pole filter: 2 × 10 kΩ + 2 × 1 µF X7R |  | 16 | 16 | 16 | 16 | 16 | 16 |
+| R42, R43 | Gain: 20.0 kΩ + 9.76 kΩ 0.1 % (gain 3.05: 3.3 V → 10 V) |  | 8 | 8 | 8 | 8 | 8 | 8 |
+| R44 | 100 Ω output resistor |  | 4 | 4 | 4 | 4 | 4 | 4 |
+| D40 | TVS 15 V 400 W (output terminal) | Littelfuse SMAJ15A | 4 | 4 | 4 | 4 | 4 | 4 |
+| C20, C42… | 100 nF decoupling per IC |  | 5 | 5 | 5 | 5 | 5 | 5 |
+| U50 | I/O expander, 16 bits, I2C, 3.3 V (address 0x20) | Microchip MCP23017-E/SO | 0 | 0 | 0 | 1 | 1 | 1 |
+| U51 | ADC 16 bits, 4 inputs, I2C, internal reference (address 0x48) | TI ADS1115IDGSR | 0 | 0 | 0 | 1 | 1 | 1 |
+| R50, R51 | 4.7 kΩ I2C pull-ups (SDA, SCL) |  | 0 | 0 | 0 | 2 | 2 | 2 |
+| R52, C52 | MCP23017 RESET: 10 kΩ pull-up + 100 nF (power-on reset) |  | 0 | 0 | 0 | 2 | 2 | 2 |
+| R53, R54 | 33 Ω in SDA and SCL at the MCU (edge rate, ESD) |  | 0 | 0 | 0 | 2 | 2 | 2 |
+| C50, C51, C53 | 100 nF decoupling + 1 µF bulk at U50/U51 |  | 0 | 0 | 0 | 3 | 3 | 3 |
 
 Field devices (quantity per board; a point through the BMS needs no device on this controller):
 
-| Point | Device | ESP32-C6 | ESP32-S3 | Pico / Pico 2 |
-|---|---|---:|---:|---:|
-| `occupied` | Time switch or BMS relay contact | 1 | 1 | 1 |
-| `fanProof` | Fan dP switch 20–300 Pa (or the VFD run relay) | 1 | 1 | 1 |
-| `freezeOk` | Freeze-stat, capillary, manual reset, NC | 1 | 1 | 1 |
-| `fireOk` | Fire alarm panel relay, NC (by the fire contractor) | 1 | 1 | 1 |
-| `filterDP` | Filter dP switch 50–500 Pa | 0 | 0 | 1 |
-| `pressReq` | Pressure request contact from the VAV system | 0 | 0 | 1 |
-| `coolReq` | Cooling request contact from the VAV system | 0 | 0 | 1 |
-| `hiRH` | Return air humidistat, 30–90 % RH | 0 | 0 | 1 |
-| `satRaw` | Duct temperature transmitter, Pt1000, 4–20 mA, 0–50 °C | 1 | 1 | 1 |
-| `oatRaw` | Outdoor temperature transmitter, 4–20 mA, −40–60 °C, sun shield | 1 | 0 | 1 |
-| `dspRaw` | Duct static pressure transmitter, 4–20 mA, 0–500 Pa | 1 | 1 | 1 |
-| `co2Raw` | CO2 transmitter, NDIR, 4–20 mA, 0–2000 ppm | 1 | 0 | 0 |
-| `fanCmd` | VFD run input | 1 | 1 | 1 |
-| `alarm` | Critical alarm to the BMS or a lamp | 1 | 1 | 1 |
-| `maint` | Maintenance alarm to the BMS or a lamp | 1 | 1 | 1 |
-| `heatV` | Heating valve actuator, 0–10 V | 1 | 1 | 1 |
-| `coolV` | Chilled water valve actuator, 0–10 V | 1 | 1 | 1 |
-| `oaDamper` | Outdoor air damper actuator, 0–10 V, spring return | 1 | 1 | 1 |
-| `fanSpeed` | VFD speed reference input, 0–10 V | 1 | 1 | 1 |
+| Point | Device | ESP32-C6 | ESP32-S3 | Pico / Pico 2 | ESP32-C6 + expander | ESP32-S3 + expander | Pico / Pico 2 + expander |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `occupied` | Time switch or BMS relay contact | 1 | 1 | 1 | 1 | 1 | 1 |
+| `fanProof` | Fan dP switch 20–300 Pa (or the VFD run relay) | 1 | 1 | 1 | 1 | 1 | 1 |
+| `freezeOk` | Freeze-stat, capillary, manual reset, NC | 1 | 1 | 1 | 1 | 1 | 1 |
+| `fireOk` | Fire alarm panel relay, NC (by the fire contractor) | 1 | 1 | 1 | 1 | 1 | 1 |
+| `filterDP` | Filter dP switch 50–500 Pa | 0 | 0 | 1 | 1 | 1 | 1 |
+| `pressReq` | Pressure request contact from the VAV system | 0 | 0 | 1 | 1 | 1 | 1 |
+| `coolReq` | Cooling request contact from the VAV system | 0 | 0 | 1 | 1 | 1 | 1 |
+| `hiRH` | Return air humidistat, 30–90 % RH | 0 | 0 | 1 | 1 | 1 | 1 |
+| `satRaw` | Duct temperature transmitter, Pt1000, 4–20 mA, 0–50 °C | 1 | 1 | 1 | 1 | 1 | 1 |
+| `oatRaw` | Outdoor temperature transmitter, 4–20 mA, −40–60 °C, sun shield | 1 | 0 | 1 | 1 | 1 | 1 |
+| `dspRaw` | Duct static pressure transmitter, 4–20 mA, 0–500 Pa | 1 | 1 | 1 | 1 | 1 | 1 |
+| `co2Raw` | CO2 transmitter, NDIR, 4–20 mA, 0–2000 ppm | 1 | 0 | 0 | 1 | 1 | 1 |
+| `fanCmd` | VFD run input | 1 | 1 | 1 | 1 | 1 | 1 |
+| `alarm` | Critical alarm to the BMS or a lamp | 1 | 1 | 1 | 1 | 1 | 1 |
+| `maint` | Maintenance alarm to the BMS or a lamp | 1 | 1 | 1 | 1 | 1 | 1 |
+| `heatV` | Heating valve actuator, 0–10 V | 1 | 1 | 1 | 1 | 1 | 1 |
+| `coolV` | Chilled water valve actuator, 0–10 V | 1 | 1 | 1 | 1 | 1 | 1 |
+| `oaDamper` | Outdoor air damper actuator, 0–10 V, spring return | 1 | 1 | 1 | 1 | 1 | 1 |
+| `fanSpeed` | VFD speed reference input, 0–10 V | 1 | 1 | 1 | 1 | 1 | 1 |
 
 #### Bill of materials: rtu
 
 Quantities per board. Refs are those on the schematic sheets; a channel circuit is drawn once, so number each further channel's parts in a series of its own (DI1: U11, R14…).
 
-| Ref | Description | Example part | Pico / Pico 2 |
-|---|---|---|---:|
-| A1 | MCU board | Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W | 1 |
-| PS1 | 24 V DC power supply, DIN rail, NEC Class 2 / LPS, UL 62368-1 or UL 61010-1, CE | Mean Well HDR-30-24 (24 V 1.5 A) or equal | 1 |
-| F1 | Fuse 1 A time-lag, UL 248-14 | Littelfuse 0452001.MRL (NANO² 452) | 1 |
-| D1 | Reverse polarity diode, Schottky 40 V 3 A | SS34 (SMC) | 1 |
-| L1 | Common-mode choke, ≥ 1 A, ≥ 1 mH | Würth WE-CMB series or equal | 1 |
-| D2 | TVS 33 V, 600 W, unidirectional | Littelfuse SMBJ33A | 1 |
-| C1 | Electrolytic 100 µF 50 V, 105 °C | Panasonic EEU-FR1H101 | 1 |
-| C2, C4 | Ceramic 1 µF 50 V X7R 1206 |  | 2 |
-| U1 | DC/DC converter 24 V → 5 V 1 A, UL 62368-1 | RECOM R-78E5.0-1.0 | 1 |
-| C3 | Ceramic 10 µF 25 V X5R 1206 |  | 1 |
-| D3 | Schottky 40 V 1 A (Pico VSYS OR-ing) | SS14 (SMA) | 1 |
-| LED1, R1 | Power LED green + 10 kΩ |  | 1 |
-| R2, C5 | Functional earth: 1 MΩ 0.25 W + 4.7 nF 1 kV |  | 1 |
-| F2 | PTC 0.2 A 60 V, contact wetting supply | Bourns MF-R020 | 1 |
-| J | Plug-in terminal blocks 5.08 mm, UL 1059 (300 V, 10 A), per position | Phoenix Contact MSTB 2,5/..-ST-5,08 + MSTBA 2,5/..-G-5,08 | 41 |
-| PCB | FR-4, UL 94 V-0, UL 796 recognized, 4 layers (solid ground plane) |  | 1 |
-| ENC | DIN-rail enclosure, UL 94 V-0, IP20 inside a panel | Phoenix Contact ME-MAX or BC series, or equal | 1 |
-| U10 | Optocoupler, 5 kV, UL 1577 / VDE | Lite-On LTV-817 | 8 |
-| R10 | 4.7 kΩ 0.25 W 1206 (LED current, about 5 mA at 24 V) |  | 8 |
-| R11 | 22 kΩ 0.125 W (across the LED: ignores leakage) |  | 8 |
-| D11 | 1N4148W (reverse protection of the LED) |  | 8 |
-| D10 | TVS 33 V 400 W | Littelfuse SMAJ33A | 8 |
-| R12, R13 | 10 kΩ pull-up to 3V3 + 1 kΩ series to the GPIO |  | 16 |
-| C10 | 100 nF 50 V X7R (debounce, ESD) |  | 8 |
-| U20 | Relay driver, 8 channels, 3.3 V inputs, built-in clamp diodes and input pull-downs | Toshiba TBD62083APG (DIP-18) or TBD62083AFWG | 1 |
-| K20… | Relay 1 NO 12 A 250 V AC, 24 V DC coil, reinforced insulation, UL 508 / ENEC | Omron G2RL-1A DC24 | 7 |
-| RV20… | Varistor across the contact (24 V AC loads; S07K275 for 230 V AC) | TDK S07K30 | 7 |
-| LD20…, R20… | Relay LED + 4.7 kΩ across the coil |  | 7 |
-| Q30 | NPN 80 V 1 A, SOT-223 (loop supply limiter, pass) | Nexperia BCP56 | 3 |
-| Q31 | NPN 65 V (loop supply limiter, sense) | Nexperia BC846B | 3 |
-| R31, R30 | 22 Ω (limit about 30 mA) + 4.7 kΩ (bias) |  | 6 |
-| R32 | Shunt 100 Ω 0.1 % 25 ppm/K 0.25 W | Vishay TNPW1206 series | 3 |
-| R33, C30 (R35, C31) | 10 kΩ + 100 nF C0G/X7R (ADC filter, 1 ms) |  | 6 |
-| D32 (D34) | Dual Schottky clamp to 3V3 and GND | Nexperia BAT54S | 3 |
-| D30, D31 | TVS 30 V 400 W (signal and loop terminals) | Littelfuse SMAJ30A | 6 |
-| U40 | Dual Schmitt buffer, 3.3 V (isolates the PWM pin: no load on strapping pins) | TI SN74LVC2G17DBVR | 1 |
-| U41 | Dual op-amp, 3–30 V, −40…125 °C | TI LM2904BIDR | 1 |
-| R40, R41, C40, C41 | 2-pole filter: 2 × 10 kΩ + 2 × 1 µF X7R |  | 4 |
-| R42, R43 | Gain: 20.0 kΩ + 9.76 kΩ 0.1 % (gain 3.05: 3.3 V → 10 V) |  | 2 |
-| R44 | 100 Ω output resistor |  | 1 |
-| D40 | TVS 15 V 400 W (output terminal) | Littelfuse SMAJ15A | 1 |
-| C20, C42… | 100 nF decoupling per IC |  | 3 |
+| Ref | Description | Example part | Pico / Pico 2 | ESP32-C6 + expander | ESP32-S3 + expander | Pico / Pico 2 + expander |
+|---|---|---|---:|---:|---:|---:|
+| A1 | MCU board | Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W; Espressif ESP32-C6-DevKitC-1-N8; Espressif ESP32-S3-DevKitC-1-N8R8; Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W | 1 | 1 | 1 | 1 |
+| PS1 | 24 V DC power supply, DIN rail, NEC Class 2 / LPS, UL 62368-1 or UL 61010-1, CE | Mean Well HDR-30-24 (24 V 1.5 A) or equal | 1 | 1 | 1 | 1 |
+| F1 | Fuse 1 A time-lag, UL 248-14 | Littelfuse 0452001.MRL (NANO² 452) | 1 | 1 | 1 | 1 |
+| D1 | Reverse polarity diode, Schottky 40 V 3 A | SS34 (SMC) | 1 | 1 | 1 | 1 |
+| L1 | Common-mode choke, ≥ 1 A, ≥ 1 mH | Würth WE-CMB series or equal | 1 | 1 | 1 | 1 |
+| D2 | TVS 33 V, 600 W, unidirectional | Littelfuse SMBJ33A | 1 | 1 | 1 | 1 |
+| C1 | Electrolytic 100 µF 50 V, 105 °C | Panasonic EEU-FR1H101 | 1 | 1 | 1 | 1 |
+| C2, C4 | Ceramic 1 µF 50 V X7R 1206 |  | 2 | 2 | 2 | 2 |
+| U1 | DC/DC converter 24 V → 5 V 1 A, UL 62368-1 | RECOM R-78E5.0-1.0 | 1 | 1 | 1 | 1 |
+| C3 | Ceramic 10 µF 25 V X5R 1206 |  | 1 | 1 | 1 | 1 |
+| D3 | Schottky 40 V 1 A (Pico VSYS OR-ing) | SS14 (SMA) | 1 | 0 | 0 | 1 |
+| LED1, R1 | Power LED green + 10 kΩ |  | 1 | 1 | 1 | 1 |
+| R2, C5 | Functional earth: 1 MΩ 0.25 W + 4.7 nF 1 kV |  | 1 | 1 | 1 | 1 |
+| F2 | PTC 0.2 A 60 V, contact wetting supply | Bourns MF-R020 | 1 | 1 | 1 | 1 |
+| J | Plug-in terminal blocks 5.08 mm, UL 1059 (300 V, 10 A), per position | Phoenix Contact MSTB 2,5/..-ST-5,08 + MSTBA 2,5/..-G-5,08 | 41 | 45 | 45 | 45 |
+| PCB | FR-4, UL 94 V-0, UL 796 recognized, 4 layers (solid ground plane) |  | 1 | 1 | 1 | 1 |
+| ENC | DIN-rail enclosure, UL 94 V-0, IP20 inside a panel | Phoenix Contact ME-MAX or BC series, or equal | 1 | 1 | 1 | 1 |
+| U10 | Optocoupler, 5 kV, UL 1577 / VDE | Lite-On LTV-817 | 8 | 8 | 8 | 8 |
+| R10 | 4.7 kΩ 0.25 W 1206 (LED current, about 5 mA at 24 V) |  | 8 | 8 | 8 | 8 |
+| R11 | 22 kΩ 0.125 W (across the LED: ignores leakage) |  | 8 | 8 | 8 | 8 |
+| D11 | 1N4148W (reverse protection of the LED) |  | 8 | 8 | 8 | 8 |
+| D10 | TVS 33 V 400 W | Littelfuse SMAJ33A | 8 | 8 | 8 | 8 |
+| R12, R13 | 10 kΩ pull-up to 3V3 + 1 kΩ series to the GPIO |  | 16 | 16 | 16 | 16 |
+| C10 | 100 nF 50 V X7R (debounce, ESD) |  | 8 | 8 | 8 | 8 |
+| U20 | Relay driver, 8 channels, 3.3 V inputs, built-in clamp diodes and input pull-downs | Toshiba TBD62083APG (DIP-18) or TBD62083AFWG | 1 | 1 | 1 | 1 |
+| K20… | Relay 1 NO 12 A 250 V AC, 24 V DC coil, reinforced insulation, UL 508 / ENEC | Omron G2RL-1A DC24 | 7 | 8 | 8 | 8 |
+| RV20… | Varistor across the contact (24 V AC loads; S07K275 for 230 V AC) | TDK S07K30 | 7 | 8 | 8 | 8 |
+| LD20…, R20… | Relay LED + 4.7 kΩ across the coil |  | 7 | 8 | 8 | 8 |
+| Q30 | NPN 80 V 1 A, SOT-223 (loop supply limiter, pass) | Nexperia BCP56 | 3 | 4 | 4 | 4 |
+| Q31 | NPN 65 V (loop supply limiter, sense) | Nexperia BC846B | 3 | 4 | 4 | 4 |
+| R31, R30 | 22 Ω (limit about 30 mA) + 4.7 kΩ (bias) |  | 6 | 8 | 8 | 8 |
+| R32 | Shunt 100 Ω 0.1 % 25 ppm/K 0.25 W | Vishay TNPW1206 series | 3 | 4 | 4 | 4 |
+| R33, C30 (R35, C31) | 10 kΩ + 100 nF C0G/X7R (ADC filter, 1 ms) |  | 6 | 8 | 8 | 8 |
+| D32 (D34) | Dual Schottky clamp to 3V3 and GND | Nexperia BAT54S | 3 | 4 | 4 | 4 |
+| D30, D31 | TVS 30 V 400 W (signal and loop terminals) | Littelfuse SMAJ30A | 6 | 8 | 8 | 8 |
+| U40 | Dual Schmitt buffer, 3.3 V (isolates the PWM pin: no load on strapping pins) | TI SN74LVC2G17DBVR | 1 | 1 | 1 | 1 |
+| U41 | Dual op-amp, 3–30 V, −40…125 °C | TI LM2904BIDR | 1 | 1 | 1 | 1 |
+| R40, R41, C40, C41 | 2-pole filter: 2 × 10 kΩ + 2 × 1 µF X7R |  | 4 | 4 | 4 | 4 |
+| R42, R43 | Gain: 20.0 kΩ + 9.76 kΩ 0.1 % (gain 3.05: 3.3 V → 10 V) |  | 2 | 2 | 2 | 2 |
+| R44 | 100 Ω output resistor |  | 1 | 1 | 1 | 1 |
+| D40 | TVS 15 V 400 W (output terminal) | Littelfuse SMAJ15A | 1 | 1 | 1 | 1 |
+| C20, C42… | 100 nF decoupling per IC |  | 3 | 3 | 3 | 3 |
+| U50 | I/O expander, 16 bits, I2C, 3.3 V (address 0x20) | Microchip MCP23017-E/SO | 0 | 1 | 1 | 1 |
+| U51 | ADC 16 bits, 4 inputs, I2C, internal reference (address 0x48) | TI ADS1115IDGSR | 0 | 1 | 1 | 1 |
+| R50, R51 | 4.7 kΩ I2C pull-ups (SDA, SCL) |  | 0 | 2 | 2 | 2 |
+| R52, C52 | MCP23017 RESET: 10 kΩ pull-up + 100 nF (power-on reset) |  | 0 | 2 | 2 | 2 |
+| R53, R54 | 33 Ω in SDA and SCL at the MCU (edge rate, ESD) |  | 0 | 2 | 2 | 2 |
+| C50, C51, C53 | 100 nF decoupling + 1 µF bulk at U50/U51 |  | 0 | 3 | 3 | 3 |
 
 Field devices (quantity per board; a point through the BMS needs no device on this controller):
 
-| Point | Device | Pico / Pico 2 |
-|---|---|---:|
-| `occupied` | Time switch or BMS relay contact | 1 |
-| `preOcc` | Optimum start window contact (time switch) | 1 |
-| `fanProof` | Fan dP switch or current switch | 1 |
-| `fireOk` | Duct smoke detector / fire panel relay, NC | 1 |
-| `c1Ok` | Compressor 1 safety chain auxiliary contact, NC | 1 |
-| `c2Ok` | Compressor 2 safety chain auxiliary contact, NC | 1 |
-| `heatOk` | Furnace controller lockout contact, NC | 1 |
-| `filterDP` | Filter dP switch 50–500 Pa | 1 |
-| `ztRaw` | Room temperature transmitter, 4–20 mA, 0–50 °C | 1 |
-| `satRaw` | Duct temperature transmitter, 4–20 mA, 0–80 °C | 1 |
-| `oatRaw` | Outdoor temperature transmitter, 4–20 mA, −40–60 °C | 1 |
-| `rhRaw` | Room humidity transmitter, 4–20 mA, 0–100 % RH | 0 |
-| `fanLo` | Fan low-speed contactor coil, 24 V AC | 1 |
-| `fanHi` | Fan high-speed contactor coil, 24 V AC | 1 |
-| `comp1` | Compressor 1 contactor coil, 24 V AC | 1 |
-| `comp2` | Compressor 2 contactor coil, 24 V AC | 1 |
-| `heat1` | Furnace W1 (low fire) input | 1 |
-| `heat2` | Furnace W2 (high fire) input | 1 |
-| `alarm` | Critical alarm to the BMS or a lamp | 1 |
-| `maint` | Maintenance alarm to the BMS or a lamp | 1 |
-| `oaDamper` | Economizer damper actuator, 0–10 V, spring return | 1 |
+| Point | Device | Pico / Pico 2 | ESP32-C6 + expander | ESP32-S3 + expander | Pico / Pico 2 + expander |
+|---|---|---:|---:|---:|---:|
+| `occupied` | Time switch or BMS relay contact | 1 | 1 | 1 | 1 |
+| `preOcc` | Optimum start window contact (time switch) | 1 | 1 | 1 | 1 |
+| `fanProof` | Fan dP switch or current switch | 1 | 1 | 1 | 1 |
+| `fireOk` | Duct smoke detector / fire panel relay, NC | 1 | 1 | 1 | 1 |
+| `c1Ok` | Compressor 1 safety chain auxiliary contact, NC | 1 | 1 | 1 | 1 |
+| `c2Ok` | Compressor 2 safety chain auxiliary contact, NC | 1 | 1 | 1 | 1 |
+| `heatOk` | Furnace controller lockout contact, NC | 1 | 1 | 1 | 1 |
+| `filterDP` | Filter dP switch 50–500 Pa | 1 | 1 | 1 | 1 |
+| `ztRaw` | Room temperature transmitter, 4–20 mA, 0–50 °C | 1 | 1 | 1 | 1 |
+| `satRaw` | Duct temperature transmitter, 4–20 mA, 0–80 °C | 1 | 1 | 1 | 1 |
+| `oatRaw` | Outdoor temperature transmitter, 4–20 mA, −40–60 °C | 1 | 1 | 1 | 1 |
+| `rhRaw` | Room humidity transmitter, 4–20 mA, 0–100 % RH | 0 | 1 | 1 | 1 |
+| `fanLo` | Fan low-speed contactor coil, 24 V AC | 1 | 1 | 1 | 1 |
+| `fanHi` | Fan high-speed contactor coil, 24 V AC | 1 | 1 | 1 | 1 |
+| `comp1` | Compressor 1 contactor coil, 24 V AC | 1 | 1 | 1 | 1 |
+| `comp2` | Compressor 2 contactor coil, 24 V AC | 1 | 1 | 1 | 1 |
+| `heat1` | Furnace W1 (low fire) input | 1 | 1 | 1 | 1 |
+| `heat2` | Furnace W2 (high fire) input | 1 | 1 | 1 | 1 |
+| `alarm` | Critical alarm to the BMS or a lamp | 1 | 1 | 1 | 1 |
+| `maint` | Maintenance alarm to the BMS or a lamp | 1 | 1 | 1 | 1 |
+| `oaDamper` | Economizer damper actuator, 0–10 V, spring return | 1 | 1 | 1 | 1 |
 
 #### Bill of materials: fcu
 
 Quantities per board. Refs are those on the schematic sheets; a channel circuit is drawn once, so number each further channel's parts in a series of its own (DI1: U11, R14…).
 
-| Ref | Description | Example part | ESP32-C6 | ESP32-S3 | Pico / Pico 2 |
-|---|---|---|---:|---:|---:|
-| A1 | MCU board | Espressif ESP32-C6-DevKitC-1-N8; Espressif ESP32-S3-DevKitC-1-N8R8; Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W | 1 | 1 | 1 |
-| PS1 | 24 V DC power supply, DIN rail, NEC Class 2 / LPS, UL 62368-1 or UL 61010-1, CE | Mean Well HDR-30-24 (24 V 1.5 A) or equal | 1 | 1 | 1 |
-| F1 | Fuse 1 A time-lag, UL 248-14 | Littelfuse 0452001.MRL (NANO² 452) | 1 | 1 | 1 |
-| D1 | Reverse polarity diode, Schottky 40 V 3 A | SS34 (SMC) | 1 | 1 | 1 |
-| L1 | Common-mode choke, ≥ 1 A, ≥ 1 mH | Würth WE-CMB series or equal | 1 | 1 | 1 |
-| D2 | TVS 33 V, 600 W, unidirectional | Littelfuse SMBJ33A | 1 | 1 | 1 |
-| C1 | Electrolytic 100 µF 50 V, 105 °C | Panasonic EEU-FR1H101 | 1 | 1 | 1 |
-| C2, C4 | Ceramic 1 µF 50 V X7R 1206 |  | 2 | 2 | 2 |
-| U1 | DC/DC converter 24 V → 5 V 1 A, UL 62368-1 | RECOM R-78E5.0-1.0 | 1 | 1 | 1 |
-| C3 | Ceramic 10 µF 25 V X5R 1206 |  | 1 | 1 | 1 |
-| D3 | Schottky 40 V 1 A (Pico VSYS OR-ing) | SS14 (SMA) | 0 | 0 | 1 |
-| LED1, R1 | Power LED green + 10 kΩ |  | 1 | 1 | 1 |
-| R2, C5 | Functional earth: 1 MΩ 0.25 W + 4.7 nF 1 kV |  | 1 | 1 | 1 |
-| F2 | PTC 0.2 A 60 V, contact wetting supply | Bourns MF-R020 | 1 | 1 | 1 |
-| J | Plug-in terminal blocks 5.08 mm, UL 1059 (300 V, 10 A), per position | Phoenix Contact MSTB 2,5/..-ST-5,08 + MSTBA 2,5/..-G-5,08 | 34 | 29 | 33 |
-| PCB | FR-4, UL 94 V-0, UL 796 recognized, 4 layers (solid ground plane) |  | 1 | 1 | 1 |
-| ENC | DIN-rail enclosure, UL 94 V-0, IP20 inside a panel | Phoenix Contact ME-MAX or BC series, or equal | 1 | 1 | 1 |
-| U10 | Optocoupler, 5 kV, UL 1577 / VDE | Lite-On LTV-817 | 4 | 4 | 4 |
-| R10 | 4.7 kΩ 0.25 W 1206 (LED current, about 5 mA at 24 V) |  | 4 | 4 | 4 |
-| R11 | 22 kΩ 0.125 W (across the LED: ignores leakage) |  | 4 | 4 | 4 |
-| D11 | 1N4148W (reverse protection of the LED) |  | 4 | 4 | 4 |
-| D10 | TVS 33 V 400 W | Littelfuse SMAJ33A | 4 | 4 | 4 |
-| R12, R13 | 10 kΩ pull-up to 3V3 + 1 kΩ series to the GPIO |  | 8 | 8 | 8 |
-| C10 | 100 nF 50 V X7R (debounce, ESD) |  | 4 | 4 | 4 |
-| U20 | Relay driver, 8 channels, 3.3 V inputs, built-in clamp diodes and input pull-downs | Toshiba TBD62083APG (DIP-18) or TBD62083AFWG | 1 | 1 | 1 |
-| K20… | Relay 1 NO 12 A 250 V AC, 24 V DC coil, reinforced insulation, UL 508 / ENEC | Omron G2RL-1A DC24 | 4 | 4 | 5 |
-| RV20… | Varistor across the contact (24 V AC loads; S07K275 for 230 V AC) | TDK S07K30 | 4 | 4 | 5 |
-| LD20…, R20… | Relay LED + 4.7 kΩ across the coil |  | 4 | 4 | 5 |
-| Q30 | NPN 80 V 1 A, SOT-223 (loop supply limiter, pass) | Nexperia BCP56 | 3 | 2 | 3 |
-| Q31 | NPN 65 V (loop supply limiter, sense) | Nexperia BC846B | 3 | 2 | 3 |
-| R31, R30 | 22 Ω (limit about 30 mA) + 4.7 kΩ (bias) |  | 6 | 4 | 6 |
-| R32 | Shunt 100 Ω 0.1 % 25 ppm/K 0.25 W | Vishay TNPW1206 series | 3 | 2 | 3 |
-| R33, C30 (R35, C31) | 10 kΩ + 100 nF C0G/X7R (ADC filter, 1 ms) |  | 8 | 4 | 6 |
-| D32 (D34) | Dual Schottky clamp to 3V3 and GND | Nexperia BAT54S | 4 | 2 | 3 |
-| D30, D31 | TVS 30 V 400 W (signal and loop terminals) | Littelfuse SMAJ30A | 6 | 4 | 6 |
-| R34 | 470 Ω (3V3 feed of the potentiometer, short-circuit limit) |  | 1 | 0 | 0 |
-| D33 | TVS 5 V 400 W (potentiometer wiper terminal) | Littelfuse SMAJ5.0A | 1 | 0 | 0 |
-| U40 | Dual Schmitt buffer, 3.3 V (isolates the PWM pin: no load on strapping pins) | TI SN74LVC2G17DBVR | 2 | 2 | 2 |
-| U41 | Dual op-amp, 3–30 V, −40…125 °C | TI LM2904BIDR | 2 | 2 | 2 |
-| R40, R41, C40, C41 | 2-pole filter: 2 × 10 kΩ + 2 × 1 µF X7R |  | 12 | 12 | 12 |
-| R42, R43 | Gain: 20.0 kΩ + 9.76 kΩ 0.1 % (gain 3.05: 3.3 V → 10 V) |  | 6 | 6 | 6 |
-| R44 | 100 Ω output resistor |  | 3 | 3 | 3 |
-| D40 | TVS 15 V 400 W (output terminal) | Littelfuse SMAJ15A | 3 | 3 | 3 |
-| C20, C42… | 100 nF decoupling per IC |  | 5 | 5 | 5 |
+| Ref | Description | Example part | ESP32-C6 | ESP32-S3 | Pico / Pico 2 | ESP32-C6 + expander | ESP32-S3 + expander | Pico / Pico 2 + expander |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| A1 | MCU board | Espressif ESP32-C6-DevKitC-1-N8; Espressif ESP32-S3-DevKitC-1-N8R8; Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W; Espressif ESP32-C6-DevKitC-1-N8; Espressif ESP32-S3-DevKitC-1-N8R8; Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W | 1 | 1 | 1 | 1 | 1 | 1 |
+| PS1 | 24 V DC power supply, DIN rail, NEC Class 2 / LPS, UL 62368-1 or UL 61010-1, CE | Mean Well HDR-30-24 (24 V 1.5 A) or equal | 1 | 1 | 1 | 1 | 1 | 1 |
+| F1 | Fuse 1 A time-lag, UL 248-14 | Littelfuse 0452001.MRL (NANO² 452) | 1 | 1 | 1 | 1 | 1 | 1 |
+| D1 | Reverse polarity diode, Schottky 40 V 3 A | SS34 (SMC) | 1 | 1 | 1 | 1 | 1 | 1 |
+| L1 | Common-mode choke, ≥ 1 A, ≥ 1 mH | Würth WE-CMB series or equal | 1 | 1 | 1 | 1 | 1 | 1 |
+| D2 | TVS 33 V, 600 W, unidirectional | Littelfuse SMBJ33A | 1 | 1 | 1 | 1 | 1 | 1 |
+| C1 | Electrolytic 100 µF 50 V, 105 °C | Panasonic EEU-FR1H101 | 1 | 1 | 1 | 1 | 1 | 1 |
+| C2, C4 | Ceramic 1 µF 50 V X7R 1206 |  | 2 | 2 | 2 | 2 | 2 | 2 |
+| U1 | DC/DC converter 24 V → 5 V 1 A, UL 62368-1 | RECOM R-78E5.0-1.0 | 1 | 1 | 1 | 1 | 1 | 1 |
+| C3 | Ceramic 10 µF 25 V X5R 1206 |  | 1 | 1 | 1 | 1 | 1 | 1 |
+| D3 | Schottky 40 V 1 A (Pico VSYS OR-ing) | SS14 (SMA) | 0 | 0 | 1 | 0 | 0 | 1 |
+| LED1, R1 | Power LED green + 10 kΩ |  | 1 | 1 | 1 | 1 | 1 | 1 |
+| R2, C5 | Functional earth: 1 MΩ 0.25 W + 4.7 nF 1 kV |  | 1 | 1 | 1 | 1 | 1 | 1 |
+| F2 | PTC 0.2 A 60 V, contact wetting supply | Bourns MF-R020 | 1 | 1 | 1 | 1 | 1 | 1 |
+| J | Plug-in terminal blocks 5.08 mm, UL 1059 (300 V, 10 A), per position | Phoenix Contact MSTB 2,5/..-ST-5,08 + MSTBA 2,5/..-G-5,08 | 34 | 29 | 33 | 36 | 36 | 36 |
+| PCB | FR-4, UL 94 V-0, UL 796 recognized, 4 layers (solid ground plane) |  | 1 | 1 | 1 | 1 | 1 | 1 |
+| ENC | DIN-rail enclosure, UL 94 V-0, IP20 inside a panel | Phoenix Contact ME-MAX or BC series, or equal | 1 | 1 | 1 | 1 | 1 | 1 |
+| U10 | Optocoupler, 5 kV, UL 1577 / VDE | Lite-On LTV-817 | 4 | 4 | 4 | 4 | 4 | 4 |
+| R10 | 4.7 kΩ 0.25 W 1206 (LED current, about 5 mA at 24 V) |  | 4 | 4 | 4 | 4 | 4 | 4 |
+| R11 | 22 kΩ 0.125 W (across the LED: ignores leakage) |  | 4 | 4 | 4 | 4 | 4 | 4 |
+| D11 | 1N4148W (reverse protection of the LED) |  | 4 | 4 | 4 | 4 | 4 | 4 |
+| D10 | TVS 33 V 400 W | Littelfuse SMAJ33A | 4 | 4 | 4 | 4 | 4 | 4 |
+| R12, R13 | 10 kΩ pull-up to 3V3 + 1 kΩ series to the GPIO |  | 8 | 8 | 8 | 8 | 8 | 8 |
+| C10 | 100 nF 50 V X7R (debounce, ESD) |  | 4 | 4 | 4 | 4 | 4 | 4 |
+| U20 | Relay driver, 8 channels, 3.3 V inputs, built-in clamp diodes and input pull-downs | Toshiba TBD62083APG (DIP-18) or TBD62083AFWG | 1 | 1 | 1 | 1 | 1 | 1 |
+| K20… | Relay 1 NO 12 A 250 V AC, 24 V DC coil, reinforced insulation, UL 508 / ENEC | Omron G2RL-1A DC24 | 4 | 4 | 5 | 5 | 5 | 5 |
+| RV20… | Varistor across the contact (24 V AC loads; S07K275 for 230 V AC) | TDK S07K30 | 4 | 4 | 5 | 5 | 5 | 5 |
+| LD20…, R20… | Relay LED + 4.7 kΩ across the coil |  | 4 | 4 | 5 | 5 | 5 | 5 |
+| Q30 | NPN 80 V 1 A, SOT-223 (loop supply limiter, pass) | Nexperia BCP56 | 3 | 2 | 3 | 3 | 3 | 3 |
+| Q31 | NPN 65 V (loop supply limiter, sense) | Nexperia BC846B | 3 | 2 | 3 | 3 | 3 | 3 |
+| R31, R30 | 22 Ω (limit about 30 mA) + 4.7 kΩ (bias) |  | 6 | 4 | 6 | 6 | 6 | 6 |
+| R32 | Shunt 100 Ω 0.1 % 25 ppm/K 0.25 W | Vishay TNPW1206 series | 3 | 2 | 3 | 3 | 3 | 3 |
+| R33, C30 (R35, C31) | 10 kΩ + 100 nF C0G/X7R (ADC filter, 1 ms) |  | 8 | 4 | 6 | 8 | 8 | 8 |
+| D32 (D34) | Dual Schottky clamp to 3V3 and GND | Nexperia BAT54S | 4 | 2 | 3 | 4 | 4 | 4 |
+| D30, D31 | TVS 30 V 400 W (signal and loop terminals) | Littelfuse SMAJ30A | 6 | 4 | 6 | 6 | 6 | 6 |
+| R34 | 470 Ω (3V3 feed of the potentiometer, short-circuit limit) |  | 1 | 0 | 0 | 0 | 0 | 0 |
+| R34 | 6.2 kΩ 1 % (3V3 feed of the potentiometer: top of the knob about 2.04 V, in the ADS1115's 2.048 V range) |  | 0 | 0 | 0 | 1 | 1 | 1 |
+| D33 | TVS 5 V 400 W (potentiometer wiper terminal) | Littelfuse SMAJ5.0A | 1 | 0 | 0 | 1 | 1 | 1 |
+| U40 | Dual Schmitt buffer, 3.3 V (isolates the PWM pin: no load on strapping pins) | TI SN74LVC2G17DBVR | 2 | 2 | 2 | 2 | 2 | 2 |
+| U41 | Dual op-amp, 3–30 V, −40…125 °C | TI LM2904BIDR | 2 | 2 | 2 | 2 | 2 | 2 |
+| R40, R41, C40, C41 | 2-pole filter: 2 × 10 kΩ + 2 × 1 µF X7R |  | 12 | 12 | 12 | 12 | 12 | 12 |
+| R42, R43 | Gain: 20.0 kΩ + 9.76 kΩ 0.1 % (gain 3.05: 3.3 V → 10 V) |  | 6 | 6 | 6 | 6 | 6 | 6 |
+| R44 | 100 Ω output resistor |  | 3 | 3 | 3 | 3 | 3 | 3 |
+| D40 | TVS 15 V 400 W (output terminal) | Littelfuse SMAJ15A | 3 | 3 | 3 | 3 | 3 | 3 |
+| C20, C42… | 100 nF decoupling per IC |  | 5 | 5 | 5 | 5 | 5 | 5 |
+| U50 | I/O expander, 16 bits, I2C, 3.3 V (address 0x20) | Microchip MCP23017-E/SO | 0 | 0 | 0 | 1 | 1 | 1 |
+| U51 | ADC 16 bits, 4 inputs, I2C, internal reference (address 0x48) | TI ADS1115IDGSR | 0 | 0 | 0 | 1 | 1 | 1 |
+| R50, R51 | 4.7 kΩ I2C pull-ups (SDA, SCL) |  | 0 | 0 | 0 | 2 | 2 | 2 |
+| R52, C52 | MCP23017 RESET: 10 kΩ pull-up + 100 nF (power-on reset) |  | 0 | 0 | 0 | 2 | 2 | 2 |
+| R53, R54 | 33 Ω in SDA and SCL at the MCU (edge rate, ESD) |  | 0 | 0 | 0 | 2 | 2 | 2 |
+| C50, C51, C53 | 100 nF decoupling + 1 µF bulk at U50/U51 |  | 0 | 0 | 0 | 3 | 3 | 3 |
 
 Field devices (quantity per board; a point through the BMS needs no device on this controller):
 
-| Point | Device | ESP32-C6 | ESP32-S3 | Pico / Pico 2 |
-|---|---|---:|---:|---:|
-| `sched` | Time switch or BMS relay contact | 1 | 1 | 1 |
-| `present` | Occupancy sensor (PIR), relay output | 1 | 1 | 1 |
-| `winShut` | Window contact (reed), NC | 1 | 1 | 1 |
-| `drainOk` | Condensate float switch, NC | 1 | 1 | 1 |
-| `rtRaw` | Room temperature transmitter, 4–20 mA, 0–50 °C | 1 | 1 | 1 |
-| `adjRaw` | Setpoint knob, 10 kΩ linear potentiometer | 1 | 0 | 0 |
-| `datRaw` | Discharge air temperature transmitter, 4–20 mA, 0–50 °C | 1 | 0 | 1 |
-| `rhRaw` | Room humidity transmitter, 4–20 mA, 0–100 % RH | 1 | 1 | 1 |
-| `fan1` | Fan speed 1 (motor tap, via the unit's relay) | 1 | 1 | 1 |
-| `fan2` | Fan speed 2 | 1 | 1 | 1 |
-| `fan3` | Fan speed 3 | 1 | 1 | 1 |
-| `alarm` | Critical alarm to the BMS or a lamp | 1 | 1 | 1 |
-| `maint` | Maintenance alarm to the BMS or a lamp | 0 | 0 | 1 |
-| `heatV` | Hot water valve actuator, 0–10 V (4-pipe only) | 1 | 1 | 1 |
-| `coolV` | Chilled water valve actuator, 0–10 V | 1 | 1 | 1 |
-| `ecFan` | EC fan speed input, 0–10 V (EC units only) | 1 | 1 | 1 |
+| Point | Device | ESP32-C6 | ESP32-S3 | Pico / Pico 2 | ESP32-C6 + expander | ESP32-S3 + expander | Pico / Pico 2 + expander |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `sched` | Time switch or BMS relay contact | 1 | 1 | 1 | 1 | 1 | 1 |
+| `present` | Occupancy sensor (PIR), relay output | 1 | 1 | 1 | 1 | 1 | 1 |
+| `winShut` | Window contact (reed), NC | 1 | 1 | 1 | 1 | 1 | 1 |
+| `drainOk` | Condensate float switch, NC | 1 | 1 | 1 | 1 | 1 | 1 |
+| `rtRaw` | Room temperature transmitter, 4–20 mA, 0–50 °C | 1 | 1 | 1 | 1 | 1 | 1 |
+| `adjRaw` | Setpoint knob, 10 kΩ linear potentiometer | 1 | 0 | 0 | 1 | 1 | 1 |
+| `datRaw` | Discharge air temperature transmitter, 4–20 mA, 0–50 °C | 1 | 0 | 1 | 1 | 1 | 1 |
+| `rhRaw` | Room humidity transmitter, 4–20 mA, 0–100 % RH | 1 | 1 | 1 | 1 | 1 | 1 |
+| `fan1` | Fan speed 1 (motor tap, via the unit's relay) | 1 | 1 | 1 | 1 | 1 | 1 |
+| `fan2` | Fan speed 2 | 1 | 1 | 1 | 1 | 1 | 1 |
+| `fan3` | Fan speed 3 | 1 | 1 | 1 | 1 | 1 | 1 |
+| `alarm` | Critical alarm to the BMS or a lamp | 1 | 1 | 1 | 1 | 1 | 1 |
+| `maint` | Maintenance alarm to the BMS or a lamp | 0 | 0 | 1 | 1 | 1 | 1 |
+| `heatV` | Hot water valve actuator, 0–10 V (4-pipe only) | 1 | 1 | 1 | 1 | 1 | 1 |
+| `coolV` | Chilled water valve actuator, 0–10 V | 1 | 1 | 1 | 1 | 1 | 1 |
+| `ecFan` | EC fan speed input, 0–10 V (EC units only) | 1 | 1 | 1 | 1 | 1 | 1 |
 
 #### Bill of materials: chiller2
 
 Quantities per board. Refs are those on the schematic sheets; a channel circuit is drawn once, so number each further channel's parts in a series of its own (DI1: U11, R14…).
 
-| Ref | Description | Example part | Pico / Pico 2 |
-|---|---|---|---:|
-| A1 | MCU board | Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W | 1 |
-| PS1 | 24 V DC power supply, DIN rail, NEC Class 2 / LPS, UL 62368-1 or UL 61010-1, CE | Mean Well HDR-30-24 (24 V 1.5 A) or equal | 1 |
-| F1 | Fuse 1 A time-lag, UL 248-14 | Littelfuse 0452001.MRL (NANO² 452) | 1 |
-| D1 | Reverse polarity diode, Schottky 40 V 3 A | SS34 (SMC) | 1 |
-| L1 | Common-mode choke, ≥ 1 A, ≥ 1 mH | Würth WE-CMB series or equal | 1 |
-| D2 | TVS 33 V, 600 W, unidirectional | Littelfuse SMBJ33A | 1 |
-| C1 | Electrolytic 100 µF 50 V, 105 °C | Panasonic EEU-FR1H101 | 1 |
-| C2, C4 | Ceramic 1 µF 50 V X7R 1206 |  | 2 |
-| U1 | DC/DC converter 24 V → 5 V 1 A, UL 62368-1 | RECOM R-78E5.0-1.0 | 1 |
-| C3 | Ceramic 10 µF 25 V X5R 1206 |  | 1 |
-| D3 | Schottky 40 V 1 A (Pico VSYS OR-ing) | SS14 (SMA) | 1 |
-| LED1, R1 | Power LED green + 10 kΩ |  | 1 |
-| R2, C5 | Functional earth: 1 MΩ 0.25 W + 4.7 nF 1 kV |  | 1 |
-| F2 | PTC 0.2 A 60 V, contact wetting supply | Bourns MF-R020 | 1 |
-| J | Plug-in terminal blocks 5.08 mm, UL 1059 (300 V, 10 A), per position | Phoenix Contact MSTB 2,5/..-ST-5,08 + MSTBA 2,5/..-G-5,08 | 41 |
-| PCB | FR-4, UL 94 V-0, UL 796 recognized, 4 layers (solid ground plane) |  | 1 |
-| ENC | DIN-rail enclosure, UL 94 V-0, IP20 inside a panel | Phoenix Contact ME-MAX or BC series, or equal | 1 |
-| U10 | Optocoupler, 5 kV, UL 1577 / VDE | Lite-On LTV-817 | 6 |
-| R10 | 4.7 kΩ 0.25 W 1206 (LED current, about 5 mA at 24 V) |  | 6 |
-| R11 | 22 kΩ 0.125 W (across the LED: ignores leakage) |  | 6 |
-| D11 | 1N4148W (reverse protection of the LED) |  | 6 |
-| D10 | TVS 33 V 400 W | Littelfuse SMAJ33A | 6 |
-| R12, R13 | 10 kΩ pull-up to 3V3 + 1 kΩ series to the GPIO |  | 12 |
-| C10 | 100 nF 50 V X7R (debounce, ESD) |  | 6 |
-| U20 | Relay driver, 8 channels, 3.3 V inputs, built-in clamp diodes and input pull-downs | Toshiba TBD62083APG (DIP-18) or TBD62083AFWG | 1 |
-| K20… | Relay 1 NO 12 A 250 V AC, 24 V DC coil, reinforced insulation, UL 508 / ENEC | Omron G2RL-1A DC24 | 4 |
-| K22, K23 | Relay 2 NO/NC 8 A 250 V AC, 24 V DC coil (two pumps on one relay) | Omron G2RL-2 DC24 | 2 |
-| RV20… | Varistor across the contact (24 V AC loads; S07K275 for 230 V AC) | TDK S07K30 | 6 |
-| LD20…, R20… | Relay LED + 4.7 kΩ across the coil |  | 6 |
-| Q30 | NPN 80 V 1 A, SOT-223 (loop supply limiter, pass) | Nexperia BCP56 | 3 |
-| Q31 | NPN 65 V (loop supply limiter, sense) | Nexperia BC846B | 3 |
-| R31, R30 | 22 Ω (limit about 30 mA) + 4.7 kΩ (bias) |  | 6 |
-| R32 | Shunt 100 Ω 0.1 % 25 ppm/K 0.25 W | Vishay TNPW1206 series | 3 |
-| R33, C30 (R35, C31) | 10 kΩ + 100 nF C0G/X7R (ADC filter, 1 ms) |  | 6 |
-| D32 (D34) | Dual Schottky clamp to 3V3 and GND | Nexperia BAT54S | 3 |
-| D30, D31 | TVS 30 V 400 W (signal and loop terminals) | Littelfuse SMAJ30A | 6 |
-| U40 | Dual Schmitt buffer, 3.3 V (isolates the PWM pin: no load on strapping pins) | TI SN74LVC2G17DBVR | 2 |
-| U41 | Dual op-amp, 3–30 V, −40…125 °C | TI LM2904BIDR | 2 |
-| R40, R41, C40, C41 | 2-pole filter: 2 × 10 kΩ + 2 × 1 µF X7R |  | 16 |
-| R42, R43 | Gain: 20.0 kΩ + 9.76 kΩ 0.1 % (gain 3.05: 3.3 V → 10 V) |  | 8 |
-| R44 | 100 Ω output resistor |  | 4 |
-| D40 | TVS 15 V 400 W (output terminal) | Littelfuse SMAJ15A | 4 |
-| C20, C42… | 100 nF decoupling per IC |  | 5 |
+| Ref | Description | Example part | Pico / Pico 2 | ESP32-C6 + expander | ESP32-S3 + expander | Pico / Pico 2 + expander |
+|---|---|---|---:|---:|---:|---:|
+| A1 | MCU board | Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W; Espressif ESP32-C6-DevKitC-1-N8; Espressif ESP32-S3-DevKitC-1-N8R8; Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W | 1 | 1 | 1 | 1 |
+| PS1 | 24 V DC power supply, DIN rail, NEC Class 2 / LPS, UL 62368-1 or UL 61010-1, CE | Mean Well HDR-30-24 (24 V 1.5 A) or equal | 1 | 1 | 1 | 1 |
+| F1 | Fuse 1 A time-lag, UL 248-14 | Littelfuse 0452001.MRL (NANO² 452) | 1 | 1 | 1 | 1 |
+| D1 | Reverse polarity diode, Schottky 40 V 3 A | SS34 (SMC) | 1 | 1 | 1 | 1 |
+| L1 | Common-mode choke, ≥ 1 A, ≥ 1 mH | Würth WE-CMB series or equal | 1 | 1 | 1 | 1 |
+| D2 | TVS 33 V, 600 W, unidirectional | Littelfuse SMBJ33A | 1 | 1 | 1 | 1 |
+| C1 | Electrolytic 100 µF 50 V, 105 °C | Panasonic EEU-FR1H101 | 1 | 1 | 1 | 1 |
+| C2, C4 | Ceramic 1 µF 50 V X7R 1206 |  | 2 | 2 | 2 | 2 |
+| U1 | DC/DC converter 24 V → 5 V 1 A, UL 62368-1 | RECOM R-78E5.0-1.0 | 1 | 1 | 1 | 1 |
+| C3 | Ceramic 10 µF 25 V X5R 1206 |  | 1 | 1 | 1 | 1 |
+| D3 | Schottky 40 V 1 A (Pico VSYS OR-ing) | SS14 (SMA) | 1 | 0 | 0 | 1 |
+| LED1, R1 | Power LED green + 10 kΩ |  | 1 | 1 | 1 | 1 |
+| R2, C5 | Functional earth: 1 MΩ 0.25 W + 4.7 nF 1 kV |  | 1 | 1 | 1 | 1 |
+| F2 | PTC 0.2 A 60 V, contact wetting supply | Bourns MF-R020 | 1 | 1 | 1 | 1 |
+| J | Plug-in terminal blocks 5.08 mm, UL 1059 (300 V, 10 A), per position | Phoenix Contact MSTB 2,5/..-ST-5,08 + MSTBA 2,5/..-G-5,08 | 41 | 47 | 47 | 47 |
+| PCB | FR-4, UL 94 V-0, UL 796 recognized, 4 layers (solid ground plane) |  | 1 | 1 | 1 | 1 |
+| ENC | DIN-rail enclosure, UL 94 V-0, IP20 inside a panel | Phoenix Contact ME-MAX or BC series, or equal | 1 | 1 | 1 | 1 |
+| U10 | Optocoupler, 5 kV, UL 1577 / VDE | Lite-On LTV-817 | 6 | 6 | 6 | 6 |
+| R10 | 4.7 kΩ 0.25 W 1206 (LED current, about 5 mA at 24 V) |  | 6 | 6 | 6 | 6 |
+| R11 | 22 kΩ 0.125 W (across the LED: ignores leakage) |  | 6 | 6 | 6 | 6 |
+| D11 | 1N4148W (reverse protection of the LED) |  | 6 | 6 | 6 | 6 |
+| D10 | TVS 33 V 400 W | Littelfuse SMAJ33A | 6 | 6 | 6 | 6 |
+| R12, R13 | 10 kΩ pull-up to 3V3 + 1 kΩ series to the GPIO |  | 12 | 12 | 12 | 12 |
+| C10 | 100 nF 50 V X7R (debounce, ESD) |  | 6 | 6 | 6 | 6 |
+| U20 | Relay driver, 8 channels, 3.3 V inputs, built-in clamp diodes and input pull-downs | Toshiba TBD62083APG (DIP-18) or TBD62083AFWG | 1 | 1 | 1 | 1 |
+| K20… | Relay 1 NO 12 A 250 V AC, 24 V DC coil, reinforced insulation, UL 508 / ENEC | Omron G2RL-1A DC24 | 4 | 8 | 8 | 8 |
+| K22, K23 | Relay 2 NO/NC 8 A 250 V AC, 24 V DC coil (two pumps on one relay) | Omron G2RL-2 DC24 | 2 | 0 | 0 | 0 |
+| RV20… | Varistor across the contact (24 V AC loads; S07K275 for 230 V AC) | TDK S07K30 | 6 | 8 | 8 | 8 |
+| LD20…, R20… | Relay LED + 4.7 kΩ across the coil |  | 6 | 8 | 8 | 8 |
+| Q30 | NPN 80 V 1 A, SOT-223 (loop supply limiter, pass) | Nexperia BCP56 | 3 | 4 | 4 | 4 |
+| Q31 | NPN 65 V (loop supply limiter, sense) | Nexperia BC846B | 3 | 4 | 4 | 4 |
+| R31, R30 | 22 Ω (limit about 30 mA) + 4.7 kΩ (bias) |  | 6 | 8 | 8 | 8 |
+| R32 | Shunt 100 Ω 0.1 % 25 ppm/K 0.25 W | Vishay TNPW1206 series | 3 | 4 | 4 | 4 |
+| R33, C30 (R35, C31) | 10 kΩ + 100 nF C0G/X7R (ADC filter, 1 ms) |  | 6 | 8 | 8 | 8 |
+| D32 (D34) | Dual Schottky clamp to 3V3 and GND | Nexperia BAT54S | 3 | 4 | 4 | 4 |
+| D30, D31 | TVS 30 V 400 W (signal and loop terminals) | Littelfuse SMAJ30A | 6 | 8 | 8 | 8 |
+| U40 | Dual Schmitt buffer, 3.3 V (isolates the PWM pin: no load on strapping pins) | TI SN74LVC2G17DBVR | 2 | 2 | 2 | 2 |
+| U41 | Dual op-amp, 3–30 V, −40…125 °C | TI LM2904BIDR | 2 | 2 | 2 | 2 |
+| R40, R41, C40, C41 | 2-pole filter: 2 × 10 kΩ + 2 × 1 µF X7R |  | 16 | 16 | 16 | 16 |
+| R42, R43 | Gain: 20.0 kΩ + 9.76 kΩ 0.1 % (gain 3.05: 3.3 V → 10 V) |  | 8 | 8 | 8 | 8 |
+| R44 | 100 Ω output resistor |  | 4 | 4 | 4 | 4 |
+| D40 | TVS 15 V 400 W (output terminal) | Littelfuse SMAJ15A | 4 | 4 | 4 | 4 |
+| C20, C42… | 100 nF decoupling per IC |  | 5 | 5 | 5 | 5 |
+| U50 | I/O expander, 16 bits, I2C, 3.3 V (address 0x20) | Microchip MCP23017-E/SO | 0 | 1 | 1 | 1 |
+| U51 | ADC 16 bits, 4 inputs, I2C, internal reference (address 0x48) | TI ADS1115IDGSR | 0 | 1 | 1 | 1 |
+| R50, R51 | 4.7 kΩ I2C pull-ups (SDA, SCL) |  | 0 | 2 | 2 | 2 |
+| R52, C52 | MCP23017 RESET: 10 kΩ pull-up + 100 nF (power-on reset) |  | 0 | 2 | 2 | 2 |
+| R53, R54 | 33 Ω in SDA and SCL at the MCU (edge rate, ESD) |  | 0 | 2 | 2 | 2 |
+| C50, C51, C53 | 100 nF decoupling + 1 µF bulk at U50/U51 |  | 0 | 3 | 3 | 3 |
 
 Field devices (quantity per board; a point through the BMS needs no device on this controller):
 
-| Point | Device | Pico / Pico 2 |
-|---|---|---:|
-| `enable` | Plant enable: time switch or BMS relay contact | 1 |
-| `ch1Ok` | Chiller 1 common alarm relay, NC | 1 |
-| `ch2Ok` | Chiller 2 common alarm relay, NC | 1 |
-| `chwFlow` | Chilled water paddle flow switch | 1 |
-| `cwFlow` | Condenser water paddle flow switch | 1 |
-| `chwReq` | Chilled water request contact from the BMS | 1 |
-| `supRaw` | Immersion temperature transmitter, 4–20 mA, 0–30 °C, thermowell | 1 |
-| `retRaw` | Immersion temperature transmitter, 4–20 mA, 0–30 °C, thermowell | 1 |
-| `cwsRaw` | Immersion temperature transmitter, 4–20 mA, 0–50 °C, thermowell | 1 |
-| `wbRaw` | Outdoor temperature and humidity transmitter with wet bulb output, 4–20 mA | 0 |
-| `ch1` | Chiller 1 remote start/stop input | 1 |
-| `ch2` | Chiller 2 remote start/stop input | 1 |
-| `chwp1` | Chilled water pump 1 starter coil | 1 |
-| `chwp2` | Chilled water pump 2 starter coil | 1 |
-| `cwp1` | Condenser water pump 1 starter coil | 0 |
-| `cwp2` | Condenser water pump 2 starter coil | 0 |
-| `towerFan` | Cooling tower VFD run input | 1 |
-| `alarm` | Common alarm to the BMS or a lamp | 1 |
-| `spOut` | Chiller setpoint input, 0–10 V (both chillers in parallel) | 1 |
-| `towerV` | Cooling tower VFD speed reference, 0–10 V | 1 |
-| `bypassV` | Tower bypass valve actuator, 0–10 V | 1 |
-| `loadOut` | Plant load to the BMS, 0–10 V | 1 |
+| Point | Device | Pico / Pico 2 | ESP32-C6 + expander | ESP32-S3 + expander | Pico / Pico 2 + expander |
+|---|---|---:|---:|---:|---:|
+| `enable` | Plant enable: time switch or BMS relay contact | 1 | 1 | 1 | 1 |
+| `ch1Ok` | Chiller 1 common alarm relay, NC | 1 | 1 | 1 | 1 |
+| `ch2Ok` | Chiller 2 common alarm relay, NC | 1 | 1 | 1 | 1 |
+| `chwFlow` | Chilled water paddle flow switch | 1 | 1 | 1 | 1 |
+| `cwFlow` | Condenser water paddle flow switch | 1 | 1 | 1 | 1 |
+| `chwReq` | Chilled water request contact from the BMS | 1 | 1 | 1 | 1 |
+| `supRaw` | Immersion temperature transmitter, 4–20 mA, 0–30 °C, thermowell | 1 | 1 | 1 | 1 |
+| `retRaw` | Immersion temperature transmitter, 4–20 mA, 0–30 °C, thermowell | 1 | 1 | 1 | 1 |
+| `cwsRaw` | Immersion temperature transmitter, 4–20 mA, 0–50 °C, thermowell | 1 | 1 | 1 | 1 |
+| `wbRaw` | Outdoor temperature and humidity transmitter with wet bulb output, 4–20 mA | 0 | 1 | 1 | 1 |
+| `ch1` | Chiller 1 remote start/stop input | 1 | 1 | 1 | 1 |
+| `ch2` | Chiller 2 remote start/stop input | 1 | 1 | 1 | 1 |
+| `chwp1` | Chilled water pump 1 starter coil | 1 | 1 | 1 | 1 |
+| `chwp2` | Chilled water pump 2 starter coil | 1 | 1 | 1 | 1 |
+| `cwp1` | Condenser water pump 1 starter coil | 0 | 1 | 1 | 1 |
+| `cwp2` | Condenser water pump 2 starter coil | 0 | 1 | 1 | 1 |
+| `towerFan` | Cooling tower VFD run input | 1 | 1 | 1 | 1 |
+| `alarm` | Common alarm to the BMS or a lamp | 1 | 1 | 1 | 1 |
+| `spOut` | Chiller setpoint input, 0–10 V (both chillers in parallel) | 1 | 1 | 1 | 1 |
+| `towerV` | Cooling tower VFD speed reference, 0–10 V | 1 | 1 | 1 | 1 |
+| `bypassV` | Tower bypass valve actuator, 0–10 V | 1 | 1 | 1 | 1 |
+| `loadOut` | Plant load to the BMS, 0–10 V | 1 | 1 | 1 | 1 |
 <!-- boards:end -->
 
 ### CE, FCC and UL design considerations
@@ -1581,6 +1699,6 @@ node tools/gen-hvac-schematics.mjs
 node tools/hvac-boards.mjs --doc
 ```
 
-The first writes the schematic sheets (`docs/wiring/hvac-*.svg`), the
+The first writes the 13 schematic sheets (`docs/wiring/hvac-*.svg`), the
 second the tables between the markers above. The tests check that both
 are up to date.

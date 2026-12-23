@@ -257,12 +257,14 @@ text.term{fill:#000;stroke:none}
 <polyline class="w" points="966,628 1140,628"/>
 <polyline class="w" points="966,644 1140,644"/>
 <text class="note" x="980" y="624" text-anchor="start">0–10 V, STP</text>
-<rect class="notebox" x="950" y="712" width="610" height="94"/>
+<rect class="notebox" x="950" y="712" width="610" height="126"/>
 <text class="nhead" x="960" y="732" text-anchor="start">Per board (see the allocation table)</text>
 <text class="note" x="960" y="748" text-anchor="start">ESP32-C6: not supported.</text>
 <text class="note" x="960" y="764" text-anchor="start">ESP32-S3: not supported.</text>
 <text class="note" x="960" y="780" text-anchor="start">Pico / Pico 2: Each chiller's two pumps on one 2-pole relay (no idle tower circulation); wet</text>
 <text class="note" x="960" y="796" text-anchor="start">bulb through a BMS (else condenser water at CW_MAX).</text>
+<text class="note" x="960" y="812" text-anchor="start">Any of them + I/O expander (sheet 13): every point, contacts on XI, relays on XO, analog</text>
+<text class="note" x="960" y="828" text-anchor="start">inputs on XA, 0–10 V on the board's AO/PWM.</text>
 <rect class="notebox" x="40" y="712" width="890" height="94"/>
 <text class="nhead" x="50" y="732" text-anchor="start">Cables and segregation</text>
 <text class="note" x="50" y="748" text-anchor="start">Analog (AI, AO): shielded twisted pair 0.5–1.0 mm² (20–18 AWG), shield to FE at the controller only.</text>
@@ -275,5 +277,5 @@ text.term{fill:#000;stroke:none}
 <text class="tbt" x="1080" y="902">chiller2: two-chiller plant: field wiring</text>
 <text class="note" x="1080" y="926">TinyScan HVAC I/O interface · docs/HVAC_EXAMPLES.md</text>
 <text class="note" x="1080" y="942">Reference design, not certified: see the compliance notes</text>
-<text class="note" x="1580" y="942" text-anchor="end">Sheet 12 of 12</text></g>
+<text class="note" x="1580" y="942" text-anchor="end">Sheet 12 of 13</text></g>
 </svg>

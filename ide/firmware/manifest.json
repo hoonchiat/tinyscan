@@ -44,8 +44,8 @@
         {
           "offset": 65536,
           "path": "esp32s3/tinyscan_esp.bin",
-          "size": 301456,
-          "sha256": "a6dab5c9f854f307bf4f3302cf14a4be60452a3c0efe0a447122de7d4419db07"
+          "size": 313840,
+          "sha256": "daf61ed305d6ed1810016d492e1ade1f0136d7f1a45dedab7ff2bf589116eec5"
         }
       ],
       "flashMode": "dio",
@@ -70,8 +70,8 @@
         {
           "offset": 65536,
           "path": "esp32c6/tinyscan_esp.bin",
-          "size": 252912,
-          "sha256": "bebc77ba677f8212e2e474cfda475572786ef1fbc665e60f867eb5fb7a58a07c"
+          "size": 265952,
+          "sha256": "fc6b9e18b3f2bb11c3adc5b17308eca2f301425917a7d5ae215782e713a07938"
         }
       ],
       "flashMode": "dio",
@@ -119,15 +119,15 @@
       "files": [
         {
           "path": "rp2040/tinyscan.uf2",
-          "size": 180224,
-          "sha256": "3d2336d51b005ffa1a195337949d0dd9fe6ecba4e37d76d8ae01000ae9fdbac9"
+          "size": 192512,
+          "sha256": "e29824b8837579866e4df5a3f3250ce8cca5a43be29bcfac07efd765e2f54b76"
         }
       ],
       "uf2Family": 3834380118,
       "drive": "RPI-RP2",
       "fileName": "tinyscan-pico.uf2",
       "core": "rp2040:rp2040@6.5.0",
-      "baseCommit": "b06c317",
+      "baseCommit": "9f978c5",
       "built": "2026-12-23"
     },
     "ydrp2040": {
@@ -137,15 +137,15 @@
       "files": [
         {
           "path": "ydrp2040/tinyscan.uf2",
-          "size": 182784,
-          "sha256": "becec29943026c7c2a44f92b0d721aae9dc08cf09b46dec7177ee7d7db251392"
+          "size": 195072,
+          "sha256": "7c8c3c7003e404d513fc9ea07888a9e460436e44e7abdd31587c0b07fafd6894"
         }
       ],
       "uf2Family": 3834380118,
       "drive": "RPI-RP2",
       "fileName": "tinyscan-yd-rp2040.uf2",
       "core": "rp2040:rp2040@6.5.0",
-      "baseCommit": "b06c317",
+      "baseCommit": "9f978c5",
       "built": "2026-12-23"
     },
     "rp2350": {
@@ -155,20 +155,20 @@
       "files": [
         {
           "path": "rp2350/tinyscan.uf2",
-          "size": 197120,
-          "sha256": "626def3bea5f0b8ef9fc8e1a3d7f1196bd908ada2a4824a009160dd23b88da18"
+          "size": 208896,
+          "sha256": "e28376cd73df88fc5f96c4148327eaf09f583f27c120adf2d68394c3aa9389d4"
         }
       ],
       "uf2Family": 3834380121,
       "drive": "RP2350",
       "fileName": "tinyscan-pico2.uf2",
       "core": "rp2040:rp2040@6.5.0",
-      "baseCommit": "b06c317",
+      "baseCommit": "9f978c5",
       "built": "2026-12-23"
     }
   },
   "firmware": "TinyScan ESP-IDF and STM32/GD32 ports, and the Arduino sketch for the Raspberry Pi Pico and Pico 2",
-  "baseCommit": "1e4561f",
-  "built": "2026-12-22",
+  "baseCommit": "9f978c5",
+  "built": "2026-12-23",
   "idf": "ESP-IDF v5.3.2"
 }

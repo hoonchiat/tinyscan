@@ -31,9 +31,11 @@ export function sim(root, name, { ip = false, invariant, patch, source, board } 
   for (const m of src.matchAll(/^const\s+(\w+)\s*=\s*(-?\d+(?:\.\d+)?)\b/gm)) consts[m[1]] = +m[2];
   const siOf = Object.fromEntries(settings(src).map((x) => [x.name, x.si]));
   const pins = {};
-  for (const m of src.matchAll(/^(input|output)\s+(\w+)\s*:\s*\w+\s*@\s*(DI|DO|AI|AO|PWM)(\d+)\s*\/\/(.*)$/gm)) {
-    const range = /(\w+_LO)\.\.(\w+_HI)/.exec(m[5]);
-    pins[m[2]] = { k: IO[m[3]], c: +m[4], range, kind: /\(°C/.test(m[5]) ? 'T' : /\(Pa/.test(m[5]) ? 'P' : '' };
+  for (const m of src.matchAll(/^(input|output)\s+(\w+)\s*:\s*\w+\s*@\s*(\w+)\s*\/\/(.*)$/gm)) {
+    // a named slot (XI0 on a board with the I/O expander) is another name for a numbered one
+    const [, kind, ch] = /^(DI|DO|AI|AO|PWM)(\d+)$/.exec(board?.aliases?.[m[3]] ?? m[3]);
+    const range = /(\w+_LO)\.\.(\w+_HI)/.exec(m[4]);
+    pins[m[2]] = { k: IO[kind], c: +ch, range, kind: /\(°C/.test(m[4]) ? 'T' : /\(Pa/.test(m[4]) ? 'P' : '' };
   }
   const io = { val: {} };
   io.read = (k, c) => io.val[`${k}:${c}`] ?? 0;
@@ -511,7 +513,7 @@ export async function hvacExampleTests({ t, eq, ok, root }) {
         }
       }
     }
-    eq(n, 12, 'variants tested');
+    eq(n, 28, 'variants tested');
   });
 
   await t('HVAC guide: the board tables are up to date (node tools/hvac-boards.mjs --doc)', () => {

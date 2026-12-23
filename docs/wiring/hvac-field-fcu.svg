@@ -191,12 +191,14 @@ text.term{fill:#000;stroke:none}
 <polyline class="w" points="966,444 1140,444"/>
 <polyline class="w" points="966,460 1140,460"/>
 <text class="note" x="980" y="440" text-anchor="start">0–10 V, STP</text>
-<rect class="notebox" x="950" y="528" width="610" height="94"/>
+<rect class="notebox" x="950" y="528" width="610" height="126"/>
 <text class="nhead" x="960" y="548" text-anchor="start">Per board (see the allocation table)</text>
 <text class="note" x="960" y="564" text-anchor="start">ESP32-C6: Maintenance alarm through the BMS (no relay).</text>
 <text class="note" x="960" y="580" text-anchor="start">ESP32-S3: No discharge air sensor (no low limit, cooling valve at most 70 %) and no knob</text>
 <text class="note" x="960" y="596" text-anchor="start">(setpoint offset from a BMS).</text>
 <text class="note" x="960" y="612" text-anchor="start">Pico / Pico 2: No local knob: the setpoint offset comes from a BMS.</text>
+<text class="note" x="960" y="628" text-anchor="start">Any of them + I/O expander (sheet 13): every point, contacts on XI, relays on XO, analog</text>
+<text class="note" x="960" y="644" text-anchor="start">inputs on XA, 0–10 V on the board's AO/PWM.</text>
 <rect class="notebox" x="40" y="528" width="890" height="94"/>
 <text class="nhead" x="50" y="548" text-anchor="start">Cables and segregation</text>
 <text class="note" x="50" y="564" text-anchor="start">Analog (AI, AO): shielded twisted pair 0.5–1.0 mm² (20–18 AWG), shield to FE at the controller only.</text>
@@ -209,5 +211,5 @@ text.term{fill:#000;stroke:none}
 <text class="tbt" x="1080" y="718">fcu: fan coil unit: field wiring</text>
 <text class="note" x="1080" y="742">TinyScan HVAC I/O interface · docs/HVAC_EXAMPLES.md</text>
 <text class="note" x="1080" y="758">Reference design, not certified: see the compliance notes</text>
-<text class="note" x="1580" y="758" text-anchor="end">Sheet 11 of 12</text></g>
+<text class="note" x="1580" y="758" text-anchor="end">Sheet 11 of 13</text></g>
 </svg>

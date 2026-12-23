@@ -9,6 +9,7 @@
 // allocations, bills of materials).
 //
 //   node tools/hvac-boards.mjs ahu_opt esp32c6 > ahu_opt_c6.tsn   the program for a board
+//   node tools/hvac-boards.mjs rtu picox > rtu_pico.tsn           ... with the I/O expander
 //   node tools/hvac-boards.mjs --doc                              update the guide's tables
 //
 // The tests compile every variant for its board and run it.
@@ -48,7 +49,29 @@ export const BOARDS = {
     raw: { RAW_ZERO: 121, RAW_FULL: 606, RAW_FAULT: 109 }, fs: 3.3,
   },
 };
-export const BOARD_KEYS = ['esp32c6', 'esp32s3', 'pico'];
+// The same boards with the TinyScan I/O expander (runtime/src/ts_xio.h) on
+// their I2C pins: an MCP23017 for 8 contacts (XI0..XI7) and 8 relays
+// (XO0..XO7), an ADS1115 for 4 analog inputs (XA0..XA3, 0..1000 = 0..2.048 V);
+// the 0-10 V outputs stay on the board's own pins. With a 100 ohm shunt,
+// 4 mA = 0.4 V = 195 and 20 mA = 2.0 V = 977 on every board, and the
+// ADS1115's reference doesn't vary from chip to chip as an ESP32's ADC does.
+const XPINS = {
+  XI: Array.from({ length: 8 }, (_, i) => `GPA${i} (${21 + i})`),
+  XO: Array.from({ length: 8 }, (_, i) => `GPB${i} (${1 + i})`),
+  XA: Array.from({ length: 4 }, (_, i) => `AIN${i} (${4 + i})`),
+};
+const XRAW = { RAW_ZERO: 195, RAW_FULL: 977, RAW_FAULT: 176 };
+for (const [k, base, sda, scl] of [['esp32c6x', 'esp32c6', 'GPIO15', 'GPIO9'], ['esp32s3x', 'esp32s3', 'GPIO8', 'GPIO9'], ['picox', 'pico', 'GP0 (1)', 'GP1 (2)']]) {
+  const b = BOARDS[base];
+  BOARDS[k] = {
+    title: `${b.title} + expander`, board: `${b.board} with the I/O expander`, base,
+    profile: b.profile.replace(/ \(IDF port\)$/, '') + ' + I/O expander', also: b.also && `${b.also} + I/O expander`,
+    pins: { ...XPINS, AO: b.pins.AO, PWM: b.pins.PWM }, sda, scl, raw: XRAW, fs: 2.048,
+  };
+}
+export const BOARD_KEYS = ['esp32c6', 'esp32s3', 'pico', 'esp32c6x', 'esp32s3x', 'picox'];
+export const NATIVE_KEYS = ['esp32c6', 'esp32s3', 'pico'];
+export const XIO_KEYS = ['esp32c6x', 'esp32s3x', 'picox'];
 
 // ---- Points of each example and the field device on each --------------------
 // kind: DI (contact), DO (relay), AI (4-20 mA), POT (potentiometer), AO (0-10 V)
@@ -154,6 +177,8 @@ export const APPS = {
   },
 };
 
+const DECL = /^(input|output)(\s+)(\w+)(\s*:\s*)(\w+)(\s*@\s*)(\w+)(\s*)\/\/\s*(.*)$/;
+
 // ---- Allocations -------------------------------------------------------------
 // A point not listed keeps its Generic slot. 'BMS' = network point: an input
 // becomes a variable the BMS writes (a sensor's 4-20 mA count, see the guide),
@@ -209,6 +234,24 @@ export const VARIANTS = {
   },
 };
 
+// With the expander every point has a channel: a Generic DIn, DOn, AIn goes to
+// XIn, XOn, XAn; AOn to the board's AOn (on the ESP32s, AO2 and AO3 are the RGB
+// LED, so the third and fourth 0-10 V outputs are PWM0 and PWM1).
+for (const app of Object.keys(VARIANTS)) {
+  const src = readFileSync(join(ROOT, 'ide/examples', `${app}.tsn`), 'utf8');
+  for (const k of XIO_KEYS) {
+    const map = {};
+    for (const line of src.split('\n')) {
+      const m = DECL.exec(line);
+      if (!m) continue;
+      const [, kind, n] = /^(DI|DO|AI|AO)(\d+)$/.exec(m[7]);
+      const ao = k === 'picox' || +n < 2 ? `AO${n}` : `PWM${n - 2}`;
+      map[m[3]] = { DI: `XI${n}`, DO: `XO${n}`, AI: `XA${n}`, AO: ao }[kind];
+    }
+    VARIANTS[app][k] = { rating: 'full', summary: 'Every point on its own channel (contacts, relays and analog inputs on the expander)', map };
+  }
+}
+
 export const RATING = {
   full: 'Full',
   bms: 'Yes, with a BMS',
@@ -219,7 +262,6 @@ export const RATING = {
 const DEFAULTS = { adjRaw: 500 }; // a network input's value with no BMS (sensors: 0 = failed)
 
 // ---- The program for a board ------------------------------------------------------
-const DECL = /^(input|output)(\s+)(\w+)(\s*:\s*)(\w+)(\s*@\s*)(\w+)(\s*)\/\/\s*(.*)$/;
 
 export function variant(app, boardKey, src = readFileSync(join(ROOT, 'ide/examples', `${app}.tsn`), 'utf8')) {
   const v = VARIANTS[app][boardKey], b = BOARDS[boardKey];
@@ -252,7 +294,7 @@ export function variant(app, boardKey, src = readFileSync(join(ROOT, 'ide/exampl
     out = out.replace(new RegExp(`^(const\\s+${k}\\s*=\\s*)(-?\\d+)( *)`, 'm'), (m0, h, num, sp) => h + String(val).padEnd(num.length + sp.length));
   }
   const head = `// Board variant for ${b.board}, made by tools/hvac-boards.mjs: ${v.summary}.\n` +
-    `// 4-20 mA inputs on a 100 ohm shunt (RAW_ZERO, RAW_FULL, RAW_FAULT set for it). Wiring: docs/HVAC_EXAMPLES.md.\n`;
+    `// 4-20 mA inputs on a 100 ohm shunt${b.base ? ', read by the ADS1115' : ''} (RAW_ZERO, RAW_FULL, RAW_FAULT set for it). Wiring: docs/HVAC_EXAMPLES.md.\n`;
   return out.replace(/^program /m, `${head}program `);
 }
 
@@ -268,13 +310,13 @@ function cell(app, boardKey, p) {
   const s = slotOf(app, boardKey, p);
   if (s === 'BMS') return 'BMS';
   if (typeof s === 'object') return `with ${s.with}`;
-  const [, kind, n] = /^(DI|DO|AI|AO|PWM)(\d+)$/.exec(s);
+  const [, kind, n] = /^(DI|DO|AI|AO|PWM|XI|XO|XA)(\d+)$/.exec(s);
   return `${s} · ${BOARDS[boardKey].pins[kind][+n]}`;
 }
 
 // physical channels a variant uses
 export function channels(app, boardKey) {
-  const c = { DI: 0, DO: 0, DO2: 0, AI: 0, POT: 0, AO: 0, LED: 0 };
+  const c = { DI: 0, DO: 0, DO2: 0, AI: 0, POT: 0, AO: 0, LED: 0, X: BOARDS[boardKey].base ? 1 : 0 };
   if (VARIANTS[app][boardKey].rating === 'no') return null;
   for (const p of APPS[app].points) {
     const s = slotOf(app, boardKey, p);
@@ -310,7 +352,7 @@ function allocation(app) {
 
 // bill of materials: controller parts by channel, then the field devices
 const BOM_COMMON = [
-  ['A1', 'MCU board', (k) => ({ esp32c6: 'Espressif ESP32-C6-DevKitC-1-N8', esp32s3: 'Espressif ESP32-S3-DevKitC-1-N8R8', pico: 'Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W' })[k], () => 1],
+  ['A1', 'MCU board', (k) => ({ esp32c6: 'Espressif ESP32-C6-DevKitC-1-N8', esp32s3: 'Espressif ESP32-S3-DevKitC-1-N8R8', pico: 'Raspberry Pi Pico (RP2040) or Pico 2 (RP2350), no W' })[BOARDS[k].base ?? k], () => 1],
   ['PS1', '24 V DC power supply, DIN rail, NEC Class 2 / LPS, UL 62368-1 or UL 61010-1, CE', () => 'Mean Well HDR-30-24 (24 V 1.5 A) or equal', () => 1],
   ['F1', 'Fuse 1 A time-lag, UL 248-14', () => 'Littelfuse 0452001.MRL (NANO² 452)', () => 1],
   ['D1', 'Reverse polarity diode, Schottky 40 V 3 A', () => 'SS34 (SMC)', () => 1],
@@ -320,7 +362,7 @@ const BOM_COMMON = [
   ['C2, C4', 'Ceramic 1 µF 50 V X7R 1206', () => '', () => 2],
   ['U1', 'DC/DC converter 24 V → 5 V 1 A, UL 62368-1', () => 'RECOM R-78E5.0-1.0', () => 1],
   ['C3', 'Ceramic 10 µF 25 V X5R 1206', () => '', () => 1],
-  ['D3', 'Schottky 40 V 1 A (Pico VSYS OR-ing)', () => 'SS14 (SMA)', (k) => (k === 'pico' ? 1 : 0)],
+  ['D3', 'Schottky 40 V 1 A (Pico VSYS OR-ing)', () => 'SS14 (SMA)', (k) => (k.startsWith('pico') ? 1 : 0)],
   ['LED1, R1', 'Power LED green + 10 kΩ', () => '', () => 1],
   ['R2, C5', 'Functional earth: 1 MΩ 0.25 W + 4.7 nF 1 kV', () => '', () => 1],
   ['F2', 'PTC 0.2 A 60 V, contact wetting supply', () => 'Bourns MF-R020', (k, c) => (c.DI ? 1 : 0)],
@@ -349,7 +391,8 @@ const BOM_CH = [
   ['R33, C30 (R35, C31)', '10 kΩ + 100 nF C0G/X7R (ADC filter, 1 ms)', '', 'AIall', 2],
   ['D32 (D34)', 'Dual Schottky clamp to 3V3 and GND', 'Nexperia BAT54S', 'AIall', 1],
   ['D30, D31', 'TVS 30 V 400 W (signal and loop terminals)', 'Littelfuse SMAJ30A', 'AI', 2],
-  ['R34', '470 Ω (3V3 feed of the potentiometer, short-circuit limit)', '', 'POT', 1],
+  ['R34', '470 Ω (3V3 feed of the potentiometer, short-circuit limit)', '', 'POTN', 1],
+  ['R34', '6.2 kΩ 1 % (3V3 feed of the potentiometer: top of the knob about 2.04 V, in the ADS1115\'s 2.048 V range)', '', 'POTX', 1],
   ['D33', 'TVS 5 V 400 W (potentiometer wiper terminal)', 'Littelfuse SMAJ5.0A', 'POT', 1],
   ['U40', 'Dual Schmitt buffer, 3.3 V (isolates the PWM pin: no load on strapping pins)', 'TI SN74LVC2G17DBVR', 'AOgroup2', 1],
   ['U41', 'Dual op-amp, 3–30 V, −40…125 °C', 'TI LM2904BIDR', 'AOgroup2', 1],
@@ -358,6 +401,12 @@ const BOM_CH = [
   ['R44', '100 Ω output resistor', '', 'AO', 1],
   ['D40', 'TVS 15 V 400 W (output terminal)', 'Littelfuse SMAJ15A', 'AO', 1],
   ['C20, C42…', '100 nF decoupling per IC', '', 'IC', 1],
+  ['U50', 'I/O expander, 16 bits, I2C, 3.3 V (address 0x20)', 'Microchip MCP23017-E/SO', 'X', 1],
+  ['U51', 'ADC 16 bits, 4 inputs, I2C, internal reference (address 0x48)', 'TI ADS1115IDGSR', 'X', 1],
+  ['R50, R51', '4.7 kΩ I2C pull-ups (SDA, SCL)', '', 'X', 2],
+  ['R52, C52', 'MCP23017 RESET: 10 kΩ pull-up + 100 nF (power-on reset)', '', 'X', 2],
+  ['R53, R54', '33 Ω in SDA and SCL at the MCU (edge rate, ESD)', '', 'X', 2],
+  ['C50, C51, C53', '100 nF decoupling + 1 µF bulk at U50/U51', '', 'X', 3],
 ];
 
 function bom(app) {
@@ -373,6 +422,7 @@ function bom(app) {
   }
   const per = (c, kind) => ({
     DI: c.DI, DO: c.DO, DO2: c.DO2, DOall: c.DO + c.DO2, AI: c.AI, AIall: c.AI + c.POT, POT: c.POT, AO: c.AO,
+    POTN: c.X ? 0 : c.POT, POTX: c.X ? c.POT : 0, X: c.X,
     DOgroup: c.DO + c.DO2 ? 1 : 0, AOgroup2: Math.ceil(c.AO / 2),
     IC: (c.DO + c.DO2 ? 1 : 0) + 2 * Math.ceil(c.AO / 2),
   })[kind];
@@ -392,7 +442,7 @@ function bom(app) {
 function channelSummary() {
   const rows = ['| Board | Contacts (DI) | Relays (DO) | 4–20 mA (AI) | 0–10 V (AO, PWM) | ADC full scale | `RAW_ZERO` / `RAW_FULL` / `RAW_FAULT` |', '|---|---:|---:|---:|---:|---|---|'];
   for (const k of BOARD_KEYS) {
-    const b = BOARDS[k], p = b.pins;
+    const b = BOARDS[k], p = { ...b.pins, DI: b.pins.DI ?? b.pins.XI, DO: b.pins.DO ?? b.pins.XO, AI: b.pins.AI ?? b.pins.XA };
     const dos = k === 'pico' ? '7 (+ the on-board LED)' : String(p.DO.length);
     rows.push(`| ${b.board} | ${p.DI.length} | ${dos} | ${p.AI.length} | ${p.AO.length + p.PWM.length}${p.PWM.length ? ` (${p.AO.length} AO + ${p.PWM.length} PWM)` : ''} | ${b.fs} V | ${b.raw.RAW_ZERO} / ${b.raw.RAW_FULL} / ${b.raw.RAW_FAULT} |`);
   }
@@ -401,7 +451,7 @@ function channelSummary() {
 
 export function docTables() {
   const parts = ['<!-- Generated by tools/hvac-boards.mjs. Do not edit by hand. -->', '', '#### Board matrix', '', matrix(), '',
-    '**Full**: every point on the board. **Yes, with a BMS**: every function works when a BMS (a gateway on the TinyScan link) writes or reads the points marked BMS; without one, those points use the sequence\'s fallback. **Reduced**: some functions are lost and their fallbacks apply. **No**: not enough channels.', '',
+    '**Full**: every point on the board. The **+ expander** columns are the same boards with the [I/O expander](#the-io-expander). **Yes, with a BMS**: every function works when a BMS (a gateway on the TinyScan link) writes or reads the points marked BMS; without one, those points use the sequence\'s fallback. **Reduced**: some functions are lost and their fallbacks apply. **No**: not enough channels.', '',
     '#### Field channels per board', '', channelSummary(), ''];
   for (const app of Object.keys(APPS)) {
     parts.push(`#### I/O allocation: ${app}`, '', allocation(app), '');

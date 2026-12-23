@@ -1,0 +1,349 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1100" viewBox="0 0 1500 1100" font-family="Helvetica, Arial, sans-serif">
+<style>
+.w{stroke:#000;stroke-width:1.6;fill:none}.sym{stroke:#000;stroke-width:1.6;fill:none}.fill{fill:#000}.dot{fill:#000}
+.ic{fill:#fffbe6;stroke:#7a5c00;stroke-width:1.6}.mcu{fill:#eef4ff;stroke:#1f4e9e;stroke-width:1.8}.field{fill:#f2f2f2;stroke:#555;stroke-width:1.4}
+.term{fill:#fff;stroke:#000;stroke-width:1.4}.flag{fill:#e8f4e8;stroke:#2e7d32;stroke-width:1.2}
+.edge{fill:none;stroke:#1565c0;stroke-width:1.4;stroke-dasharray:8 5}.iso{stroke:#c62828;stroke-width:1.4;stroke-dasharray:4 4}
+.notebox{fill:#fafafa;stroke:#999;stroke-width:1}.frame{fill:none;stroke:#333;stroke-width:1.5}.tbox{fill:#fff;stroke:#333;stroke-width:1.5}
+.t{font-size:12px}.ref{font-size:11px;font-weight:bold}.val{font-size:11px;fill:#333}.net{font-size:11px;font-weight:bold;fill:#1b5e20}
+.term{font-size:11px}.pnum{font-size:9px;fill:#7a5c00}.pname{font-size:10px;fill:#333}.note{font-size:11px;fill:#333}.nhead{font-size:12px;font-weight:bold}
+.tbt{font-size:14px;font-weight:bold}.h{font-size:14px;font-weight:bold}
+text.term{fill:#000;stroke:none}
+</style>
+<rect width="100%" height="100%" fill="#fff"/>
+<text class="h" x="30" y="45" text-anchor="start">I/O EXPANDER on the MCU's I2C pins: the channel circuits of sheets 2–4 connect here instead of to the MCU</text>
+<rect class="mcu" x="60" y="160" width="170" height="130"/>
+<text class="ref" x="145" y="142" text-anchor="middle">A1</text>
+<text class="val" x="145" y="154" text-anchor="middle">MCU board (sheets 6–8)</text>
+<line class="w" x1="230" y1="200" x2="250" y2="200"/>
+<text class="pname" x="226" y="204" text-anchor="end">SDA</text>
+<line class="w" x1="230" y1="240" x2="250" y2="240"/>
+<text class="pname" x="226" y="244" text-anchor="end">SCL</text>
+<line class="w" x1="250" y1="200" x2="265" y2="200"/>
+<rect class="sym" x="265" y="195" width="30" height="10"/>
+<line class="w" x1="295" y1="200" x2="310" y2="200"/>
+<text class="ref" x="280" y="188" text-anchor="middle">R53</text>
+<text class="val" x="280" y="218" text-anchor="middle">33 Ω</text>
+<line class="w" x1="250" y1="240" x2="265" y2="240"/>
+<rect class="sym" x="265" y="235" width="30" height="10"/>
+<line class="w" x1="295" y1="240" x2="310" y2="240"/>
+<text class="ref" x="280" y="228" text-anchor="middle">R54</text>
+<text class="val" x="280" y="258" text-anchor="middle">33 Ω</text>
+<polyline class="w" points="310,200 620,200"/>
+<polyline class="w" points="310,240 620,240"/>
+<circle class="dot" cx="400" cy="200" r="3"/>
+<line class="w" x1="400" y1="110" x2="400" y2="140"/>
+<rect class="sym" x="395" y="140" width="10" height="30"/>
+<line class="w" x1="400" y1="170" x2="400" y2="200"/>
+<text class="ref" x="412" y="153" text-anchor="start">R50</text>
+<text class="val" x="412" y="166" text-anchor="start">4.7 kΩ</text>
+<line class="w" x1="400" y1="110" x2="400" y2="100"/>
+<line class="sym" x1="390" y1="100" x2="410" y2="100"/>
+<text class="net" x="400" y="95" text-anchor="middle">3V3</text>
+<circle class="dot" cx="460" cy="240" r="3"/>
+<line class="w" x1="460" y1="240" x2="460" y2="250"/>
+<rect class="sym" x="455" y="250" width="10" height="30"/>
+<line class="w" x1="460" y1="280" x2="460" y2="290"/>
+<text class="ref" x="472" y="263" text-anchor="start">R51</text>
+<text class="val" x="472" y="276" text-anchor="start">4.7 kΩ</text>
+<polyline class="w" points="460,290 440,290"/>
+<polygon class="flag" points="440,290 432,282 402.2,282 402.2,298 432,298"/>
+<text class="net" x="417.1" y="294" text-anchor="middle">3V3</text>
+<text class="net" x="500" y="194" text-anchor="start">SDA</text>
+<text class="net" x="500" y="234" text-anchor="start">SCL</text>
+<text class="note" x="60" y="320" text-anchor="start">Pins: see the table below</text>
+<rect class="ic" x="640" y="110" width="220" height="570"/>
+<text class="ref" x="750" y="92" text-anchor="middle">U50</text>
+<text class="val" x="750" y="104" text-anchor="middle">MCP23017-E/SO (SOIC-28), address 0x20</text>
+<line class="w" x1="640" y1="200" x2="620" y2="200"/>
+<text class="pnum" x="630" y="197" text-anchor="middle">13</text>
+<text class="pname" x="644" y="204" text-anchor="start">SDA</text>
+<line class="w" x1="640" y1="240" x2="620" y2="240"/>
+<text class="pnum" x="630" y="237" text-anchor="middle">12</text>
+<text class="pname" x="644" y="244" text-anchor="start">SCL</text>
+<line class="w" x1="640" y1="330" x2="620" y2="330"/>
+<text class="pnum" x="630" y="327" text-anchor="middle">18</text>
+<text class="pname" x="644" y="334" text-anchor="start">RESET</text>
+<polyline class="w" points="620,330 400,330"/>
+<circle class="dot" cx="540" cy="330" r="3"/>
+<line class="w" x1="540" y1="330" x2="540" y2="340"/>
+<rect class="sym" x="535" y="340" width="10" height="30"/>
+<line class="w" x1="540" y1="370" x2="540" y2="380"/>
+<text class="ref" x="552" y="353" text-anchor="start">R52</text>
+<text class="val" x="552" y="366" text-anchor="start">10 kΩ</text>
+<polyline class="w" points="540,380 520,380"/>
+<polygon class="flag" points="520,380 512,372 482.2,372 482.2,388 512,388"/>
+<text class="net" x="497.1" y="384" text-anchor="middle">3V3</text>
+<circle class="dot" cx="400" cy="330" r="3"/>
+<line class="w" x1="400" y1="330" x2="400" y2="347"/>
+<line class="sym" x1="390" y1="347" x2="410" y2="347"/>
+<line class="sym" x1="390" y1="353" x2="410" y2="353"/>
+<line class="w" x1="400" y1="353" x2="400" y2="370"/>
+<text class="ref" x="414" y="348" text-anchor="start">C52</text>
+<text class="val" x="414" y="361" text-anchor="start">100 nF</text>
+<line class="w" x1="400" y1="370" x2="400" y2="378"/>
+<line class="sym" x1="390" y1="378" x2="410" y2="378"/>
+<line class="sym" x1="394" y1="382" x2="406" y2="382"/>
+<line class="sym" x1="398" y1="386" x2="402" y2="386"/>
+<line class="w" x1="640" y1="400" x2="620" y2="400"/>
+<text class="pnum" x="630" y="397" text-anchor="middle">15</text>
+<text class="pname" x="644" y="404" text-anchor="start">A0</text>
+<polyline class="w" points="620,400 590,400"/>
+<line class="w" x1="640" y1="430" x2="620" y2="430"/>
+<text class="pnum" x="630" y="427" text-anchor="middle">16</text>
+<text class="pname" x="644" y="434" text-anchor="start">A1</text>
+<polyline class="w" points="620,430 590,430"/>
+<line class="w" x1="640" y1="460" x2="620" y2="460"/>
+<text class="pnum" x="630" y="457" text-anchor="middle">17</text>
+<text class="pname" x="644" y="464" text-anchor="start">A2</text>
+<polyline class="w" points="620,460 590,460"/>
+<polyline class="w" points="590,400 590,470"/>
+<circle class="dot" cx="590" cy="430" r="3"/>
+<line class="w" x1="590" y1="470" x2="590" y2="478"/>
+<line class="sym" x1="580" y1="478" x2="600" y2="478"/>
+<line class="sym" x1="584" y1="482" x2="596" y2="482"/>
+<line class="sym" x1="588" y1="486" x2="592" y2="486"/>
+<line class="w" x1="640" y1="520" x2="620" y2="520"/>
+<text class="pnum" x="630" y="517" text-anchor="middle">9</text>
+<text class="pname" x="644" y="524" text-anchor="start">VDD</text>
+<polyline class="w" points="620,520 420,520"/>
+<line class="w" x1="420" y1="520" x2="420" y2="510"/>
+<line class="sym" x1="410" y1="510" x2="430" y2="510"/>
+<text class="net" x="420" y="505" text-anchor="middle">3V3</text>
+<circle class="dot" cx="540" cy="520" r="3"/>
+<line class="w" x1="540" y1="520" x2="540" y2="537"/>
+<line class="sym" x1="530" y1="537" x2="550" y2="537"/>
+<line class="sym" x1="530" y1="543" x2="550" y2="543"/>
+<line class="w" x1="540" y1="543" x2="540" y2="560"/>
+<text class="ref" x="554" y="538" text-anchor="start">C50</text>
+<text class="val" x="554" y="551" text-anchor="start">100 nF</text>
+<line class="w" x1="540" y1="560" x2="540" y2="568"/>
+<line class="sym" x1="530" y1="568" x2="550" y2="568"/>
+<line class="sym" x1="534" y1="572" x2="546" y2="572"/>
+<line class="sym" x1="538" y1="576" x2="542" y2="576"/>
+<circle class="dot" cx="470" cy="520" r="3"/>
+<line class="w" x1="470" y1="520" x2="470" y2="537"/>
+<line class="sym" x1="460" y1="537" x2="480" y2="537"/>
+<line class="sym" x1="460" y1="543" x2="480" y2="543"/>
+<line class="w" x1="470" y1="543" x2="470" y2="560"/>
+<text class="ref" x="484" y="538" text-anchor="start">C53</text>
+<text class="val" x="484" y="551" text-anchor="start">1 µF</text>
+<line class="w" x1="470" y1="560" x2="470" y2="568"/>
+<line class="sym" x1="460" y1="568" x2="480" y2="568"/>
+<line class="sym" x1="464" y1="572" x2="476" y2="572"/>
+<line class="sym" x1="468" y1="576" x2="472" y2="576"/>
+<line class="w" x1="640" y1="570" x2="620" y2="570"/>
+<text class="pnum" x="630" y="567" text-anchor="middle">10</text>
+<text class="pname" x="644" y="574" text-anchor="start">VSS</text>
+<polyline class="w" points="620,570 600,570"/>
+<line class="w" x1="600" y1="570" x2="600" y2="578"/>
+<line class="sym" x1="590" y1="578" x2="610" y2="578"/>
+<line class="sym" x1="594" y1="582" x2="606" y2="582"/>
+<line class="sym" x1="598" y1="586" x2="602" y2="586"/>
+<line class="w" x1="640" y1="620" x2="620" y2="620"/>
+<text class="pnum" x="630" y="617" text-anchor="middle">20</text>
+<text class="pname" x="644" y="624" text-anchor="start">INTA</text>
+<text class="pname" x="596" y="624" text-anchor="end">n.c.</text>
+<line class="w" x1="640" y1="650" x2="620" y2="650"/>
+<text class="pnum" x="630" y="647" text-anchor="middle">19</text>
+<text class="pname" x="644" y="654" text-anchor="start">INTB</text>
+<text class="pname" x="596" y="654" text-anchor="end">n.c.</text>
+<line class="w" x1="860" y1="150" x2="880" y2="150"/>
+<text class="pnum" x="870" y="147" text-anchor="middle">21</text>
+<text class="pname" x="856" y="154" text-anchor="end">GPA0</text>
+<polygon class="flag" points="880,150 888,142 917.8,142 917.8,158 888,158"/>
+<text class="net" x="902.9" y="154" text-anchor="middle">XI0</text>
+<line class="w" x1="860" y1="400" x2="880" y2="400"/>
+<text class="pnum" x="870" y="397" text-anchor="middle">1</text>
+<text class="pname" x="856" y="404" text-anchor="end">GPB0</text>
+<polygon class="flag" points="880,400 888,392 917.8,392 917.8,408 888,408"/>
+<text class="net" x="902.9" y="404" text-anchor="middle">XO0</text>
+<line class="w" x1="860" y1="180" x2="880" y2="180"/>
+<text class="pnum" x="870" y="177" text-anchor="middle">22</text>
+<text class="pname" x="856" y="184" text-anchor="end">GPA1</text>
+<polygon class="flag" points="880,180 888,172 917.8,172 917.8,188 888,188"/>
+<text class="net" x="902.9" y="184" text-anchor="middle">XI1</text>
+<line class="w" x1="860" y1="430" x2="880" y2="430"/>
+<text class="pnum" x="870" y="427" text-anchor="middle">2</text>
+<text class="pname" x="856" y="434" text-anchor="end">GPB1</text>
+<polygon class="flag" points="880,430 888,422 917.8,422 917.8,438 888,438"/>
+<text class="net" x="902.9" y="434" text-anchor="middle">XO1</text>
+<line class="w" x1="860" y1="210" x2="880" y2="210"/>
+<text class="pnum" x="870" y="207" text-anchor="middle">23</text>
+<text class="pname" x="856" y="214" text-anchor="end">GPA2</text>
+<polygon class="flag" points="880,210 888,202 917.8,202 917.8,218 888,218"/>
+<text class="net" x="902.9" y="214" text-anchor="middle">XI2</text>
+<line class="w" x1="860" y1="460" x2="880" y2="460"/>
+<text class="pnum" x="870" y="457" text-anchor="middle">3</text>
+<text class="pname" x="856" y="464" text-anchor="end">GPB2</text>
+<polygon class="flag" points="880,460 888,452 917.8,452 917.8,468 888,468"/>
+<text class="net" x="902.9" y="464" text-anchor="middle">XO2</text>
+<line class="w" x1="860" y1="240" x2="880" y2="240"/>
+<text class="pnum" x="870" y="237" text-anchor="middle">24</text>
+<text class="pname" x="856" y="244" text-anchor="end">GPA3</text>
+<polygon class="flag" points="880,240 888,232 917.8,232 917.8,248 888,248"/>
+<text class="net" x="902.9" y="244" text-anchor="middle">XI3</text>
+<line class="w" x1="860" y1="490" x2="880" y2="490"/>
+<text class="pnum" x="870" y="487" text-anchor="middle">4</text>
+<text class="pname" x="856" y="494" text-anchor="end">GPB3</text>
+<polygon class="flag" points="880,490 888,482 917.8,482 917.8,498 888,498"/>
+<text class="net" x="902.9" y="494" text-anchor="middle">XO3</text>
+<line class="w" x1="860" y1="270" x2="880" y2="270"/>
+<text class="pnum" x="870" y="267" text-anchor="middle">25</text>
+<text class="pname" x="856" y="274" text-anchor="end">GPA4</text>
+<polygon class="flag" points="880,270 888,262 917.8,262 917.8,278 888,278"/>
+<text class="net" x="902.9" y="274" text-anchor="middle">XI4</text>
+<line class="w" x1="860" y1="520" x2="880" y2="520"/>
+<text class="pnum" x="870" y="517" text-anchor="middle">5</text>
+<text class="pname" x="856" y="524" text-anchor="end">GPB4</text>
+<polygon class="flag" points="880,520 888,512 917.8,512 917.8,528 888,528"/>
+<text class="net" x="902.9" y="524" text-anchor="middle">XO4</text>
+<line class="w" x1="860" y1="300" x2="880" y2="300"/>
+<text class="pnum" x="870" y="297" text-anchor="middle">26</text>
+<text class="pname" x="856" y="304" text-anchor="end">GPA5</text>
+<polygon class="flag" points="880,300 888,292 917.8,292 917.8,308 888,308"/>
+<text class="net" x="902.9" y="304" text-anchor="middle">XI5</text>
+<line class="w" x1="860" y1="550" x2="880" y2="550"/>
+<text class="pnum" x="870" y="547" text-anchor="middle">6</text>
+<text class="pname" x="856" y="554" text-anchor="end">GPB5</text>
+<polygon class="flag" points="880,550 888,542 917.8,542 917.8,558 888,558"/>
+<text class="net" x="902.9" y="554" text-anchor="middle">XO5</text>
+<line class="w" x1="860" y1="330" x2="880" y2="330"/>
+<text class="pnum" x="870" y="327" text-anchor="middle">27</text>
+<text class="pname" x="856" y="334" text-anchor="end">GPA6</text>
+<polygon class="flag" points="880,330 888,322 917.8,322 917.8,338 888,338"/>
+<text class="net" x="902.9" y="334" text-anchor="middle">XI6</text>
+<line class="w" x1="860" y1="580" x2="880" y2="580"/>
+<text class="pnum" x="870" y="577" text-anchor="middle">7</text>
+<text class="pname" x="856" y="584" text-anchor="end">GPB6</text>
+<polygon class="flag" points="880,580 888,572 917.8,572 917.8,588 888,588"/>
+<text class="net" x="902.9" y="584" text-anchor="middle">XO6</text>
+<line class="w" x1="860" y1="360" x2="880" y2="360"/>
+<text class="pnum" x="870" y="357" text-anchor="middle">28</text>
+<text class="pname" x="856" y="364" text-anchor="end">GPA7</text>
+<polygon class="flag" points="880,360 888,352 917.8,352 917.8,368 888,368"/>
+<text class="net" x="902.9" y="364" text-anchor="middle">XI7</text>
+<line class="w" x1="860" y1="610" x2="880" y2="610"/>
+<text class="pnum" x="870" y="607" text-anchor="middle">8</text>
+<text class="pname" x="856" y="614" text-anchor="end">GPB7</text>
+<polygon class="flag" points="880,610 888,602 917.8,602 917.8,618 888,618"/>
+<text class="net" x="902.9" y="614" text-anchor="middle">XO7</text>
+<text class="note" x="950" y="190" text-anchor="start">Contact inputs (sheet 2): each channel's</text>
+<text class="note" x="950" y="204" text-anchor="start">GPIO end (after R13) goes to XIn instead</text>
+<text class="note" x="950" y="218" text-anchor="start">of the MCU. R12 (10 kΩ pull-up) stays.</text>
+<text class="note" x="950" y="232" text-anchor="start">Closed contact = low = true (XIn).</text>
+<text class="note" x="950" y="450" text-anchor="start">Relay outputs (sheet 3): XO0–XO7 drive</text>
+<text class="note" x="950" y="464" text-anchor="start">U20 IN1–IN8 (pins 1–8). Port B is written</text>
+<text class="note" x="950" y="478" text-anchor="start">off before it becomes an output, and U20's</text>
+<text class="note" x="950" y="492" text-anchor="start">input pull-downs hold the relays off while</text>
+<text class="note" x="950" y="506" text-anchor="start">U50 is in reset or unpowered.</text>
+<rect class="ic" x="640" y="760" width="220" height="230"/>
+<text class="ref" x="750" y="742" text-anchor="middle">U51</text>
+<text class="val" x="750" y="754" text-anchor="middle">ADS1115IDGSR (VSSOP-10), address 0x48</text>
+<line class="w" x1="640" y1="800" x2="620" y2="800"/>
+<text class="pnum" x="630" y="797" text-anchor="middle">9</text>
+<text class="pname" x="644" y="804" text-anchor="start">SDA</text>
+<polygon class="flag" points="620,800 612,792 582.2,792 582.2,808 612,808"/>
+<text class="net" x="597.1" y="804" text-anchor="middle">SDA</text>
+<line class="w" x1="640" y1="830" x2="620" y2="830"/>
+<text class="pnum" x="630" y="827" text-anchor="middle">10</text>
+<text class="pname" x="644" y="834" text-anchor="start">SCL</text>
+<polygon class="flag" points="620,830 612,822 582.2,822 582.2,838 612,838"/>
+<text class="net" x="597.1" y="834" text-anchor="middle">SCL</text>
+<line class="w" x1="640" y1="870" x2="620" y2="870"/>
+<text class="pnum" x="630" y="867" text-anchor="middle">1</text>
+<text class="pname" x="644" y="874" text-anchor="start">ADDR</text>
+<polyline class="w" points="620,870 590,870"/>
+<line class="w" x1="590" y1="870" x2="590" y2="878"/>
+<line class="sym" x1="580" y1="878" x2="600" y2="878"/>
+<line class="sym" x1="584" y1="882" x2="596" y2="882"/>
+<line class="sym" x1="588" y1="886" x2="592" y2="886"/>
+<line class="w" x1="640" y1="900" x2="620" y2="900"/>
+<text class="pnum" x="630" y="897" text-anchor="middle">2</text>
+<text class="pname" x="644" y="904" text-anchor="start">ALERT</text>
+<text class="pname" x="596" y="904" text-anchor="end">n.c.</text>
+<line class="w" x1="640" y1="930" x2="620" y2="930"/>
+<text class="pnum" x="630" y="927" text-anchor="middle">8</text>
+<text class="pname" x="644" y="934" text-anchor="start">VDD</text>
+<polyline class="w" points="620,930 470,930"/>
+<line class="w" x1="470" y1="930" x2="470" y2="920"/>
+<line class="sym" x1="460" y1="920" x2="480" y2="920"/>
+<text class="net" x="470" y="915" text-anchor="middle">3V3</text>
+<circle class="dot" cx="540" cy="930" r="3"/>
+<line class="w" x1="540" y1="930" x2="540" y2="947"/>
+<line class="sym" x1="530" y1="947" x2="550" y2="947"/>
+<line class="sym" x1="530" y1="953" x2="550" y2="953"/>
+<line class="w" x1="540" y1="953" x2="540" y2="970"/>
+<text class="ref" x="554" y="948" text-anchor="start">C51</text>
+<text class="val" x="554" y="961" text-anchor="start">100 nF</text>
+<line class="w" x1="540" y1="970" x2="540" y2="978"/>
+<line class="sym" x1="530" y1="978" x2="550" y2="978"/>
+<line class="sym" x1="534" y1="982" x2="546" y2="982"/>
+<line class="sym" x1="538" y1="986" x2="542" y2="986"/>
+<line class="w" x1="640" y1="960" x2="620" y2="960"/>
+<text class="pnum" x="630" y="957" text-anchor="middle">3</text>
+<text class="pname" x="644" y="964" text-anchor="start">GND</text>
+<polyline class="w" points="620,960 600,960 600,975"/>
+<line class="w" x1="600" y1="975" x2="600" y2="983"/>
+<line class="sym" x1="590" y1="983" x2="610" y2="983"/>
+<line class="sym" x1="594" y1="987" x2="606" y2="987"/>
+<line class="sym" x1="598" y1="991" x2="602" y2="991"/>
+<line class="w" x1="860" y1="800" x2="880" y2="800"/>
+<text class="pnum" x="870" y="797" text-anchor="middle">4</text>
+<text class="pname" x="856" y="804" text-anchor="end">AIN0</text>
+<polygon class="flag" points="880,800 888,792 917.8,792 917.8,808 888,808"/>
+<text class="net" x="902.9" y="804" text-anchor="middle">XA0</text>
+<line class="w" x1="860" y1="830" x2="880" y2="830"/>
+<text class="pnum" x="870" y="827" text-anchor="middle">5</text>
+<text class="pname" x="856" y="834" text-anchor="end">AIN1</text>
+<polygon class="flag" points="880,830 888,822 917.8,822 917.8,838 888,838"/>
+<text class="net" x="902.9" y="834" text-anchor="middle">XA1</text>
+<line class="w" x1="860" y1="860" x2="880" y2="860"/>
+<text class="pnum" x="870" y="857" text-anchor="middle">6</text>
+<text class="pname" x="856" y="864" text-anchor="end">AIN2</text>
+<polygon class="flag" points="880,860 888,852 917.8,852 917.8,868 888,868"/>
+<text class="net" x="902.9" y="864" text-anchor="middle">XA2</text>
+<line class="w" x1="860" y1="890" x2="880" y2="890"/>
+<text class="pnum" x="870" y="887" text-anchor="middle">7</text>
+<text class="pname" x="856" y="894" text-anchor="end">AIN3</text>
+<polygon class="flag" points="880,890 888,882 917.8,882 917.8,898 888,898"/>
+<text class="net" x="902.9" y="894" text-anchor="middle">XA3</text>
+<text class="note" x="950" y="810" text-anchor="start">4–20 mA inputs (sheet 4): each channel's</text>
+<text class="note" x="950" y="824" text-anchor="start">"AIn → ADC" (after R33/C30 and D32) goes</text>
+<text class="note" x="950" y="838" text-anchor="start">to XAn. Range ±2.048 V: 0.40 V (4 mA) = 195,</text>
+<text class="note" x="950" y="852" text-anchor="start">2.00 V (20 mA) = 977. Knob (fcu): R34 = 6.2 kΩ.</text>
+<text class="note" x="950" y="866" text-anchor="start">D32 clamps to 3V3, U51's own supply.</text>
+<rect class="notebox" x="40" y="600" width="330" height="126"/>
+<text class="nhead" x="50" y="620" text-anchor="start">I2C pins per board</text>
+<text class="note" x="50" y="636" text-anchor="start">ESP32-C6: SDA GPIO15, SCL GPIO9 (BOOT)</text>
+<text class="note" x="50" y="652" text-anchor="start">ESP32-S3: SDA GPIO8, SCL GPIO9</text>
+<text class="note" x="50" y="668" text-anchor="start">Pico, Pico 2: SDA GP0 (1), SCL GP1 (2)</text>
+<text class="note" x="50" y="684" text-anchor="start">YD-RP2040: SDA GP0, SCL GP1</text>
+<text class="note" x="50" y="700" text-anchor="start">400 kHz; keep U50/U51 within 10 cm</text>
+<text class="note" x="50" y="716" text-anchor="start">of the MCU board (bus &lt; 100 pF).</text>
+<rect class="notebox" x="40" y="760" width="330" height="158"/>
+<text class="nhead" x="50" y="780" text-anchor="start">How the firmware uses it</text>
+<text class="note" x="50" y="796" text-anchor="start">At start-up it looks for both chips; only if</text>
+<text class="note" x="50" y="812" text-anchor="start">both answer does it add 8 DI, 8 DO and 4 AI</text>
+<text class="note" x="50" y="828" text-anchor="start">after the board's own (XI0–7, XO0–7, XA0–3).</text>
+<text class="note" x="50" y="844" text-anchor="start">Contacts read every 5 ms. Analog: one</text>
+<text class="note" x="50" y="860" text-anchor="start">conversion per 5 ms (860 SPS), round robin,</text>
+<text class="note" x="50" y="876" text-anchor="start">so each XA input is new every 20 ms.</text>
+<text class="note" x="50" y="892" text-anchor="start">A chip that stops answering: its inputs read</text>
+<text class="note" x="50" y="908" text-anchor="start">failed (open, 0) until it answers again.</text>
+<rect class="notebox" x="960" y="560" width="500" height="126"/>
+<text class="nhead" x="970" y="580" text-anchor="start">Notes</text>
+<text class="note" x="970" y="596" text-anchor="start">Use the "+ I/O expander" profile in the IDE.</text>
+<text class="note" x="970" y="612" text-anchor="start">Outputs keep their last state if the bus fails while</text>
+<text class="note" x="970" y="628" text-anchor="start">U50 stays powered: keep the hard-wired safeties.</text>
+<text class="note" x="970" y="644" text-anchor="start">MCP23017 has internal 100 kΩ pull-ups on port A:</text>
+<text class="note" x="970" y="660" text-anchor="start">the firmware turns them on (R12 still sets the speed).</text>
+<text class="note" x="970" y="676" text-anchor="start">Unused XA inputs: tie to AGND through 10 kΩ.</text>
+<g class="tb"><rect class="frame" x="10" y="10" width="1480" height="1080"/>
+<rect class="tbox" x="970" y="1020" width="520" height="70"/>
+<line class="frame" x1="970" y1="1048" x2="1490" y2="1048"/>
+<text class="tbt" x="980" y="1040">I/O expander: MCP23017 (8 DI, 8 DO) and ADS1115 (4 AI)</text>
+<text class="note" x="980" y="1064">TinyScan HVAC I/O interface · docs/HVAC_EXAMPLES.md</text>
+<text class="note" x="980" y="1080">Reference design, not certified: see the compliance notes</text>
+<text class="note" x="1480" y="1080" text-anchor="end">Sheet 13 of 13</text></g>
+</svg>

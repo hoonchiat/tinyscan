@@ -16,7 +16,8 @@ const KIND_INFO = {
 };
 
 export function ioMapDoc() {
-  const real = BOARDS.filter((b) => b.pins);
+  const real = BOARDS.filter((b) => b.pins && !b.expander);
+  const xio = BOARDS.filter((b) => b.expander);
   const other = BOARDS.filter((b) => !b.pins);
   const L = [];
   L.push('# IO map: standard slot names and board pins', '');
@@ -40,6 +41,7 @@ export function ioMapDoc() {
   L.push('for a numbered slot, so `input b : bool @ BOOT` works on every board that has a');
   L.push('BOOT button, whichever slot it is.', '');
   const names = [...new Set(real.flatMap((b) => Object.keys(b.aliases ?? {})))];
+  // (the expander's names are in their own section below)
   L.push(`| Name | What | ${real.map((b) => b.name).join(' | ')} |`, `|---|---|${real.map(() => '---').join('|')}|`);
   for (const n of names) L.push(`| \`${n}\` | ${ALIAS_LABELS[n] ?? ''} | ${real.map((b) => b.aliases?.[n] ?? '').join(' | ')} |`);
   L.push('');
@@ -76,6 +78,32 @@ export function ioMapDoc() {
   L.push('  lights it. PA9/PA10 are the link to the IDE (USART1), PA13/PA14 are SWD.');
   L.push('  PWM0..2 are on TIM4, TIM1 and TIM2, so each has its own frequency (up to 100 kHz).');
   L.push('');
+  if (xio.length) {
+    L.push('## I/O expander', '');
+    L.push('Boards with few pins can have the **TinyScan I/O expander**: an MCP23017 (16');
+    L.push('digital pins) and an ADS1115 (4 analog inputs, 16-bit) on the board\'s I2C pins.');
+    L.push('The firmware looks for both chips at start-up; when it finds them it adds 8 DI,');
+    L.push('8 DO and 4 AI slots after the board\'s own, with fixed names on every board:', '');
+    L.push('| Name | Chip pin | Kind | Value |', '|---|---|---|---|');
+    L.push('| `XI0` … `XI7` | MCP23017 GPA0 … GPA7 | digital input | `true` = pin pulled to GND (active low, internal pull-up on), like `DI` |');
+    L.push('| `XO0` … `XO7` | MCP23017 GPB0 … GPB7 | digital output | `true` = pin high (drives a relay driver input) |');
+    L.push('| `XA0` … `XA3` | ADS1115 AIN0 … AIN3 | analog input | 0..1000 = 0 .. 2.048 V; 4–20 mA in a 100 Ω shunt reads 195 (4 mA) to 977 (20 mA) |');
+    L.push('');
+    L.push('Write `input fireOk : bool @ XI3` and the program runs on any of these profiles.');
+    L.push('Choose the **+ I/O expander** profile in the IDE; on Connect, the IDE picks it');
+    L.push('from the slot counts the board reports.', '');
+    L.push(`| Profile | I2C SDA, SCL | Slots (DI DO AI AO PWM) | \`XI0\` | \`XO0\` | \`XA0\` |`, '|---|---|---|---|---|---|');
+    for (const b of xio) L.push(`| ${b.name} | ${b.expander.sda}, ${b.expander.scl} | ${KINDS.map((k) => b[k]).join(' ')} | ${b.aliases.XI0} | ${b.aliases.XO0} | ${b.aliases.XA0} |`);
+    L.push('');
+    L.push('- **ESP32-C6**: GPIO15 is its one free pin, so SCL shares GPIO9, the BOOT button');
+    L.push('  (`DI4`). With the expander, `DI4` reads false and `BOOT` is not available.');
+    L.push('- **Pico, Pico 2, YD-RP2040**: GP0 and GP1 (header pins 1 and 2), I2C0.');
+    L.push('- If a chip stops answering, its inputs read as failed (contacts open, analog 0)');
+    L.push('  and the firmware keeps trying; outputs it can\'t reach keep their last state, so');
+    L.push('  keep hard-wired safeties in the equipment.');
+    L.push('');
+    L.push('Circuit, parts and an example: [HVAC_EXAMPLES.md](HVAC_EXAMPLES.md#the-io-expander).', '');
+  }
   L.push('How to connect power, buttons, 24 V sensors, relays, 0–10 V signals and servos to');
   L.push('these pins, with a schematic for each board: [WIRING.md](WIRING.md).', '');
   if (other.length) {

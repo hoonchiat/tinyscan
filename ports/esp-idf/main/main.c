@@ -2,7 +2,8 @@
  * TinyScan runtime for ESP32 chips (ESP-IDF 5.x).
  *
  * - IO: GPIO digital in/out, ADC1 oneshot analog in, LEDC PWM analog out,
- *   BOOT button and on-board WS2812 RGB LED (pin map in board.h).
+ *   BOOT button and on-board WS2812 RGB LED (pin map in board.h), and an
+ *   optional I2C I/O expander (runtime/src/ts_xio.h).
  * - Host link: UART, USB Serial/JTAG, or both (menuconfig -> TinyScan).
  * - The program is stored in NVS and starts again at power-up.
  */
@@ -37,7 +38,11 @@
 #endif
 
 #include "ts_runtime.h"
+#include "ts_xio.h"
 #include "board.h"
+#ifdef XIO_SDA
+#include "driver/i2c_master.h"
+#endif
 
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
@@ -74,7 +79,7 @@ static const int PWM_PINS[] = { PWM_PIN_LIST };
 #define N_RGB 0
 #endif
 
-_Static_assert(N_DI <= 255 && N_DO <= 255 && N_AI <= 255 && N_AO + N_DAC + N_RGB <= 255, "too many pins");
+_Static_assert(N_DI + TS_XIO_DI <= 255 && N_DO + TS_XIO_DO <= 255 && N_AI + TS_XIO_AI <= 255 && N_AO + N_DAC + N_RGB <= 255, "too many pins");
 _Static_assert(N_AO + N_PWM <= LEDC_CHANNEL_MAX, "more AO and PWM pins than LEDC channels");
 _Static_assert(N_PWM <= 3, "each PWM pin needs its own LEDC timer (1..3)");
 _Static_assert(CONFIG_TINYSCAN_STACK_MAX <= 255, "stack too deep");
@@ -108,10 +113,78 @@ static nvs_handle_t nvs;
 
 /* ------------------------------------------------------------------ IO */
 
+/* ------------------------------------------------------------------ I/O expander */
+#ifdef XIO_SDA
+#if CONFIG_TINYSCAN_PROTECT_GPIO == XIO_SDA || CONFIG_TINYSCAN_PROTECT_GPIO == XIO_SCL
+#error "the write-protect pin is an I/O expander pin: choose another"
+#endif
+static i2c_master_bus_handle_t xio_bus;
+static i2c_master_dev_handle_t xio_mcp, xio_ads;
+static bool xio_on;
+
+static i2c_master_dev_handle_t xio_dev(uint8_t addr) { return addr == TS_XIO_MCP_ADDR ? xio_mcp : xio_ads; }
+
+static int xio_write(uint8_t addr, const uint8_t *buf, uint8_t n)
+{
+    return i2c_master_transmit(xio_dev(addr), buf, n, 20) == ESP_OK ? 0 : -1;
+}
+
+static int xio_read(uint8_t addr, uint8_t reg, uint8_t *buf, uint8_t n)
+{
+    return i2c_master_transmit_receive(xio_dev(addr), &reg, 1, buf, n, 20) == ESP_OK ? 0 : -1;
+}
+
+static const ts_xio_bus_t XIO_BUS = { xio_write, xio_read };
+
+static bool xio_pin(int pin) { return xio_on && (pin == XIO_SDA || pin == XIO_SCL); }
+
+static void di_pin_init(int pin);
+
+/* Look for the expander. If it isn't there, give the pins back (one of them
+ * may be a DI slot, the BOOT button). */
+static void xio_init(void)
+{
+    const i2c_master_bus_config_t bc = {
+        .i2c_port = I2C_NUM_0, .sda_io_num = XIO_SDA, .scl_io_num = XIO_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT, .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true, /* the expander board has 4.7 kohm ones */
+    };
+    if (i2c_new_master_bus(&bc, &xio_bus) != ESP_OK) return;
+    if (i2c_master_probe(xio_bus, TS_XIO_MCP_ADDR, 20) == ESP_OK && i2c_master_probe(xio_bus, TS_XIO_ADS_ADDR, 20) == ESP_OK) {
+        i2c_device_config_t dc = { .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = TS_XIO_MCP_ADDR, .scl_speed_hz = 400000 };
+        if (i2c_master_bus_add_device(xio_bus, &dc, &xio_mcp) == ESP_OK) {
+            dc.device_address = TS_XIO_ADS_ADDR;
+            if (i2c_master_bus_add_device(xio_bus, &dc, &xio_ads) == ESP_OK)
+                xio_on = ts_xio_begin(&XIO_BUS) == 1;
+        }
+    }
+    if (xio_on) return;
+    if (xio_ads) i2c_master_bus_rm_device(xio_ads);
+    if (xio_mcp) i2c_master_bus_rm_device(xio_mcp);
+    i2c_del_master_bus(xio_bus);
+    gpio_reset_pin(XIO_SDA);
+    gpio_reset_pin(XIO_SCL);
+    for (size_t i = 0; i < N_DI; i++)
+        if (DI_PINS[i] == XIO_SDA || DI_PINS[i] == XIO_SCL) di_pin_init(DI_PINS[i]);
+}
+#define N_XDI (xio_on ? TS_XIO_DI : 0)
+#define N_XDO (xio_on ? TS_XIO_DO : 0)
+#define N_XAI (xio_on ? TS_XIO_AI : 0)
+#else
+#define xio_pin(p) false
+#define N_XDI 0
+#define N_XDO 0
+#define N_XAI 0
+#endif
+
 int32_t ts_hal_read(uint8_t kind, uint8_t ch)
 {
+#ifdef XIO_SDA
+    if (kind == TS_IO_DI && ch >= N_DI) return ts_xio_di((uint8_t)(ch - N_DI));
+    if (kind == TS_IO_AI && ch >= N_AI) return ts_xio_ai((uint8_t)(ch - N_AI));
+#endif
     if (kind == TS_IO_DI)
-        return gpio_get_level(DI_PINS[ch]) == DI_ACTIVE_LEVEL;
+        return !xio_pin(DI_PINS[ch]) && gpio_get_level(DI_PINS[ch]) == DI_ACTIVE_LEVEL;
     if (kind == TS_IO_AI && ai_ok[ch]) {
         int raw = 0;
         if (adc_oneshot_read(adc_unit[ai_unit[ch]], ai_chan[ch], &raw) == ESP_OK)
@@ -175,6 +248,9 @@ static void rgb_flush(void) {}
 void ts_hal_write(uint8_t kind, uint8_t ch, int32_t v)
 {
     if (kind == TS_IO_DO) {
+#ifdef XIO_SDA
+        if (ch >= N_DO) { ts_xio_do((uint8_t)(ch - N_DO), v); return; }
+#endif
         gpio_set_level(DO_PINS[ch], v ? DO_ACTIVE_LEVEL : !DO_ACTIVE_LEVEL);
         return;
     }
@@ -232,14 +308,17 @@ void ts_hal_pwm(uint8_t ch, int32_t duty, int32_t freq_hz)
 #endif
 }
 
+static void di_pin_init(int pin)
+{
+    gpio_reset_pin(pin);
+    gpio_set_direction(pin, GPIO_MODE_INPUT);
+    gpio_set_pull_mode(pin, DI_ACTIVE_LEVEL ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);
+}
+
 static void io_init(void)
 {
     size_t i;
-    for (i = 0; i < N_DI; i++) {
-        gpio_reset_pin(DI_PINS[i]);
-        gpio_set_direction(DI_PINS[i], GPIO_MODE_INPUT);
-        gpio_set_pull_mode(DI_PINS[i], DI_ACTIVE_LEVEL ? GPIO_PULLDOWN_ONLY : GPIO_PULLUP_ONLY);
-    }
+    for (i = 0; i < N_DI; i++) di_pin_init(DI_PINS[i]);
     for (i = 0; i < N_DO; i++) {
         gpio_reset_pin(DO_PINS[i]);
         gpio_set_direction(DO_PINS[i], GPIO_MODE_OUTPUT);
@@ -433,6 +512,9 @@ void app_main(void)
 
     storage_init();
     io_init();
+#ifdef XIO_SDA
+    xio_init();
+#endif
     rgb_init();
     link_init();
 
@@ -441,9 +523,9 @@ void app_main(void)
     cfg.mem.vars_max = CONFIG_TINYSCAN_VARS_MAX;
     cfg.mem.stack = stack_mem;
     cfg.mem.stack_max = CONFIG_TINYSCAN_STACK_MAX;
-    cfg.mem.n_ch[TS_IO_DI] = N_DI;
-    cfg.mem.n_ch[TS_IO_DO] = N_DO;
-    cfg.mem.n_ch[TS_IO_AI] = N_AI;
+    cfg.mem.n_ch[TS_IO_DI] = (uint8_t)(N_DI + N_XDI);
+    cfg.mem.n_ch[TS_IO_DO] = (uint8_t)(N_DO + N_XDO);
+    cfg.mem.n_ch[TS_IO_AI] = (uint8_t)(N_AI + N_XAI);
     cfg.mem.n_ch[TS_IO_AO] = N_AO + N_DAC + N_RGB;
     cfg.mem.n_ch[TS_IO_PWM] = N_PWM;
     cfg.prog = prog;
@@ -459,6 +541,9 @@ void app_main(void)
     for (;;) {
         link_poll(1);
         ts_rt_poll();
+#ifdef XIO_SDA
+        if (xio_on) ts_xio_poll(ts_hal_millis());
+#endif
         rgb_flush();
     }
 }

@@ -5,12 +5,15 @@
 // wiring of each application. The board and field sheets come from the
 // allocations in tools/hvac-boards.mjs.
 //
+// Sheet 13 is the I/O expander (MCP23017 + ADS1115) that gives every board
+// enough channels for every application.
+//
 //   node tools/gen-hvac-schematics.mjs     writes docs/wiring/hvac-*.svg
 
 import { writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BOARDS, APPS, VARIANTS, channels } from './hvac-boards.mjs';
+import { BOARDS, APPS, VARIANTS, NATIVE_KEYS, XIO_KEYS, channels } from './hvac-boards.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -219,7 +222,7 @@ ${tb}
   }
 }
 
-const N = 12; // sheets
+const N = 13; // sheets
 const out = {};
 
 // ---- 1 Power ---------------------------------------------------------------------
@@ -473,10 +476,12 @@ const boardSheet = (key, no) => {
   s.text(30, 45, `MCU BOARD: ${b.board}, plugged into female headers on the interface board`, { cls: 'h' });
   const rows = [];
   for (const kind of ['DI', 'DO', 'AI', 'AO', 'PWM']) b.pins[kind].forEach((pin, i) => rows.push([kind, `${kind}${i}`, pin]));
+  const x = BOARDS[`${key}x`];
+  rows.push(['I2C', 'SDA', x.sda], ['I2C', 'SCL', x.scl]);
   const left = rows.filter((r) => r[0] === 'DI' || r[0] === 'AI'), right = rows.filter((r) => r[0] !== 'DI' && r[0] !== 'AI');
   const h = Math.max(left.length, right.length) * 34 + 140;
   s.box(560, 110, 300, h, 'A1', b.board, 'mcu');
-  const dest = { DI: 'sheet 2', DO: 'sheet 3 (U20 IN)', AI: 'sheet 4', AO: 'sheet 5', PWM: 'sheet 5 (as AO)' };
+  const dest = { DI: 'sheet 2', DO: 'sheet 3 (U20 IN)', AI: 'sheet 4', AO: 'sheet 5', PWM: 'sheet 5 (as AO)', I2C: 'sheet 13 (I/O expander)' };
   left.forEach(([kind, slot, pin], i) => {
     const y = 160 + i * 34; const p = s.pin(560, y, 'l', '', pin, 120);
     s.net(p[0], y, slot, 'l'); s.text(p[0] - 90, y + 4, dest[kind], { anchor: 'end', cls: 'note' });
@@ -493,7 +498,9 @@ const boardSheet = (key, no) => {
   pw.forEach(([pin, net], i) => { s.text(575, yb + i * 16 - 30, `${pin} → ${net}`, { cls: 'pname' }); });
   const notes = key === 'pico' ? [
     'Notes', 'Pico and Pico 2 have the same pinout and use the same allocation.', 'Header pin numbers in brackets. No pin is 5 V tolerant.',
-    'GP25 (DO7) is the on-board LED: rtu uses it as its maintenance lamp.', 'Not used: GP0/GP1 (UART), GP17, GP22, RUN (add a reset button if wanted).',
+    'GP25 (DO7) is the on-board LED: rtu uses it as its maintenance lamp.', 'Not used: GP17, GP22, RUN (add a reset button if wanted).',
+    'GP0/GP1: I2C0 to the I/O expander (sheet 13). With it, DI, DO and AI come',
+    'from the expander and only AO0–AO3 (GP18–GP21) are used from this list.',
     'ADC reference = 3V3: 4–20 mA counts 121 (4 mA) to 606 (20 mA).', 'Pico W / Pico 2 W: radio inside: RED / FCC apply (see the compliance notes).',
   ] : [
     'Notes', `Not wired: DI4 (BOOT button, ${key === 'esp32c6' ? 'GPIO9' : 'GPIO0'}: a closed contact at reset starts the bootloader),`,
@@ -501,6 +508,9 @@ const boardSheet = (key, no) => {
     key === 'esp32c6' ? 'GPIO4/5 (PWM0/1) are strapping pins: buffered by U40 (sheet 5).' : 'GPIO39/40 (AO0/1) are JTAG pins: fine unless you debug over JTAG.',
     'ADC1 only (the firmware uses it); full scale about 3.1 V: calibrate RAW_ZERO / RAW_FULL.',
     'The module (ESP32-xx-WROOM / MINI) has Wi-Fi/BLE: keep 15 mm of copper-free', 'area around its antenna; RED and FCC apply even if the radio is unused.',
+    key === 'esp32c6' ? 'I/O expander (sheet 13): SDA GPIO15; SCL GPIO9 shares the BOOT button (DI4),' : 'I/O expander (sheet 13): SDA GPIO8, SCL GPIO9 (free pins).',
+    key === 'esp32c6' ? 'which is why DI4 is never wired. With the expander, DI, DO and AI come from it' : 'With the expander, DI, DO and AI come from it and only AO0/AO1 and',
+    key === 'esp32c6' ? 'and only AO0/AO1 and PWM0/PWM1 are used from this list.' : 'PWM0/PWM1 are used from this list.',
   ];
   s.notes(40, 110 + h + 30, notes, 760);
   out[`hvac-board-${key}`] = s;
@@ -539,7 +549,9 @@ const fieldSheet = (app, no) => {
     s.text(x + 20, y - 12, p.kind === 'DO' ? 'relay contact, 24 V AC' : '0–10 V, STP', { cls: 'note' });
   });
   const yb = top + Math.max(ins.length, outs.length) * rowH + 70;
-  const per = Object.entries(VARIANTS[app]).map(([k, v]) => `${BOARDS[k].title}: ${v.rating === 'no' ? 'not supported' : v.summary}.`);
+  const per = NATIVE_KEYS.map((k) => [k, VARIANTS[app][k]]).map(([k, v]) => `${BOARDS[k].title}: ${v.rating === 'no' ? 'not supported' : v.summary}.`);
+  per.push(`Any of them + I/O expander (sheet 13): every point, contacts on XI, relays on XO, analog inputs on XA, 0–10 V on the board's AO/PWM.`);
+  void XIO_KEYS;
   const wrap = (t, n = 92) => { const r = []; let l = ''; for (const w of t.split(' ')) { if ((l + ' ' + w).trim().length > n) { r.push(l); l = '  ' + w; } else l = (l + ' ' + w).trimStart(); } return [...r, l]; };
   s.notes(950, yb, ['Per board (see the allocation table)', ...per.flatMap((t) => wrap(t))], 610);
   s.notes(40, yb, ['Cables and segregation', 'Analog (AI, AO): shielded twisted pair 0.5–1.0 mm² (20–18 AWG), shield to FE at the controller only.', 'Contacts (DI): 0.5–1.0 mm²; relay outputs: 1.0–1.5 mm², rated for the control voltage.', 'Class 2 / SELV wiring apart from mains and Class 1 wiring (NEC 725, IEC 60364): separate ducts or barriers.', 'Field safeties (fire, freeze, trips) must also act through the equipment\'s own hard-wired circuits.'], 890);
@@ -547,6 +559,68 @@ const fieldSheet = (app, no) => {
   out[`hvac-field-${app}`] = s;
 };
 ['ahu_opt', 'rtu', 'fcu', 'chiller2'].forEach((app, i) => fieldSheet(app, 9 + i));
+
+// ---- 13 I/O expander ---------------------------------------------------------------------
+{
+  const s = new Sheet(1500, 1100, 'I/O expander: MCP23017 (8 DI, 8 DO) and ADS1115 (4 AI)', 13, N);
+  s.text(30, 45, 'I/O EXPANDER on the MCU\'s I2C pins: the channel circuits of sheets 2–4 connect here instead of to the MCU', { cls: 'h' });
+  // MCU and bus
+  s.box(60, 160, 170, 130, 'A1', 'MCU board (sheets 6–8)', 'mcu');
+  s.pin(230, 200, 'r', '', 'SDA', 20); s.pin(230, 240, 'r', '', 'SCL', 20);
+  s.res(250, 200, 'h', 'R53', '33 Ω'); s.res(250, 240, 'h', 'R54', '33 Ω');
+  s.wire(310, 200, 620, 200); s.wire(310, 240, 620, 240);
+  s.dot(400, 200); s.res(400, 110, 'v', 'R50', '4.7 kΩ', 90); s.pwr(400, 110, '3V3');
+  s.dot(460, 240); s.res(460, 240, 'v', 'R51', '4.7 kΩ', 50); s.wire(460, 290, 440, 290); s.net(440, 290, '3V3', 'l');
+  s.text(500, 194, 'SDA', { cls: 'net' }); s.text(500, 234, 'SCL', { cls: 'net' });
+  s.text(60, 320, 'Pins: see the table below', { cls: 'note' });
+  // U50 MCP23017
+  s.box(640, 110, 220, 570, 'U50', 'MCP23017-E/SO (SOIC-28), address 0x20');
+  s.pin(640, 200, 'l', '13', 'SDA'); s.pin(640, 240, 'l', '12', 'SCL');
+  s.pin(640, 330, 'l', '18', 'RESET');
+  s.wire(620, 330, 400, 330); s.dot(540, 330);
+  s.res(540, 330, 'v', 'R52', '10 kΩ', 50); s.wire(540, 380, 520, 380); s.net(520, 380, '3V3', 'l');
+  s.dot(400, 330); s.cap(400, 330, 'v', 'C52', '100 nF', false, 40); s.gnd(400, 370);
+  [['15', 'A0', 400], ['16', 'A1', 430], ['17', 'A2', 460]].forEach(([n, nm, y]) => { s.pin(640, y, 'l', n, nm); s.wire(620, y, 590, y); });
+  s.wire(590, 400, 590, 470); s.dot(590, 430); s.gnd(590, 470);
+  s.pin(640, 520, 'l', '9', 'VDD'); s.wire(620, 520, 420, 520); s.pwr(420, 520, '3V3');
+  s.dot(540, 520); s.cap(540, 520, 'v', 'C50', '100 nF', false, 40); s.gnd(540, 560);
+  s.dot(470, 520); s.cap(470, 520, 'v', 'C53', '1 µF', false, 40); s.gnd(470, 560);
+  s.pin(640, 570, 'l', '10', 'VSS'); s.wire(620, 570, 600, 570); s.gnd(600, 570);
+  [['20', 'INTA', 620], ['19', 'INTB', 650]].forEach(([n, nm, y]) => { s.pin(640, y, 'l', n, nm); s.text(596, y + 4, 'n.c.', { anchor: 'end', cls: 'pname' }); });
+  for (let i = 0; i < 8; i++) {
+    const ya = 150 + i * 30, yb = 400 + i * 30;
+    s.pin(860, ya, 'r', String(21 + i), `GPA${i}`); s.net(880, ya, `XI${i}`);
+    s.pin(860, yb, 'r', String(1 + i), `GPB${i}`); s.net(880, yb, `XO${i}`);
+  }
+  s.text(950, 190, 'Contact inputs (sheet 2): each channel\'s', { cls: 'note' });
+  s.text(950, 204, 'GPIO end (after R13) goes to XIn instead', { cls: 'note' });
+  s.text(950, 218, 'of the MCU. R12 (10 kΩ pull-up) stays.', { cls: 'note' });
+  s.text(950, 232, 'Closed contact = low = true (XIn).', { cls: 'note' });
+  s.text(950, 450, 'Relay outputs (sheet 3): XO0–XO7 drive', { cls: 'note' });
+  s.text(950, 464, 'U20 IN1–IN8 (pins 1–8). Port B is written', { cls: 'note' });
+  s.text(950, 478, 'off before it becomes an output, and U20\'s', { cls: 'note' });
+  s.text(950, 492, 'input pull-downs hold the relays off while', { cls: 'note' });
+  s.text(950, 506, 'U50 is in reset or unpowered.', { cls: 'note' });
+  // U51 ADS1115
+  s.box(640, 760, 220, 230, 'U51', 'ADS1115IDGSR (VSSOP-10), address 0x48');
+  s.pin(640, 800, 'l', '9', 'SDA'); s.net(620, 800, 'SDA', 'l');
+  s.pin(640, 830, 'l', '10', 'SCL'); s.net(620, 830, 'SCL', 'l');
+  s.pin(640, 870, 'l', '1', 'ADDR'); s.wire(620, 870, 590, 870); s.gnd(590, 870);
+  s.pin(640, 900, 'l', '2', 'ALERT'); s.text(596, 904, 'n.c.', { anchor: 'end', cls: 'pname' });
+  s.pin(640, 930, 'l', '8', 'VDD'); s.wire(620, 930, 470, 930); s.pwr(470, 930, '3V3');
+  s.dot(540, 930); s.cap(540, 930, 'v', 'C51', '100 nF', false, 40); s.gnd(540, 970);
+  s.pin(640, 960, 'l', '3', 'GND'); s.wire(620, 960, 600, 960, 600, 975); s.gnd(600, 975);
+  for (let i = 0; i < 4; i++) { const y = 800 + i * 30; s.pin(860, y, 'r', String(4 + i), `AIN${i}`); s.net(880, y, `XA${i}`); }
+  s.text(950, 810, '4–20 mA inputs (sheet 4): each channel\'s', { cls: 'note' });
+  s.text(950, 824, '"AIn → ADC" (after R33/C30 and D32) goes', { cls: 'note' });
+  s.text(950, 838, 'to XAn. Range ±2.048 V: 0.40 V (4 mA) = 195,', { cls: 'note' });
+  s.text(950, 852, '2.00 V (20 mA) = 977. Knob (fcu): R34 = 6.2 kΩ.', { cls: 'note' });
+  s.text(950, 866, 'D32 clamps to 3V3, U51\'s own supply.', { cls: 'note' });
+  s.notes(40, 600, ['I2C pins per board', 'ESP32-C6: SDA GPIO15, SCL GPIO9 (BOOT)', 'ESP32-S3: SDA GPIO8, SCL GPIO9', 'Pico, Pico 2: SDA GP0 (1), SCL GP1 (2)', 'YD-RP2040: SDA GP0, SCL GP1', '400 kHz; keep U50/U51 within 10 cm', 'of the MCU board (bus < 100 pF).'], 330);
+  s.notes(40, 760, ['How the firmware uses it', 'At start-up it looks for both chips; only if', 'both answer does it add 8 DI, 8 DO and 4 AI', 'after the board\'s own (XI0–7, XO0–7, XA0–3).', 'Contacts read every 5 ms. Analog: one', 'conversion per 5 ms (860 SPS), round robin,', 'so each XA input is new every 20 ms.', 'A chip that stops answering: its inputs read', 'failed (open, 0) until it answers again.'], 330);
+  s.notes(960, 560, ['Notes', 'Use the "+ I/O expander" profile in the IDE.', 'Outputs keep their last state if the bus fails while', 'U50 stays powered: keep the hard-wired safeties.', 'MCP23017 has internal 100 kΩ pull-ups on port A:', 'the firmware turns them on (R12 still sets the speed).', 'Unused XA inputs: tie to AGND through 10 kΩ.'], 500);
+  out['hvac-expander'] = s;
+}
 
 export function sheets() { return Object.fromEntries(Object.entries(out).map(([k, v]) => [k, v.svg()])); }
 
