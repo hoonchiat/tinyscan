@@ -79,7 +79,7 @@ input  c1Ok     : bool @ DI4     // compressor 1 safety chain (HP, LP, motor pro
 input  c2Ok     : bool @ DI5     // compressor 2 safety chain, NC
 input  heatOk   : bool @ DI6     // furnace controller, NC: open = flame failure or high-limit lockout
 input  filterDP : bool @ DI7     // filter dP switch: closed = dirty
-// Analog inputs: 4-20 mA, RAW_ZERO (4 mA) ..1000 (20 mA) = the range;
+// Analog inputs: 4-20 mA, RAW_ZERO (4 mA) ..RAW_FULL (20 mA) = the range;
 // below RAW_FAULT (3.6 mA) = failed.
 input  ztRaw    : int  @ AI0     // zone temperature (wall sensor, or return air), ZT_LO..ZT_HI (°C, or °F)
 input  satRaw   : int  @ AI1     // supply air temperature, SAT_LO..SAT_HI (°C, or °F)
@@ -99,6 +99,7 @@ output oaDamper : int  @ AO0     // outdoor air damper, 0..100 % (AO_ZERO..1000)
 const  IMPERIAL   = false        // false: SI units; true: I-P units (use the [IP: ...] values)
 const  ECON_ENABLE = true        // false: no economizer (hot, humid climates, e.g. Singapore)
 const  RAW_ZERO   = 200          // input count at 4 mA (0 for 0-10 V transmitters)
+const  RAW_FULL   = 1000         // input count at 20 mA (the top of the range); set per board, see the guide
 const  RAW_FAULT  = 180          // failed below 3.6 mA (NAMUR NE 43); -1 for 0-10 V
 const  AO_ZERO    = 0            // 0 for 0-10 V actuators, 200 for 2-10 V
 // sensor ranges (at 4 mA and 20 mA)
@@ -181,7 +182,7 @@ func ai(raw: int, lo: float, hi: float): float   // input count -> site units; N
   if raw < RAW_FAULT then
     return NAN
   end
-  return lo + (hi - lo) * float(raw - RAW_ZERO) / float(1000 - RAW_ZERO)
+  return lo + (hi - lo) * float(raw - RAW_ZERO) / float(RAW_FULL - RAW_ZERO)
 end
 
 func ao(pct: float): int         // 0..100 % -> output count

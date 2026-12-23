@@ -1,0 +1,172 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="760" viewBox="0 0 1500 760" font-family="Helvetica, Arial, sans-serif">
+<style>
+.w{stroke:#000;stroke-width:1.6;fill:none}.sym{stroke:#000;stroke-width:1.6;fill:none}.fill{fill:#000}.dot{fill:#000}
+.ic{fill:#fffbe6;stroke:#7a5c00;stroke-width:1.6}.mcu{fill:#eef4ff;stroke:#1f4e9e;stroke-width:1.8}.field{fill:#f2f2f2;stroke:#555;stroke-width:1.4}
+.term{fill:#fff;stroke:#000;stroke-width:1.4}.flag{fill:#e8f4e8;stroke:#2e7d32;stroke-width:1.2}
+.edge{fill:none;stroke:#1565c0;stroke-width:1.4;stroke-dasharray:8 5}.iso{stroke:#c62828;stroke-width:1.4;stroke-dasharray:4 4}
+.notebox{fill:#fafafa;stroke:#999;stroke-width:1}.frame{fill:none;stroke:#333;stroke-width:1.5}.tbox{fill:#fff;stroke:#333;stroke-width:1.5}
+.t{font-size:12px}.ref{font-size:11px;font-weight:bold}.val{font-size:11px;fill:#333}.net{font-size:11px;font-weight:bold;fill:#1b5e20}
+.term{font-size:11px}.pnum{font-size:9px;fill:#7a5c00}.pname{font-size:10px;fill:#333}.note{font-size:11px;fill:#333}.nhead{font-size:12px;font-weight:bold}
+.tbt{font-size:14px;font-weight:bold}.h{font-size:14px;font-weight:bold}
+text.term{fill:#000;stroke:none}
+</style>
+<rect width="100%" height="100%" fill="#fff"/>
+<text class="h" x="30" y="45" text-anchor="start">DIGITAL INPUT: dry contact wetted from 24 V, optocoupler to the GPIO (true = contact closed)</text>
+<rect class="field" x="40" y="150" width="175" height="200"/>
+<text class="val" x="115" y="140" text-anchor="middle">Field (≤ 30 m cable)</text>
+<line class="w" x1="115" y1="200" x2="115" y2="215"/>
+<line class="w" x1="115" y1="235" x2="115" y2="250"/>
+<line class="sym" x1="115" y1="235" x2="103" y2="215"/>
+<text class="val" x="132" y="230" text-anchor="start">contact</text>
+<text class="val" x="132" y="244" text-anchor="start">(NO, or NC</text>
+<text class="val" x="132" y="258" text-anchor="start">for safeties)</text>
+<polyline class="w" points="115,200 115,180 240,180"/>
+<polyline class="w" points="115,250 115,290 240,290"/>
+<rect class="edge" x="225" y="80" width="1240" height="470"/>
+<text class="note" x="233" y="96" text-anchor="start">Controller board</text>
+<circle class="term" cx="240" cy="180" r="6"/><line class="sym" x1="236" y1="184" x2="244" y2="176"/>
+<text class="term" x="250" y="184" text-anchor="start"></text>
+<text class="term" x="240" y="167" text-anchor="middle">Jn-1 24V (wetting)</text>
+<circle class="term" cx="240" cy="290" r="6"/><line class="sym" x1="236" y1="294" x2="244" y2="286"/>
+<text class="term" x="250" y="294" text-anchor="start"></text>
+<text class="term" x="240" y="315" text-anchor="middle">Jn-2 DIn</text>
+<polyline class="w" points="246,180 300,180"/>
+<line class="w" x1="300" y1="180" x2="325" y2="180"/>
+<rect class="sym" x="325" y="175" width="30" height="10"/>
+<line class="w" x1="355" y1="180" x2="380" y2="180"/>
+<text class="ref" x="340" y="168" text-anchor="middle">F2</text>
+<text class="val" x="340" y="198" text-anchor="middle">MF-R020 (shared)</text>
+<polyline class="sym" points="322,190 354,170 360,170"/>
+<polyline class="w" points="380,180 420,180"/>
+<polygon class="flag" points="420,180 428,172 464.4,172 464.4,188 428,188"/>
+<text class="net" x="446.2" y="184" text-anchor="middle">+24V</text>
+<text class="note" x="300" y="215" text-anchor="start">one PTC for all inputs' wetting terminals</text>
+<polyline class="w" points="246,290 330,290"/>
+<circle class="dot" cx="330" cy="290" r="3"/>
+<polyline class="w" points="330,380 330,342"/>
+<polygon class="sym" points="322,342 338,342 330,328"/>
+<polyline class="sym" points="322,328 338,328"/>
+<polyline class="sym" points="319,332 322,328"/><polyline class="sym" points="338,328 341,324"/>
+<polyline class="w" points="330,328 330,290"/>
+<text class="ref" x="346" y="333" text-anchor="start">D10</text>
+<text class="val" x="346" y="346" text-anchor="start">SMAJ33A</text>
+<polyline class="w" points="330,380 330,400"/>
+<line class="w" x1="330" y1="400" x2="330" y2="408"/>
+<line class="sym" x1="320" y1="408" x2="340" y2="408"/>
+<line class="sym" x1="324" y1="412" x2="336" y2="412"/>
+<line class="sym" x1="328" y1="416" x2="332" y2="416"/>
+<text class="net" x="343" y="415" text-anchor="start">0V</text>
+<line class="w" x1="330" y1="290" x2="365" y2="290"/>
+<rect class="sym" x="365" y="285" width="30" height="10"/>
+<line class="w" x1="395" y1="290" x2="430" y2="290"/>
+<text class="ref" x="380" y="278" text-anchor="middle">R10</text>
+<text class="val" x="380" y="308" text-anchor="middle">4.7 kΩ 1206</text>
+<polyline class="w" points="430,290 480,290"/>
+<rect class="ic" x="620" y="270" width="90" height="80"/>
+<text class="ref" x="665" y="252" text-anchor="middle">U10</text>
+<text class="val" x="665" y="264" text-anchor="middle">LTV-817 (5 kV, UL 1577)</text>
+<line class="w" x1="600" y1="290" x2="645" y2="290"/>
+<line class="w" x1="645" y1="290" x2="645" y2="300"/>
+<polygon class="sym" points="637,300 653,300 645,314"/>
+<line class="sym" x1="637" y1="314" x2="653" y2="314"/>
+<line class="w" x1="645" y1="314" x2="645" y2="330"/>
+<line class="w" x1="600" y1="330" x2="645" y2="330"/>
+<polyline class="sym" points="657,304 667,304"/><polyline class="sym" points="657,312 667,312"/>
+<line class="sym" x1="678" y1="298" x2="678" y2="322"/>
+<line class="sym" x1="678" y1="304" x2="690" y2="294"/>
+<line class="sym" x1="678" y1="316" x2="690" y2="326"/>
+<line class="w" x1="690" y1="294" x2="690" y2="290"/>
+<line class="w" x1="690" y1="290" x2="730" y2="290"/>
+<line class="w" x1="690" y1="326" x2="690" y2="330"/>
+<line class="w" x1="690" y1="330" x2="730" y2="330"/>
+<text class="pnum" x="604" y="286" text-anchor="start">1</text>
+<text class="pnum" x="604" y="326" text-anchor="start">2</text>
+<text class="pnum" x="720" y="286" text-anchor="start">4</text>
+<text class="pnum" x="720" y="326" text-anchor="start">3</text>
+<polyline class="w" points="480,290 600,290"/>
+<polyline class="w" points="480,290 480,300"/>
+<line class="w" x1="480" y1="300" x2="480" y2="315"/>
+<rect class="sym" x="475" y="315" width="10" height="30"/>
+<line class="w" x1="480" y1="345" x2="480" y2="360"/>
+<text class="ref" x="492" y="328" text-anchor="start">R11</text>
+<text class="val" x="492" y="341" text-anchor="start">22 kΩ</text>
+<polyline class="w" points="480,360 480,380"/>
+<circle class="dot" cx="480" cy="380" r="3"/>
+<circle class="dot" cx="480" cy="290" r="3"/>
+<polyline class="w" points="555,290 555,300"/>
+<polyline class="w" points="555,370 555,342"/>
+<polygon class="sym" points="547,342 563,342 555,328"/>
+<polyline class="sym" points="547,328 563,328"/>
+<polyline class="w" points="555,328 555,300"/>
+<text class="ref" x="571" y="333" text-anchor="start">D11</text>
+<text class="val" x="571" y="346" text-anchor="start">1N4148W</text>
+<polyline class="w" points="555,370 555,380"/>
+<polyline class="w" points="480,380 600,380"/>
+<circle class="dot" cx="555" cy="290" r="3"/>
+<circle class="dot" cx="555" cy="380" r="3"/>
+<polyline class="w" points="600,330 600,380"/>
+<polyline class="w" points="480,380 480,410"/>
+<line class="w" x1="480" y1="410" x2="480" y2="418"/>
+<line class="sym" x1="470" y1="418" x2="490" y2="418"/>
+<line class="sym" x1="474" y1="422" x2="486" y2="422"/>
+<line class="sym" x1="478" y1="426" x2="482" y2="426"/>
+<text class="net" x="493" y="425" text-anchor="start">0V</text>
+<line class="iso" x1="675" y1="255" x2="675" y2="365"/>
+<text class="note" x="679" y="252" text-anchor="start">creepage ≥ 5 mm</text>
+<polyline class="w" points="730,290 860,290"/>
+<circle class="dot" cx="860" cy="290" r="3"/>
+<polyline class="w" points="730,330 760,330 760,400"/>
+<line class="w" x1="760" y1="400" x2="760" y2="408"/>
+<line class="sym" x1="750" y1="408" x2="770" y2="408"/>
+<line class="sym" x1="754" y1="412" x2="766" y2="412"/>
+<line class="sym" x1="758" y1="416" x2="762" y2="416"/>
+<polyline class="w" points="860,290 860,270"/>
+<line class="w" x1="860" y1="210" x2="860" y2="225"/>
+<rect class="sym" x="855" y="225" width="10" height="30"/>
+<line class="w" x1="860" y1="255" x2="860" y2="270"/>
+<text class="ref" x="872" y="238" text-anchor="start">R12</text>
+<text class="val" x="872" y="251" text-anchor="start">10 kΩ</text>
+<polyline class="w" points="860,210 860,195"/>
+<line class="w" x1="860" y1="195" x2="860" y2="185"/>
+<line class="sym" x1="850" y1="185" x2="870" y2="185"/>
+<text class="net" x="860" y="180" text-anchor="middle">3V3</text>
+<polyline class="w" points="860,290 860,300"/>
+<line class="w" x1="860" y1="300" x2="860" y2="327"/>
+<line class="sym" x1="850" y1="327" x2="870" y2="327"/>
+<line class="sym" x1="850" y1="333" x2="870" y2="333"/>
+<line class="w" x1="860" y1="333" x2="860" y2="360"/>
+<text class="ref" x="874" y="328" text-anchor="start">C10</text>
+<text class="val" x="874" y="341" text-anchor="start">100 nF</text>
+<polyline class="w" points="860,360 860,400"/>
+<line class="w" x1="860" y1="400" x2="860" y2="408"/>
+<line class="sym" x1="850" y1="408" x2="870" y2="408"/>
+<line class="sym" x1="854" y1="412" x2="866" y2="412"/>
+<line class="sym" x1="858" y1="416" x2="862" y2="416"/>
+<line class="w" x1="860" y1="290" x2="895" y2="290"/>
+<rect class="sym" x="895" y="285" width="30" height="10"/>
+<line class="w" x1="925" y1="290" x2="960" y2="290"/>
+<text class="ref" x="910" y="278" text-anchor="middle">R13</text>
+<text class="val" x="910" y="308" text-anchor="middle">1 kΩ</text>
+<polyline class="w" points="960,290 1020,290"/>
+<polygon class="flag" points="1020,290 1028,282 1104,282 1104,298 1028,298"/>
+<text class="net" x="1066" y="294" text-anchor="middle">DIn → GPIO</text>
+<rect class="notebox" x="30" y="580" width="620" height="94"/>
+<text class="nhead" x="40" y="600" text-anchor="start">How it works</text>
+<text class="note" x="40" y="616" text-anchor="start">Contact closed: about 5 mA through the LED, the transistor pulls the GPIO low:</text>
+<text class="note" x="40" y="632" text-anchor="start">the firmware reads true (internal pull-up plus R12). Open: R12 pulls high.</text>
+<text class="note" x="40" y="648" text-anchor="start">R11 keeps leakage of solid-state outputs and long cables below the LED threshold.</text>
+<text class="note" x="40" y="664" text-anchor="start">D10 clamps surges and ESD (IEC 61000-4-2/-4/-5); R10 limits the current into it.</text>
+<rect class="notebox" x="700" y="580" width="600" height="94"/>
+<text class="nhead" x="710" y="600" text-anchor="start">Notes</text>
+<text class="note" x="710" y="616" text-anchor="start">The optocoupler gives noise and surge immunity. The 0V and GND are one net</text>
+<text class="note" x="710" y="632" text-anchor="start">(SELV, one supply); for true isolation feed the wetting from a separate supply.</text>
+<text class="note" x="710" y="648" text-anchor="start">NC safety contacts (fire, freeze, trips) use the same channel: open = trip.</text>
+<text class="note" x="710" y="664" text-anchor="start">ESP32 boards: never wire a field contact to the BOOT pin (DI4).</text>
+<g class="tb"><rect class="frame" x="10" y="10" width="1480" height="740"/>
+<rect class="tbox" x="970" y="680" width="520" height="70"/>
+<line class="frame" x1="970" y1="708" x2="1490" y2="708"/>
+<text class="tbt" x="980" y="700">Contact input channel DIn (one per input)</text>
+<text class="note" x="980" y="724">TinyScan HVAC I/O interface · docs/HVAC_EXAMPLES.md</text>
+<text class="note" x="980" y="740">Reference design, not certified: see the compliance notes</text>
+<text class="note" x="1480" y="740" text-anchor="end">Sheet 2 of 12</text></g>
+</svg>

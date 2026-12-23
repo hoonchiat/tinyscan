@@ -1,0 +1,246 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="860" viewBox="0 0 1500 860" font-family="Helvetica, Arial, sans-serif">
+<style>
+.w{stroke:#000;stroke-width:1.6;fill:none}.sym{stroke:#000;stroke-width:1.6;fill:none}.fill{fill:#000}.dot{fill:#000}
+.ic{fill:#fffbe6;stroke:#7a5c00;stroke-width:1.6}.mcu{fill:#eef4ff;stroke:#1f4e9e;stroke-width:1.8}.field{fill:#f2f2f2;stroke:#555;stroke-width:1.4}
+.term{fill:#fff;stroke:#000;stroke-width:1.4}.flag{fill:#e8f4e8;stroke:#2e7d32;stroke-width:1.2}
+.edge{fill:none;stroke:#1565c0;stroke-width:1.4;stroke-dasharray:8 5}.iso{stroke:#c62828;stroke-width:1.4;stroke-dasharray:4 4}
+.notebox{fill:#fafafa;stroke:#999;stroke-width:1}.frame{fill:none;stroke:#333;stroke-width:1.5}.tbox{fill:#fff;stroke:#333;stroke-width:1.5}
+.t{font-size:12px}.ref{font-size:11px;font-weight:bold}.val{font-size:11px;fill:#333}.net{font-size:11px;font-weight:bold;fill:#1b5e20}
+.term{font-size:11px}.pnum{font-size:9px;fill:#7a5c00}.pname{font-size:10px;fill:#333}.note{font-size:11px;fill:#333}.nhead{font-size:12px;font-weight:bold}
+.tbt{font-size:14px;font-weight:bold}.h{font-size:14px;font-weight:bold}
+text.term{fill:#000;stroke:none}
+</style>
+<rect width="100%" height="100%" fill="#fff"/>
+<text class="h" x="30" y="45" text-anchor="start">POWER: 24 V DC (NEC Class 2 / SELV) in, protected 24 V rail, 5 V for the MCU board</text>
+<rect class="field" x="40" y="120" width="150" height="130"/>
+<text class="ref" x="115" y="102" text-anchor="middle">PS1</text>
+<text class="val" x="115" y="114" text-anchor="middle">Mean Well HDR-30-24</text>
+<text class="val" x="115" y="150" text-anchor="middle">24 V DC 1.5 A</text>
+<text class="val" x="115" y="166" text-anchor="middle">NEC Class 2 / LPS</text>
+<text class="val" x="115" y="182" text-anchor="middle">UL 62368-1, CE</text>
+<line class="w" x1="40" y1="200" x2="22" y2="200"/>
+<text class="pname" x="46" y="204" text-anchor="start">L</text>
+<line class="w" x1="40" y1="215" x2="22" y2="215"/>
+<text class="pname" x="46" y="219" text-anchor="start">N</text>
+<line class="w" x1="40" y1="230" x2="22" y2="230"/>
+<text class="pname" x="46" y="234" text-anchor="start">PE</text>
+<text class="note" x="30" y="270" text-anchor="start">Mains: by the panel builder,</text>
+<text class="note" x="30" y="284" text-anchor="start">fused per the PSU datasheet</text>
+<line class="w" x1="190" y1="140" x2="250" y2="140"/>
+<text class="pname" x="200" y="135" text-anchor="start">+V</text>
+<line class="w" x1="190" y1="230" x2="250" y2="230"/>
+<text class="pname" x="200" y="225" text-anchor="start">−V</text>
+<rect class="edge" x="235" y="70" width="1230" height="500"/>
+<text class="note" x="243" y="86" text-anchor="start">Controller board</text>
+<circle class="term" cx="250" cy="140" r="6"/><line class="sym" x1="246" y1="144" x2="254" y2="136"/>
+<text class="term" x="260" y="144" text-anchor="start"></text>
+<circle class="term" cx="250" cy="230" r="6"/><line class="sym" x1="246" y1="234" x2="254" y2="226"/>
+<text class="term" x="260" y="234" text-anchor="start"></text>
+<circle class="term" cx="250" cy="300" r="6"/><line class="sym" x1="246" y1="304" x2="254" y2="296"/>
+<text class="term" x="260" y="304" text-anchor="start"></text>
+<text class="term" x="250" y="125" text-anchor="middle">J1-1 +24V</text>
+<text class="term" x="250" y="255" text-anchor="middle">J1-2 0V</text>
+<text class="term" x="250" y="325" text-anchor="middle">J1-3 FE</text>
+<polyline class="w" points="256,140 280,140"/>
+<line class="w" x1="280" y1="140" x2="295" y2="140"/>
+<rect class="sym" x="295" y="135" width="30" height="10"/>
+<line class="w" x1="325" y1="140" x2="340" y2="140"/>
+<text class="ref" x="310" y="128" text-anchor="middle">F1</text>
+<text class="val" x="310" y="158" text-anchor="middle">1 A T, UL 248-14</text>
+<line class="sym" x1="295" y1="140" x2="325" y2="140"/>
+<polyline class="w" points="360,140 373,140"/>
+<polygon class="sym" points="373,132 373,148 387,140"/>
+<polyline class="sym" points="387,132 387,148"/>
+<polyline class="sym" points="383,129 383,132 387,132"/><polyline class="sym" points="387,148 391,148 391,151"/>
+<polyline class="w" points="387,140 400,140"/>
+<text class="ref" x="380" y="124" text-anchor="middle">D1</text>
+<text class="val" x="380" y="154" text-anchor="middle">SS34</text>
+<polyline class="w" points="340,140 360,140"/>
+<rect class="sym" x="420" y="128" width="50" height="114" rx="4"/>
+<path class="sym" d="M 420 140 q 6 -10 12 0 q 6 -10 12 0 q 6 -10 12 0 q 6 -10 14 0"/><path class="sym" d="M 420 230 q 6 10 12 0 q 6 10 12 0 q 6 10 12 0 q 6 10 14 0"/>
+<line class="sym" x1="440" y1="160" x2="440" y2="210"/>
+<line class="sym" x1="450" y1="160" x2="450" y2="210"/>
+<text class="ref" x="445" y="104" text-anchor="middle">L1</text>
+<text class="val" x="445" y="118" text-anchor="middle">CM choke ≥ 1 A</text>
+<polyline class="w" points="380,140 420,140"/>
+<polyline class="w" points="256,230 420,230"/>
+<polyline class="w" points="470,140 560,140"/>
+<polyline class="w" points="470,230 560,230"/>
+<circle class="dot" cx="560" cy="140" r="3"/>
+<circle class="dot" cx="560" cy="230" r="3"/>
+<polyline class="w" points="560,230 560,192"/>
+<polygon class="sym" points="552,192 568,192 560,178"/>
+<polyline class="sym" points="552,178 568,178"/>
+<polyline class="sym" points="549,182 552,178"/><polyline class="sym" points="568,178 571,174"/>
+<polyline class="w" points="560,178 560,140"/>
+<text class="ref" x="576" y="183" text-anchor="start">D2</text>
+<text class="val" x="576" y="196" text-anchor="start">SMBJ33A</text>
+<polyline class="w" points="560,140 660,140"/>
+<circle class="dot" cx="630" cy="140" r="3"/>
+<line class="w" x1="630" y1="140" x2="630" y2="182"/>
+<line class="sym" x1="620" y1="182" x2="640" y2="182"/>
+<path class="sym" d="M 620 190 Q 630 186 640 190"/>
+<text class="val" x="614" y="179" text-anchor="start">+</text>
+<line class="w" x1="630" y1="188" x2="630" y2="230"/>
+<text class="ref" x="644" y="183" text-anchor="start">C1</text>
+<text class="val" x="644" y="196" text-anchor="start">100 µF 50 V</text>
+<polyline class="w" points="560,230 740,230"/>
+<circle class="dot" cx="630" cy="230" r="3"/>
+<circle class="dot" cx="730" cy="140" r="3"/>
+<line class="w" x1="730" y1="140" x2="730" y2="182"/>
+<line class="sym" x1="720" y1="182" x2="740" y2="182"/>
+<line class="sym" x1="720" y1="188" x2="740" y2="188"/>
+<line class="w" x1="730" y1="188" x2="730" y2="230"/>
+<text class="ref" x="744" y="183" text-anchor="start">C2</text>
+<text class="val" x="744" y="196" text-anchor="start">1 µF 50 V</text>
+<circle class="dot" cx="730" cy="230" r="3"/>
+<polyline class="w" points="660,140 800,140"/>
+<circle class="dot" cx="820" cy="140" r="3"/>
+<line class="w" x1="820" y1="140" x2="820" y2="130"/>
+<line class="sym" x1="810" y1="130" x2="830" y2="130"/>
+<text class="net" x="820" y="125" text-anchor="middle">+24V</text>
+<polyline class="w" points="740,230 800,230"/>
+<circle class="dot" cx="800" cy="230" r="3"/>
+<line class="w" x1="800" y1="230" x2="800" y2="238"/>
+<line class="sym" x1="790" y1="238" x2="810" y2="238"/>
+<line class="sym" x1="794" y1="242" x2="806" y2="242"/>
+<line class="sym" x1="798" y1="246" x2="802" y2="246"/>
+<text class="net" x="813" y="245" text-anchor="start">0V = GND</text>
+<text class="note" x="600" y="290" text-anchor="start">The +24V rail feeds the relay coils, the op-amps of the</text>
+<text class="note" x="600" y="304" text-anchor="start">0–10 V outputs, the contact wetting (F2) and the 4–20 mA</text>
+<text class="note" x="600" y="318" text-anchor="start">loop supplies (each with its own ~30 mA limiter).</text>
+<polyline class="w" points="800,140 880,140"/>
+<circle class="dot" cx="880" cy="140" r="3"/>
+<line class="w" x1="880" y1="140" x2="880" y2="182"/>
+<line class="sym" x1="870" y1="182" x2="890" y2="182"/>
+<line class="sym" x1="870" y1="188" x2="890" y2="188"/>
+<line class="w" x1="880" y1="188" x2="880" y2="230"/>
+<text class="ref" x="894" y="183" text-anchor="start">C4</text>
+<text class="val" x="894" y="196" text-anchor="start">1 µF 50 V</text>
+<polyline class="w" points="880,230 1150,230"/>
+<polyline class="w" points="880,140 950,140"/>
+<rect class="ic" x="950" y="115" width="130" height="80"/>
+<text class="ref" x="1015" y="97" text-anchor="middle">U1</text>
+<text class="val" x="1015" y="109" text-anchor="middle">RECOM R-78E5.0-1.0</text>
+<line class="w" x1="950" y1="140" x2="950" y2="140"/>
+<text class="pnum" x="950" y="137" text-anchor="middle">1</text>
+<text class="pname" x="954" y="144" text-anchor="start">+Vin</text>
+<line class="w" x1="1080" y1="140" x2="1080" y2="140"/>
+<text class="pnum" x="1080" y="137" text-anchor="middle">3</text>
+<text class="pname" x="1076" y="144" text-anchor="end">+Vout</text>
+<line class="w" x1="1015" y1="195" x2="1015" y2="230"/>
+<text class="pnum" x="1019" y="210" text-anchor="start">2</text>
+<text class="pname" x="1015" y="188" text-anchor="middle">GND</text>
+<circle class="dot" cx="1015" cy="230" r="3"/>
+<polyline class="w" points="1080,140 1300,140"/>
+<circle class="dot" cx="1150" cy="140" r="3"/>
+<line class="w" x1="1150" y1="140" x2="1150" y2="182"/>
+<line class="sym" x1="1140" y1="182" x2="1160" y2="182"/>
+<line class="sym" x1="1140" y1="188" x2="1160" y2="188"/>
+<line class="w" x1="1150" y1="188" x2="1150" y2="230"/>
+<text class="ref" x="1164" y="183" text-anchor="start">C3</text>
+<text class="val" x="1164" y="196" text-anchor="start">10 µF 25 V</text>
+<circle class="dot" cx="1150" cy="230" r="3"/>
+<circle class="dot" cx="1230" cy="140" r="3"/>
+<line class="w" x1="1230" y1="140" x2="1230" y2="155"/>
+<rect class="sym" x="1225" y="155" width="10" height="30"/>
+<line class="w" x1="1230" y1="185" x2="1230" y2="200"/>
+<text class="ref" x="1242" y="168" text-anchor="start">R1</text>
+<text class="val" x="1242" y="181" text-anchor="start">10 kΩ</text>
+<polyline class="w" points="1230,200 1230,208"/>
+<polygon class="sym" points="1238,208 1222,208 1230,222"/>
+<polyline class="sym" points="1238,222 1222,222"/>
+<polyline class="sym" points="1242,213 1250,221"/><polyline class="sym" points="1240,219 1248,227"/>
+<polyline class="w" points="1230,222 1230,230"/>
+<text class="ref" x="1246" y="213" text-anchor="start">LED1</text>
+<text class="val" x="1246" y="226" text-anchor="start">green</text>
+<polyline class="w" points="1230,230 1150,230"/>
+<polygon class="flag" points="1300,140 1308,132 1337.8,132 1337.8,148 1308,148"/>
+<text class="net" x="1322.9" y="144" text-anchor="middle">+5V</text>
+<polyline class="w" points="256,300 330,300"/>
+<circle class="dot" cx="330" cy="300" r="3"/>
+<polyline class="w" points="330,300 330,330"/>
+<line class="w" x1="330" y1="330" x2="330" y2="345"/>
+<rect class="sym" x="325" y="345" width="10" height="30"/>
+<line class="w" x1="330" y1="375" x2="330" y2="390"/>
+<text class="ref" x="342" y="358" text-anchor="start">R2</text>
+<text class="val" x="342" y="371" text-anchor="start">1 MΩ</text>
+<polyline class="w" points="330,390 330,410"/>
+<polyline class="w" points="330,300 400,300 400,330"/>
+<line class="w" x1="400" y1="330" x2="400" y2="357"/>
+<line class="sym" x1="390" y1="357" x2="410" y2="357"/>
+<line class="sym" x1="390" y1="363" x2="410" y2="363"/>
+<line class="w" x1="400" y1="363" x2="400" y2="390"/>
+<text class="ref" x="414" y="358" text-anchor="start">C5</text>
+<text class="val" x="414" y="371" text-anchor="start">4.7 nF 1 kV</text>
+<polyline class="w" points="400,390 400,410 330,410"/>
+<line class="w" x1="365" y1="410" x2="365" y2="418"/>
+<line class="sym" x1="355" y1="418" x2="375" y2="418"/>
+<line class="sym" x1="359" y1="422" x2="371" y2="422"/>
+<line class="sym" x1="363" y1="426" x2="367" y2="426"/>
+<text class="net" x="378" y="425" text-anchor="start">0V</text>
+<text class="note" x="250" y="450" text-anchor="start">FE: functional earth to the DIN rail / panel earth bar.</text>
+<text class="note" x="250" y="464" text-anchor="start">Drains RF and ESD; not a protective earth (SELV device).</text>
+<text class="h" x="30" y="610" text-anchor="start">MCU BOARD SUPPLY</text>
+<rect class="mcu" x="100" y="650" width="220" height="120"/>
+<text class="ref" x="210" y="632" text-anchor="middle">A1</text>
+<text class="val" x="210" y="644" text-anchor="middle">ESP32-C6 / ESP32-S3 DevKitC-1</text>
+<polyline class="w" points="60,680 100,680"/>
+<polygon class="flag" points="60,680 52,672 22.200000000000003,672 22.200000000000003,688 52,688"/>
+<text class="net" x="37.1" y="684" text-anchor="middle">+5V</text>
+<text class="pname" x="110" y="684" text-anchor="start">5V</text>
+<polyline class="w" points="70,720 100,720"/>
+<line class="w" x1="70" y1="720" x2="70" y2="728"/>
+<line class="sym" x1="60" y1="728" x2="80" y2="728"/>
+<line class="sym" x1="64" y1="732" x2="76" y2="732"/>
+<line class="sym" x1="68" y1="736" x2="72" y2="736"/>
+<text class="pname" x="110" y="724" text-anchor="start">G (GND)</text>
+<polyline class="w" points="320,750 380,750"/>
+<polygon class="flag" points="380,750 388,742 417.8,742 417.8,758 388,758"/>
+<text class="net" x="402.9" y="754" text-anchor="middle">3V3</text>
+<text class="pname" x="310" y="754" text-anchor="end">3V3 out</text>
+<text class="note" x="100" y="800" text-anchor="start">Do not plug USB in while +5V is applied, unless the</text>
+<text class="note" x="100" y="814" text-anchor="start">board has a diode (check your board revision).</text>
+<rect class="mcu" x="620" y="650" width="220" height="120"/>
+<text class="ref" x="730" y="632" text-anchor="middle">A1</text>
+<text class="val" x="730" y="644" text-anchor="middle">Raspberry Pi Pico / Pico 2</text>
+<polygon class="flag" points="470,680 462,672 432.2,672 432.2,688 462,688"/>
+<text class="net" x="447.1" y="684" text-anchor="middle">+5V</text>
+<polyline class="w" points="470,680 500,680"/>
+<polyline class="w" points="500,680 523,680"/>
+<polygon class="sym" points="523,672 523,688 537,680"/>
+<polyline class="sym" points="537,672 537,688"/>
+<polyline class="sym" points="533,669 533,672 537,672"/><polyline class="sym" points="537,688 541,688 541,691"/>
+<polyline class="w" points="537,680 560,680"/>
+<text class="ref" x="530" y="664" text-anchor="middle">D3</text>
+<text class="val" x="530" y="694" text-anchor="middle">SS14</text>
+<polyline class="w" points="560,680 620,680"/>
+<text class="pname" x="630" y="684" text-anchor="start">VSYS (39)</text>
+<polyline class="w" points="560,720 620,720"/>
+<line class="w" x1="580" y1="720" x2="580" y2="728"/>
+<line class="sym" x1="570" y1="728" x2="590" y2="728"/>
+<line class="sym" x1="574" y1="732" x2="586" y2="732"/>
+<line class="sym" x1="578" y1="736" x2="582" y2="736"/>
+<text class="pname" x="630" y="724" text-anchor="start">GND (38)</text>
+<polyline class="w" points="840,750 900,750"/>
+<polygon class="flag" points="900,750 908,742 937.8,742 937.8,758 908,758"/>
+<text class="net" x="922.9" y="754" text-anchor="middle">3V3</text>
+<text class="pname" x="830" y="754" text-anchor="end">3V3(OUT) (36)</text>
+<text class="note" x="620" y="800" text-anchor="start">D3 lets USB (VBUS) and +5V both be connected,</text>
+<text class="note" x="620" y="814" text-anchor="start">as the Pico datasheet shows.</text>
+<rect class="notebox" x="1000" y="600" width="440" height="126"/>
+<text class="nhead" x="1010" y="620" text-anchor="start">Notes</text>
+<text class="note" x="1010" y="636" text-anchor="start">The board is SELV: 24 V DC from a Class 2 / LPS supply.</text>
+<text class="note" x="1010" y="652" text-anchor="start">No mains on this board. Relay contacts switch 24 V AC</text>
+<text class="note" x="1010" y="668" text-anchor="start">control circuits of listed equipment (UL 508A panel).</text>
+<text class="note" x="1010" y="684" text-anchor="start">3V3 load: pull-ups, clamps, buffers: about 20 mA.</text>
+<text class="note" x="1010" y="700" text-anchor="start">Surge/EFT: F1, D2, L1 and C1 at the input (IEC 61000-4-4/5).</text>
+<text class="note" x="1010" y="716" text-anchor="start">Keep L1 and D2 at J1; C2, C4 close to U1.</text>
+<g class="tb"><rect class="frame" x="10" y="10" width="1480" height="840"/>
+<rect class="tbox" x="970" y="780" width="520" height="70"/>
+<line class="frame" x1="970" y1="808" x2="1490" y2="808"/>
+<text class="tbt" x="980" y="800">Power supply and protection</text>
+<text class="note" x="980" y="824">TinyScan HVAC I/O interface · docs/HVAC_EXAMPLES.md</text>
+<text class="note" x="980" y="840">Reference design, not certified: see the compliance notes</text>
+<text class="note" x="1480" y="840" text-anchor="end">Sheet 1 of 12</text></g>
+</svg>

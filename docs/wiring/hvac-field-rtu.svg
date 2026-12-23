@@ -1,0 +1,267 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="962" viewBox="0 0 1600 962" font-family="Helvetica, Arial, sans-serif">
+<style>
+.w{stroke:#000;stroke-width:1.6;fill:none}.sym{stroke:#000;stroke-width:1.6;fill:none}.fill{fill:#000}.dot{fill:#000}
+.ic{fill:#fffbe6;stroke:#7a5c00;stroke-width:1.6}.mcu{fill:#eef4ff;stroke:#1f4e9e;stroke-width:1.8}.field{fill:#f2f2f2;stroke:#555;stroke-width:1.4}
+.term{fill:#fff;stroke:#000;stroke-width:1.4}.flag{fill:#e8f4e8;stroke:#2e7d32;stroke-width:1.2}
+.edge{fill:none;stroke:#1565c0;stroke-width:1.4;stroke-dasharray:8 5}.iso{stroke:#c62828;stroke-width:1.4;stroke-dasharray:4 4}
+.notebox{fill:#fafafa;stroke:#999;stroke-width:1}.frame{fill:none;stroke:#333;stroke-width:1.5}.tbox{fill:#fff;stroke:#333;stroke-width:1.5}
+.t{font-size:12px}.ref{font-size:11px;font-weight:bold}.val{font-size:11px;fill:#333}.net{font-size:11px;font-weight:bold;fill:#1b5e20}
+.term{font-size:11px}.pnum{font-size:9px;fill:#7a5c00}.pname{font-size:10px;fill:#333}.note{font-size:11px;fill:#333}.nhead{font-size:12px;font-weight:bold}
+.tbt{font-size:14px;font-weight:bold}.h{font-size:14px;font-weight:bold}
+text.term{fill:#000;stroke:none}
+</style>
+<rect width="100%" height="100%" fill="#fff"/>
+<text class="h" x="30" y="45" text-anchor="start">FIELD WIRING: rtu: packaged rooftop unit (terminals named by point; the slot per board is in the allocation table)</text>
+<rect class="mcu" x="640" y="90" width="320" height="592"/>
+<text class="ref" x="800" y="72" text-anchor="middle">A1</text>
+<text class="val" x="800" y="84" text-anchor="middle">TinyScan HVAC controller</text>
+<circle class="term" cx="640" cy="122" r="6"/><line class="sym" x1="636" y1="126" x2="644" y2="118"/>
+<text class="term" x="650" y="126" text-anchor="start"></text>
+<circle class="term" cx="640" cy="138" r="6"/><line class="sym" x1="636" y1="142" x2="644" y2="134"/>
+<text class="term" x="650" y="142" text-anchor="start"></text>
+<text class="pname" x="652" y="126" text-anchor="start">24V</text>
+<text class="pname" x="652" y="142" text-anchor="start">occupied (DI)</text>
+<rect class="field" x="40" y="112" width="400" height="36"/>
+<text class="val" x="48" y="134" text-anchor="start">Time switch or BMS relay contact</text>
+<polyline class="w" points="440,122 634,122"/>
+<polyline class="w" points="440,138 634,138"/>
+<text class="note" x="450" y="118" text-anchor="start">contact</text>
+<circle class="term" cx="640" cy="168" r="6"/><line class="sym" x1="636" y1="172" x2="644" y2="164"/>
+<text class="term" x="650" y="172" text-anchor="start"></text>
+<circle class="term" cx="640" cy="184" r="6"/><line class="sym" x1="636" y1="188" x2="644" y2="180"/>
+<text class="term" x="650" y="188" text-anchor="start"></text>
+<text class="pname" x="652" y="172" text-anchor="start">24V</text>
+<text class="pname" x="652" y="188" text-anchor="start">preOcc (DI)</text>
+<rect class="field" x="40" y="158" width="400" height="36"/>
+<text class="val" x="48" y="180" text-anchor="start">Optimum start window contact (time switch)</text>
+<polyline class="w" points="440,168 634,168"/>
+<polyline class="w" points="440,184 634,184"/>
+<text class="note" x="450" y="164" text-anchor="start">contact</text>
+<circle class="term" cx="640" cy="214" r="6"/><line class="sym" x1="636" y1="218" x2="644" y2="210"/>
+<text class="term" x="650" y="218" text-anchor="start"></text>
+<circle class="term" cx="640" cy="230" r="6"/><line class="sym" x1="636" y1="234" x2="644" y2="226"/>
+<text class="term" x="650" y="234" text-anchor="start"></text>
+<text class="pname" x="652" y="218" text-anchor="start">24V</text>
+<text class="pname" x="652" y="234" text-anchor="start">fanProof (DI)</text>
+<rect class="field" x="40" y="204" width="400" height="36"/>
+<text class="val" x="48" y="226" text-anchor="start">Fan dP switch or current switch</text>
+<polyline class="w" points="440,214 634,214"/>
+<polyline class="w" points="440,230 634,230"/>
+<text class="note" x="450" y="210" text-anchor="start">contact</text>
+<circle class="term" cx="640" cy="260" r="6"/><line class="sym" x1="636" y1="264" x2="644" y2="256"/>
+<text class="term" x="650" y="264" text-anchor="start"></text>
+<circle class="term" cx="640" cy="276" r="6"/><line class="sym" x1="636" y1="280" x2="644" y2="272"/>
+<text class="term" x="650" y="280" text-anchor="start"></text>
+<text class="pname" x="652" y="264" text-anchor="start">24V</text>
+<text class="pname" x="652" y="280" text-anchor="start">fireOk (DI)</text>
+<rect class="field" x="40" y="250" width="400" height="36"/>
+<text class="val" x="48" y="272" text-anchor="start">Duct smoke detector / fire panel relay, NC</text>
+<polyline class="w" points="440,260 634,260"/>
+<polyline class="w" points="440,276 634,276"/>
+<text class="note" x="450" y="256" text-anchor="start">NC contact</text>
+<circle class="term" cx="640" cy="306" r="6"/><line class="sym" x1="636" y1="310" x2="644" y2="302"/>
+<text class="term" x="650" y="310" text-anchor="start"></text>
+<circle class="term" cx="640" cy="322" r="6"/><line class="sym" x1="636" y1="326" x2="644" y2="318"/>
+<text class="term" x="650" y="326" text-anchor="start"></text>
+<text class="pname" x="652" y="310" text-anchor="start">24V</text>
+<text class="pname" x="652" y="326" text-anchor="start">c1Ok (DI)</text>
+<rect class="field" x="40" y="296" width="400" height="36"/>
+<text class="val" x="48" y="318" text-anchor="start">Compressor 1 safety chain auxiliary contact, NC</text>
+<polyline class="w" points="440,306 634,306"/>
+<polyline class="w" points="440,322 634,322"/>
+<text class="note" x="450" y="302" text-anchor="start">NC contact</text>
+<circle class="term" cx="640" cy="352" r="6"/><line class="sym" x1="636" y1="356" x2="644" y2="348"/>
+<text class="term" x="650" y="356" text-anchor="start"></text>
+<circle class="term" cx="640" cy="368" r="6"/><line class="sym" x1="636" y1="372" x2="644" y2="364"/>
+<text class="term" x="650" y="372" text-anchor="start"></text>
+<text class="pname" x="652" y="356" text-anchor="start">24V</text>
+<text class="pname" x="652" y="372" text-anchor="start">c2Ok (DI)</text>
+<rect class="field" x="40" y="342" width="400" height="36"/>
+<text class="val" x="48" y="364" text-anchor="start">Compressor 2 safety chain auxiliary contact, NC</text>
+<polyline class="w" points="440,352 634,352"/>
+<polyline class="w" points="440,368 634,368"/>
+<text class="note" x="450" y="348" text-anchor="start">NC contact</text>
+<circle class="term" cx="640" cy="398" r="6"/><line class="sym" x1="636" y1="402" x2="644" y2="394"/>
+<text class="term" x="650" y="402" text-anchor="start"></text>
+<circle class="term" cx="640" cy="414" r="6"/><line class="sym" x1="636" y1="418" x2="644" y2="410"/>
+<text class="term" x="650" y="418" text-anchor="start"></text>
+<text class="pname" x="652" y="402" text-anchor="start">24V</text>
+<text class="pname" x="652" y="418" text-anchor="start">heatOk (DI)</text>
+<rect class="field" x="40" y="388" width="400" height="36"/>
+<text class="val" x="48" y="410" text-anchor="start">Furnace controller lockout contact, NC</text>
+<polyline class="w" points="440,398 634,398"/>
+<polyline class="w" points="440,414 634,414"/>
+<text class="note" x="450" y="394" text-anchor="start">NC contact</text>
+<circle class="term" cx="640" cy="444" r="6"/><line class="sym" x1="636" y1="448" x2="644" y2="440"/>
+<text class="term" x="650" y="448" text-anchor="start"></text>
+<circle class="term" cx="640" cy="460" r="6"/><line class="sym" x1="636" y1="464" x2="644" y2="456"/>
+<text class="term" x="650" y="464" text-anchor="start"></text>
+<text class="pname" x="652" y="448" text-anchor="start">24V</text>
+<text class="pname" x="652" y="464" text-anchor="start">filterDP (DI)</text>
+<rect class="field" x="40" y="434" width="400" height="36"/>
+<text class="val" x="48" y="456" text-anchor="start">Filter dP switch 50–500 Pa</text>
+<polyline class="w" points="440,444 634,444"/>
+<polyline class="w" points="440,460 634,460"/>
+<text class="note" x="450" y="440" text-anchor="start">contact</text>
+<circle class="term" cx="640" cy="490" r="6"/><line class="sym" x1="636" y1="494" x2="644" y2="486"/>
+<text class="term" x="650" y="494" text-anchor="start"></text>
+<circle class="term" cx="640" cy="506" r="6"/><line class="sym" x1="636" y1="510" x2="644" y2="502"/>
+<text class="term" x="650" y="510" text-anchor="start"></text>
+<text class="pname" x="652" y="494" text-anchor="start">+24V</text>
+<text class="pname" x="652" y="510" text-anchor="start">ztRaw (AI)</text>
+<rect class="field" x="40" y="480" width="400" height="36"/>
+<text class="val" x="48" y="502" text-anchor="start">Room temperature transmitter, 4–20 mA, 0–50 °C</text>
+<polyline class="w" points="440,490 634,490"/>
+<polyline class="w" points="440,506 634,506"/>
+<text class="note" x="450" y="486" text-anchor="start">2-wire 4–20 mA, STP</text>
+<circle class="term" cx="640" cy="536" r="6"/><line class="sym" x1="636" y1="540" x2="644" y2="532"/>
+<text class="term" x="650" y="540" text-anchor="start"></text>
+<circle class="term" cx="640" cy="552" r="6"/><line class="sym" x1="636" y1="556" x2="644" y2="548"/>
+<text class="term" x="650" y="556" text-anchor="start"></text>
+<text class="pname" x="652" y="540" text-anchor="start">+24V</text>
+<text class="pname" x="652" y="556" text-anchor="start">satRaw (AI)</text>
+<rect class="field" x="40" y="526" width="400" height="36"/>
+<text class="val" x="48" y="548" text-anchor="start">Duct temperature transmitter, 4–20 mA, 0–80 °C</text>
+<polyline class="w" points="440,536 634,536"/>
+<polyline class="w" points="440,552 634,552"/>
+<text class="note" x="450" y="532" text-anchor="start">2-wire 4–20 mA, STP</text>
+<circle class="term" cx="640" cy="582" r="6"/><line class="sym" x1="636" y1="586" x2="644" y2="578"/>
+<text class="term" x="650" y="586" text-anchor="start"></text>
+<circle class="term" cx="640" cy="598" r="6"/><line class="sym" x1="636" y1="602" x2="644" y2="594"/>
+<text class="term" x="650" y="602" text-anchor="start"></text>
+<text class="pname" x="652" y="586" text-anchor="start">+24V</text>
+<text class="pname" x="652" y="602" text-anchor="start">oatRaw (AI)</text>
+<rect class="field" x="40" y="572" width="400" height="36"/>
+<text class="val" x="48" y="594" text-anchor="start">Outdoor temperature transmitter, 4–20 mA, −40–60 °C</text>
+<polyline class="w" points="440,582 634,582"/>
+<polyline class="w" points="440,598 634,598"/>
+<text class="note" x="450" y="578" text-anchor="start">2-wire 4–20 mA, STP</text>
+<circle class="term" cx="640" cy="628" r="6"/><line class="sym" x1="636" y1="632" x2="644" y2="624"/>
+<text class="term" x="650" y="632" text-anchor="start"></text>
+<circle class="term" cx="640" cy="644" r="6"/><line class="sym" x1="636" y1="648" x2="644" y2="640"/>
+<text class="term" x="650" y="648" text-anchor="start"></text>
+<text class="pname" x="652" y="632" text-anchor="start">+24V</text>
+<text class="pname" x="652" y="648" text-anchor="start">rhRaw (AI)</text>
+<rect class="field" x="40" y="618" width="400" height="36"/>
+<text class="val" x="48" y="640" text-anchor="start">Room humidity transmitter, 4–20 mA, 0–100 % RH</text>
+<polyline class="w" points="440,628 634,628"/>
+<polyline class="w" points="440,644 634,644"/>
+<text class="note" x="450" y="624" text-anchor="start">2-wire 4–20 mA, STP</text>
+<circle class="term" cx="960" cy="122" r="6"/><line class="sym" x1="956" y1="126" x2="964" y2="118"/>
+<text class="term" x="950" y="126" text-anchor="end"></text>
+<circle class="term" cx="960" cy="138" r="6"/><line class="sym" x1="956" y1="142" x2="964" y2="134"/>
+<text class="term" x="950" y="142" text-anchor="end"></text>
+<text class="pname" x="948" y="126" text-anchor="end">fanLo C</text>
+<text class="pname" x="948" y="142" text-anchor="end">NO (DO)</text>
+<rect class="field" x="1140" y="112" width="420" height="36"/>
+<text class="val" x="1148" y="134" text-anchor="start">Fan low-speed contactor coil, 24 V AC</text>
+<polyline class="w" points="966,122 1140,122"/>
+<polyline class="w" points="966,138 1140,138"/>
+<text class="note" x="980" y="118" text-anchor="start">relay contact, 24 V AC</text>
+<circle class="term" cx="960" cy="168" r="6"/><line class="sym" x1="956" y1="172" x2="964" y2="164"/>
+<text class="term" x="950" y="172" text-anchor="end"></text>
+<circle class="term" cx="960" cy="184" r="6"/><line class="sym" x1="956" y1="188" x2="964" y2="180"/>
+<text class="term" x="950" y="188" text-anchor="end"></text>
+<text class="pname" x="948" y="172" text-anchor="end">fanHi C</text>
+<text class="pname" x="948" y="188" text-anchor="end">NO (DO)</text>
+<rect class="field" x="1140" y="158" width="420" height="36"/>
+<text class="val" x="1148" y="180" text-anchor="start">Fan high-speed contactor coil, 24 V AC</text>
+<polyline class="w" points="966,168 1140,168"/>
+<polyline class="w" points="966,184 1140,184"/>
+<text class="note" x="980" y="164" text-anchor="start">relay contact, 24 V AC</text>
+<circle class="term" cx="960" cy="214" r="6"/><line class="sym" x1="956" y1="218" x2="964" y2="210"/>
+<text class="term" x="950" y="218" text-anchor="end"></text>
+<circle class="term" cx="960" cy="230" r="6"/><line class="sym" x1="956" y1="234" x2="964" y2="226"/>
+<text class="term" x="950" y="234" text-anchor="end"></text>
+<text class="pname" x="948" y="218" text-anchor="end">comp1 C</text>
+<text class="pname" x="948" y="234" text-anchor="end">NO (DO)</text>
+<rect class="field" x="1140" y="204" width="420" height="36"/>
+<text class="val" x="1148" y="226" text-anchor="start">Compressor 1 contactor coil, 24 V AC</text>
+<polyline class="w" points="966,214 1140,214"/>
+<polyline class="w" points="966,230 1140,230"/>
+<text class="note" x="980" y="210" text-anchor="start">relay contact, 24 V AC</text>
+<circle class="term" cx="960" cy="260" r="6"/><line class="sym" x1="956" y1="264" x2="964" y2="256"/>
+<text class="term" x="950" y="264" text-anchor="end"></text>
+<circle class="term" cx="960" cy="276" r="6"/><line class="sym" x1="956" y1="280" x2="964" y2="272"/>
+<text class="term" x="950" y="280" text-anchor="end"></text>
+<text class="pname" x="948" y="264" text-anchor="end">comp2 C</text>
+<text class="pname" x="948" y="280" text-anchor="end">NO (DO)</text>
+<rect class="field" x="1140" y="250" width="420" height="36"/>
+<text class="val" x="1148" y="272" text-anchor="start">Compressor 2 contactor coil, 24 V AC</text>
+<polyline class="w" points="966,260 1140,260"/>
+<polyline class="w" points="966,276 1140,276"/>
+<text class="note" x="980" y="256" text-anchor="start">relay contact, 24 V AC</text>
+<circle class="term" cx="960" cy="306" r="6"/><line class="sym" x1="956" y1="310" x2="964" y2="302"/>
+<text class="term" x="950" y="310" text-anchor="end"></text>
+<circle class="term" cx="960" cy="322" r="6"/><line class="sym" x1="956" y1="326" x2="964" y2="318"/>
+<text class="term" x="950" y="326" text-anchor="end"></text>
+<text class="pname" x="948" y="310" text-anchor="end">heat1 C</text>
+<text class="pname" x="948" y="326" text-anchor="end">NO (DO)</text>
+<rect class="field" x="1140" y="296" width="420" height="36"/>
+<text class="val" x="1148" y="318" text-anchor="start">Furnace W1 (low fire) input</text>
+<polyline class="w" points="966,306 1140,306"/>
+<polyline class="w" points="966,322 1140,322"/>
+<text class="note" x="980" y="302" text-anchor="start">relay contact, 24 V AC</text>
+<circle class="term" cx="960" cy="352" r="6"/><line class="sym" x1="956" y1="356" x2="964" y2="348"/>
+<text class="term" x="950" y="356" text-anchor="end"></text>
+<circle class="term" cx="960" cy="368" r="6"/><line class="sym" x1="956" y1="372" x2="964" y2="364"/>
+<text class="term" x="950" y="372" text-anchor="end"></text>
+<text class="pname" x="948" y="356" text-anchor="end">heat2 C</text>
+<text class="pname" x="948" y="372" text-anchor="end">NO (DO)</text>
+<rect class="field" x="1140" y="342" width="420" height="36"/>
+<text class="val" x="1148" y="364" text-anchor="start">Furnace W2 (high fire) input</text>
+<polyline class="w" points="966,352 1140,352"/>
+<polyline class="w" points="966,368 1140,368"/>
+<text class="note" x="980" y="348" text-anchor="start">relay contact, 24 V AC</text>
+<circle class="term" cx="960" cy="398" r="6"/><line class="sym" x1="956" y1="402" x2="964" y2="394"/>
+<text class="term" x="950" y="402" text-anchor="end"></text>
+<circle class="term" cx="960" cy="414" r="6"/><line class="sym" x1="956" y1="418" x2="964" y2="410"/>
+<text class="term" x="950" y="418" text-anchor="end"></text>
+<text class="pname" x="948" y="402" text-anchor="end">alarm C</text>
+<text class="pname" x="948" y="418" text-anchor="end">NO (DO)</text>
+<rect class="field" x="1140" y="388" width="420" height="36"/>
+<text class="val" x="1148" y="410" text-anchor="start">Critical alarm to the BMS or a lamp</text>
+<polyline class="w" points="966,398 1140,398"/>
+<polyline class="w" points="966,414 1140,414"/>
+<text class="note" x="980" y="394" text-anchor="start">relay contact, 24 V AC</text>
+<circle class="term" cx="960" cy="444" r="6"/><line class="sym" x1="956" y1="448" x2="964" y2="440"/>
+<text class="term" x="950" y="448" text-anchor="end"></text>
+<circle class="term" cx="960" cy="460" r="6"/><line class="sym" x1="956" y1="464" x2="964" y2="456"/>
+<text class="term" x="950" y="464" text-anchor="end"></text>
+<text class="pname" x="948" y="448" text-anchor="end">maint C</text>
+<text class="pname" x="948" y="464" text-anchor="end">NO (DO)</text>
+<rect class="field" x="1140" y="434" width="420" height="36"/>
+<text class="val" x="1148" y="456" text-anchor="start">Maintenance alarm to the BMS or a lamp</text>
+<polyline class="w" points="966,444 1140,444"/>
+<polyline class="w" points="966,460 1140,460"/>
+<text class="note" x="980" y="440" text-anchor="start">relay contact, 24 V AC</text>
+<circle class="term" cx="960" cy="490" r="6"/><line class="sym" x1="956" y1="494" x2="964" y2="486"/>
+<text class="term" x="950" y="494" text-anchor="end"></text>
+<circle class="term" cx="960" cy="506" r="6"/><line class="sym" x1="956" y1="510" x2="964" y2="502"/>
+<text class="term" x="950" y="510" text-anchor="end"></text>
+<text class="pname" x="948" y="494" text-anchor="end">oaDamper</text>
+<text class="pname" x="948" y="510" text-anchor="end">0V (AO)</text>
+<rect class="field" x="1140" y="480" width="420" height="36"/>
+<text class="val" x="1148" y="502" text-anchor="start">Economizer damper actuator, 0–10 V, spring return</text>
+<polyline class="w" points="966,490 1140,490"/>
+<polyline class="w" points="966,506 1140,506"/>
+<text class="note" x="980" y="486" text-anchor="start">0–10 V, STP</text>
+<rect class="notebox" x="950" y="712" width="610" height="78"/>
+<text class="nhead" x="960" y="732" text-anchor="start">Per board (see the allocation table)</text>
+<text class="note" x="960" y="748" text-anchor="start">ESP32-C6: not supported.</text>
+<text class="note" x="960" y="764" text-anchor="start">ESP32-S3: not supported.</text>
+<text class="note" x="960" y="780" text-anchor="start">Pico / Pico 2: Humidity through a BMS; maintenance alarm on the on-board LED and the BMS.</text>
+<rect class="notebox" x="40" y="712" width="890" height="94"/>
+<text class="nhead" x="50" y="732" text-anchor="start">Cables and segregation</text>
+<text class="note" x="50" y="748" text-anchor="start">Analog (AI, AO): shielded twisted pair 0.5–1.0 mm² (20–18 AWG), shield to FE at the controller only.</text>
+<text class="note" x="50" y="764" text-anchor="start">Contacts (DI): 0.5–1.0 mm²; relay outputs: 1.0–1.5 mm², rated for the control voltage.</text>
+<text class="note" x="50" y="780" text-anchor="start">Class 2 / SELV wiring apart from mains and Class 1 wiring (NEC 725, IEC 60364): separate ducts or barriers.</text>
+<text class="note" x="50" y="796" text-anchor="start">Field safeties (fire, freeze, trips) must also act through the equipment's own hard-wired circuits.</text>
+<g class="tb"><rect class="frame" x="10" y="10" width="1580" height="942"/>
+<rect class="tbox" x="1070" y="882" width="520" height="70"/>
+<line class="frame" x1="1070" y1="910" x2="1590" y2="910"/>
+<text class="tbt" x="1080" y="902">rtu: packaged rooftop unit: field wiring</text>
+<text class="note" x="1080" y="926">TinyScan HVAC I/O interface · docs/HVAC_EXAMPLES.md</text>
+<text class="note" x="1080" y="942">Reference design, not certified: see the compliance notes</text>
+<text class="note" x="1580" y="942" text-anchor="end">Sheet 10 of 12</text></g>
+</svg>

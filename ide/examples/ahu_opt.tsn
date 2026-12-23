@@ -83,9 +83,10 @@ input  filterDP : bool @ DI4     // filter dP switch: closed = dirty (set to the
 input  pressReq : bool @ DI5     // pressure request from the VAV boxes: closed = a box damper is over 95 % open
 input  coolReq  : bool @ DI6     // cooling request: closed = a zone is too warm with its box at full cooling air flow
 input  hiRH     : bool @ DI7     // return air humidistat: closed = humidity above its setting (e.g. 65 % RH)
-// Analog inputs: 4-20 mA transmitters. The count is 0..1000 = 0..20 mA, so
-// RAW_ZERO (200) = 4 mA = the low end of the range and 1000 = 20 mA = the
-// high end. A count below RAW_FAULT (180 = 3.6 mA) is a failed signal.
+// Analog inputs: 4-20 mA transmitters. RAW_ZERO = the count at 4 mA = the
+// low end of the range, RAW_FULL = the count at 20 mA = the high end (200 and
+// 1000 when 20 mA gives the input's full scale). A count below RAW_FAULT
+// (3.6 mA) is a failed signal.
 input  satRaw   : int  @ AI0     // supply air temperature after the fan, SAT_LO..SAT_HI (°C, or °F)
 input  oatRaw   : int  @ AI1     // outdoor air temperature, shaded, at the intake, OAT_LO..OAT_HI (°C, or °F)
 input  dspRaw   : int  @ AI2     // duct static pressure, about 2/3 down the main duct, DSP_LO..DSP_HI (Pa, or inWC)
@@ -111,6 +112,7 @@ const  IMPERIAL   = false        // false: SI units; true: I-P units (use the [I
 const  HEATING    = true         // false: no heating coil (cooling-only, e.g. tropical climates)
 const  ECON_ENABLE = true        // false: no economizer (ASHRAE climate zones 0A/1A, e.g. Singapore)
 const  RAW_ZERO   = 200          // input count at 4 mA (0 for 0-10 V transmitters)
+const  RAW_FULL   = 1000         // input count at 20 mA (the top of the range); set per board, see the guide
 const  RAW_FAULT  = 180          // below this a signal has failed: 3.6 mA (NAMUR NE 43); -1 for 0-10 V
 const  AO_ZERO    = 0            // output count at 0 %: 0 for 0-10 V actuators, 200 for 2-10 V
 // sensor ranges (the values at 4 mA and 20 mA)
@@ -202,7 +204,7 @@ func ai(raw: int, lo: float, hi: float): float   // input count -> site units; N
   if raw < RAW_FAULT then
     return NAN
   end
-  return lo + (hi - lo) * float(raw - RAW_ZERO) / float(1000 - RAW_ZERO)
+  return lo + (hi - lo) * float(raw - RAW_ZERO) / float(RAW_FULL - RAW_ZERO)
 end
 
 func ao(pct: float): int         // 0..100 % -> output count

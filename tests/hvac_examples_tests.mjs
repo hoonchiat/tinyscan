@@ -10,6 +10,9 @@ import { VM } from '../ide/js/vm.js';
 import { T, fromCells } from '../ide/js/num.js';
 import { IO } from '../ide/js/opcodes.js';
 import { settings, convert } from '../tools/hvac-units.mjs';
+import { BOARDS as HW, VARIANTS, variant, docWithTables } from '../tools/hvac-boards.mjs';
+import { BOARDS as PROFILES } from '../ide/js/boards.js';
+import { sheets } from '../tools/gen-hvac-schematics.mjs';
 
 const TY = { float: T.F32, int: T.I32, bool: T.I32 };
 const S = 1000, M = 60000;
@@ -18,17 +21,17 @@ const S = 1000, M = 60000;
 // with engineering values in SI (ai({ satRaw: 14 }) = 14 °C), converted to
 // the program's units and to a 4-20 mA count from the range named in the
 // input's comment (SAT_LO..SAT_HI). si('NAME') is a setting's SI value.
-export function sim(root, name, { ip = false, invariant, patch } = {}) {
-  let src = readFileSync(join(root, 'ide/examples', `${name}.tsn`), 'utf8');
+export function sim(root, name, { ip = false, invariant, patch, source, board } = {}) {
+  let src = source ?? readFileSync(join(root, 'ide/examples', `${name}.tsn`), 'utf8');
   if (patch) src = patch(src);
   if (ip) src = convert(src, 'ip');
-  const r = compile(src);
+  const r = compile(src, board);
   if (!r.ok) throw new Error(`${name}: ${JSON.stringify(r.errors)}`);
   const consts = {};
   for (const m of src.matchAll(/^const\s+(\w+)\s*=\s*(-?\d+(?:\.\d+)?)\b/gm)) consts[m[1]] = +m[2];
   const siOf = Object.fromEntries(settings(src).map((x) => [x.name, x.si]));
   const pins = {};
-  for (const m of src.matchAll(/^(input|output)\s+(\w+)\s*:\s*\w+\s*@\s*(DI|DO|AI|AO)(\d+)\s*\/\/(.*)$/gm)) {
+  for (const m of src.matchAll(/^(input|output)\s+(\w+)\s*:\s*\w+\s*@\s*(DI|DO|AI|AO|PWM)(\d+)\s*\/\/(.*)$/gm)) {
     const range = /(\w+_LO)\.\.(\w+_HI)/.exec(m[5]);
     pins[m[2]] = { k: IO[m[3]], c: +m[4], range, kind: /\(°C/.test(m[5]) ? 'T' : /\(Pa/.test(m[5]) ? 'P' : '' };
   }
@@ -40,6 +43,7 @@ export function sim(root, name, { ip = false, invariant, patch } = {}) {
   const key = (n) => { if (!pins[n]) throw new Error(`no pin ${n}`); return `${pins[n].k}:${pins[n].c}`; };
   const api = {
     r, src, ip, scans: 0,
+    has: (n) => !!pins[n],
     si: (n) => { const v = n in siOf ? siOf[n] : consts[n]; if (v === undefined) throw new Error(`no setting ${n}`); return v; },
     set(vals) { for (const [n, v] of Object.entries(vals)) io.val[key(n)] = typeof v === 'boolean' ? +v : Math.round(v); },
     ai(vals) {
@@ -48,11 +52,11 @@ export function sim(root, name, { ip = false, invariant, patch } = {}) {
         let x = v;
         if (ip && p.kind === 'T') x = v * 1.8 + 32;
         if (ip && p.kind === 'P') x = v / 249.0889;
-        const lo = consts[p.range[1]], hi = consts[p.range[2]], z = consts.RAW_ZERO;
-        io.val[key(n)] = Math.round(z + (1000 - z) * (x - lo) / (hi - lo));
+        const lo = consts[p.range[1]], hi = consts[p.range[2]], z = consts.RAW_ZERO, full = consts.RAW_FULL;
+        io.val[key(n)] = Math.round(z + (full - z) * (x - lo) / (hi - lo));
       }
     },
-    out: (n) => io.val[key(n)] ?? 0,
+    out: (n) => (pins[n] ? io.val[key(n)] ?? 0 : +api.get(n)), // a variable (network point) when not wired
     pct: (n) => (api.out(n) - consts.AO_ZERO) / (1000 - consts.AO_ZERO) * 100,
     get(n, i = 0) {
       const s = r.symbols.find((x) => x.name === n);
@@ -464,4 +468,64 @@ export async function hvacExampleTests({ t, eq, ok, root }) {
       eq(d.out('cwp1') + d.out('cwp2'), 0, 'for STAG_RUN only');
     });
   }
+
+  // the examples on ESP32-C6, ESP32-S3, Pico and Pico 2 (tools/hvac-boards.mjs)
+  const only = (a, vals) => Object.fromEntries(Object.entries(vals).filter(([n]) => a.has(n)));
+  const RUN = {
+    ahu_opt: (a) => {
+      a.set({ occupied: true, fanProof: true, freezeOk: true, fireOk: true });
+      a.ai(only(a, { satRaw: 20, oatRaw: 30, dspRaw: 100, co2Raw: 600 }));
+      a.step(20 * M);
+      return [[a.out('fanCmd'), 1, 'fan runs'], [a.out('coolV') > 0, true, 'cooling'], [a.out('alarm'), 0, 'no alarm'], [a.out('maint'), 0, 'no maintenance alarm']];
+    },
+    rtu: (a) => {
+      a.set({ occupied: true, fanProof: true, fireOk: true, c1Ok: true, c2Ok: true, heatOk: true });
+      a.ai(only(a, { ztRaw: 27, satRaw: 14, oatRaw: 32, rhRaw: 50 }));
+      a.step(15 * M);
+      return [[a.out('comp1'), 1, 'compressor 1'], [a.out('alarm'), 0, 'no alarm'], [a.out('maint'), 0, 'no maintenance alarm']];
+    },
+    fcu: (a) => {
+      a.set(only(a, { sched: true, present: true, winShut: true, drainOk: true, adjRaw: 500 }));
+      a.ai(only(a, { rtRaw: 26, datRaw: 18, rhRaw: 50 }));
+      a.step(10 * M);
+      return [[a.out('coolV') > 0, true, 'cooling'], [a.out('fan1') + a.out('fan2') + a.out('fan3'), 1, 'one fan speed'], [a.out('alarm') + a.out('maint'), 0, 'no alarm']];
+    },
+    chiller2: (a) => {
+      a.set({ enable: true, ch1Ok: true, ch2Ok: true, chwFlow: true, cwFlow: true });
+      a.ai(only(a, { supRaw: 6.7, retRaw: 10, cwsRaw: 30, wbRaw: 24 }));
+      a.step(12 * M);
+      return [[a.out('ch1'), 1, 'chiller 1'], [a.out('chwp1'), 1, 'its pump relay'], [a.out('towerFan'), 1, 'tower fan'], [a.out('alarm'), 0, 'no alarm']];
+    },
+  };
+  const SAFE = { ahu_opt: AHU_SAFE, rtu: RTU_SAFE, fcu: FCU_SAFE, chiller2: CHILLER_SAFE };
+  await t('HVAC examples on ESP32-C6, ESP32-S3, Pico and Pico 2: each variant fits its board and runs', () => {
+    let n = 0;
+    for (const app of Object.keys(VARIANTS)) {
+      for (const [k, v] of Object.entries(VARIANTS[app])) {
+        if (v.rating === 'no') continue;
+        for (const prof of [HW[k].profile, HW[k].also].filter(Boolean)) {
+          const board = PROFILES.find((b) => b.name === prof);
+          const a = sim(root, app, { source: variant(app, k), board, invariant: SAFE[app] });
+          for (const [got, want, what] of RUN[app](a)) eq(got, want, `${app} on ${prof}: ${what}`);
+          n++;
+        }
+      }
+    }
+    eq(n, 12, 'variants tested');
+  });
+
+  await t('HVAC guide: the board tables are up to date (node tools/hvac-boards.mjs --doc)', () => {
+    const doc = readFileSync(join(root, 'docs/HVAC_EXAMPLES.md'), 'utf8');
+    ok(doc === docWithTables(doc), 'run node tools/hvac-boards.mjs --doc');
+  });
+
+  await t('HVAC guide: the schematic sheets are up to date and linked (node tools/gen-hvac-schematics.mjs)', () => {
+    const doc = readFileSync(join(root, 'docs/HVAC_EXAMPLES.md'), 'utf8');
+    for (const [name, svg] of Object.entries(sheets())) {
+      let file = '';
+      try { file = readFileSync(join(root, 'docs/wiring', `${name}.svg`), 'utf8'); } catch { /* missing */ }
+      ok(file === svg, `docs/wiring/${name}.svg is stale or missing: run node tools/gen-hvac-schematics.mjs`);
+      ok(doc.includes(`(wiring/${name}.svg)`), `the guide does not link ${name}.svg`);
+    }
+  });
 }

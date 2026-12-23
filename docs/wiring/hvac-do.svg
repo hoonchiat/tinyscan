@@ -1,0 +1,375 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1000" viewBox="0 0 1500 1000" font-family="Helvetica, Arial, sans-serif">
+<style>
+.w{stroke:#000;stroke-width:1.6;fill:none}.sym{stroke:#000;stroke-width:1.6;fill:none}.fill{fill:#000}.dot{fill:#000}
+.ic{fill:#fffbe6;stroke:#7a5c00;stroke-width:1.6}.mcu{fill:#eef4ff;stroke:#1f4e9e;stroke-width:1.8}.field{fill:#f2f2f2;stroke:#555;stroke-width:1.4}
+.term{fill:#fff;stroke:#000;stroke-width:1.4}.flag{fill:#e8f4e8;stroke:#2e7d32;stroke-width:1.2}
+.edge{fill:none;stroke:#1565c0;stroke-width:1.4;stroke-dasharray:8 5}.iso{stroke:#c62828;stroke-width:1.4;stroke-dasharray:4 4}
+.notebox{fill:#fafafa;stroke:#999;stroke-width:1}.frame{fill:none;stroke:#333;stroke-width:1.5}.tbox{fill:#fff;stroke:#333;stroke-width:1.5}
+.t{font-size:12px}.ref{font-size:11px;font-weight:bold}.val{font-size:11px;fill:#333}.net{font-size:11px;font-weight:bold;fill:#1b5e20}
+.term{font-size:11px}.pnum{font-size:9px;fill:#7a5c00}.pname{font-size:10px;fill:#333}.note{font-size:11px;fill:#333}.nhead{font-size:12px;font-weight:bold}
+.tbt{font-size:14px;font-weight:bold}.h{font-size:14px;font-weight:bold}
+text.term{fill:#000;stroke:none}
+</style>
+<rect width="100%" height="100%" fill="#fff"/>
+<text class="h" x="30" y="45" text-anchor="start">RELAY OUTPUTS: 8-channel driver, 24 V relays with reinforced insulation, contacts to the equipment's 24 V AC control circuits</text>
+<rect class="edge" x="20" y="70" width="1050" height="740"/>
+<text class="note" x="28" y="86" text-anchor="start">Controller board</text>
+<rect class="ic" x="170" y="330" width="140" height="330"/>
+<text class="ref" x="240" y="312" text-anchor="middle">U20</text>
+<text class="val" x="240" y="324" text-anchor="middle">TBD62083APG</text>
+<line class="w" x1="170" y1="360" x2="130" y2="360"/>
+<text class="pnum" x="150" y="357" text-anchor="middle">1</text>
+<text class="pname" x="174" y="364" text-anchor="start">IN1</text>
+<polygon class="flag" points="130,360 122,352 92.2,352 92.2,368 122,368"/>
+<text class="net" x="107.1" y="364" text-anchor="middle">DO0</text>
+<line class="w" x1="310" y1="360" x2="350" y2="360"/>
+<text class="pnum" x="330" y="357" text-anchor="middle">18</text>
+<text class="pname" x="306" y="364" text-anchor="end">OUT1</text>
+<line class="w" x1="170" y1="396" x2="130" y2="396"/>
+<text class="pnum" x="150" y="393" text-anchor="middle">2</text>
+<text class="pname" x="174" y="400" text-anchor="start">IN2</text>
+<polygon class="flag" points="130,396 122,388 92.2,388 92.2,404 122,404"/>
+<text class="net" x="107.1" y="400" text-anchor="middle">DO1</text>
+<line class="w" x1="310" y1="396" x2="350" y2="396"/>
+<text class="pnum" x="330" y="393" text-anchor="middle">17</text>
+<text class="pname" x="306" y="400" text-anchor="end">OUT2</text>
+<line class="w" x1="170" y1="432" x2="130" y2="432"/>
+<text class="pnum" x="150" y="429" text-anchor="middle">3</text>
+<text class="pname" x="174" y="436" text-anchor="start">IN3</text>
+<polygon class="flag" points="130,432 122,424 92.2,424 92.2,440 122,440"/>
+<text class="net" x="107.1" y="436" text-anchor="middle">DO2</text>
+<line class="w" x1="310" y1="432" x2="350" y2="432"/>
+<text class="pnum" x="330" y="429" text-anchor="middle">16</text>
+<text class="pname" x="306" y="436" text-anchor="end">OUT3</text>
+<line class="w" x1="170" y1="468" x2="130" y2="468"/>
+<text class="pnum" x="150" y="465" text-anchor="middle">4</text>
+<text class="pname" x="174" y="472" text-anchor="start">IN4</text>
+<polygon class="flag" points="130,468 122,460 92.2,460 92.2,476 122,476"/>
+<text class="net" x="107.1" y="472" text-anchor="middle">DO3</text>
+<line class="w" x1="310" y1="468" x2="350" y2="468"/>
+<text class="pnum" x="330" y="465" text-anchor="middle">15</text>
+<text class="pname" x="306" y="472" text-anchor="end">OUT4</text>
+<line class="w" x1="170" y1="504" x2="130" y2="504"/>
+<text class="pnum" x="150" y="501" text-anchor="middle">5</text>
+<text class="pname" x="174" y="508" text-anchor="start">IN5</text>
+<polygon class="flag" points="130,504 122,496 92.2,496 92.2,512 122,512"/>
+<text class="net" x="107.1" y="508" text-anchor="middle">DO4</text>
+<line class="w" x1="310" y1="504" x2="350" y2="504"/>
+<text class="pnum" x="330" y="501" text-anchor="middle">14</text>
+<text class="pname" x="306" y="508" text-anchor="end">OUT5</text>
+<line class="w" x1="170" y1="540" x2="130" y2="540"/>
+<text class="pnum" x="150" y="537" text-anchor="middle">6</text>
+<text class="pname" x="174" y="544" text-anchor="start">IN6</text>
+<polygon class="flag" points="130,540 122,532 92.2,532 92.2,548 122,548"/>
+<text class="net" x="107.1" y="544" text-anchor="middle">DO5</text>
+<line class="w" x1="310" y1="540" x2="350" y2="540"/>
+<text class="pnum" x="330" y="537" text-anchor="middle">13</text>
+<text class="pname" x="306" y="544" text-anchor="end">OUT6</text>
+<line class="w" x1="170" y1="576" x2="130" y2="576"/>
+<text class="pnum" x="150" y="573" text-anchor="middle">7</text>
+<text class="pname" x="174" y="580" text-anchor="start">IN7</text>
+<polygon class="flag" points="130,576 122,568 92.2,568 92.2,584 122,584"/>
+<text class="net" x="107.1" y="580" text-anchor="middle">DO6</text>
+<line class="w" x1="310" y1="576" x2="350" y2="576"/>
+<text class="pnum" x="330" y="573" text-anchor="middle">12</text>
+<text class="pname" x="306" y="580" text-anchor="end">OUT7</text>
+<line class="w" x1="170" y1="612" x2="130" y2="612"/>
+<text class="pnum" x="150" y="609" text-anchor="middle">8</text>
+<text class="pname" x="174" y="616" text-anchor="start">IN8</text>
+<polygon class="flag" points="130,612 122,604 92.2,604 92.2,620 122,620"/>
+<text class="net" x="107.1" y="616" text-anchor="middle">DO7</text>
+<line class="w" x1="310" y1="612" x2="350" y2="612"/>
+<text class="pnum" x="330" y="609" text-anchor="middle">11</text>
+<text class="pname" x="306" y="616" text-anchor="end">OUT8</text>
+<line class="w" x1="170" y1="645" x2="130" y2="645"/>
+<text class="pnum" x="150" y="642" text-anchor="middle">9</text>
+<text class="pname" x="174" y="649" text-anchor="start">GND</text>
+<polyline class="w" points="130,645 130,660"/>
+<line class="w" x1="130" y1="660" x2="130" y2="668"/>
+<line class="sym" x1="120" y1="668" x2="140" y2="668"/>
+<line class="sym" x1="124" y1="672" x2="136" y2="672"/>
+<line class="sym" x1="128" y1="676" x2="132" y2="676"/>
+<line class="w" x1="295" y1="330" x2="295" y2="290"/>
+<text class="pnum" x="299" y="324" text-anchor="start">10 COM</text>
+<line class="w" x1="295" y1="290" x2="295" y2="280"/>
+<line class="sym" x1="285" y1="280" x2="305" y2="280"/>
+<text class="net" x="295" y="275" text-anchor="middle">+24V</text>
+<line class="w" x1="60" y1="720" x2="60" y2="737"/>
+<line class="sym" x1="50" y1="737" x2="70" y2="737"/>
+<line class="sym" x1="50" y1="743" x2="70" y2="743"/>
+<line class="w" x1="60" y1="743" x2="60" y2="760"/>
+<text class="ref" x="74" y="738" text-anchor="start">C20</text>
+<text class="val" x="74" y="751" text-anchor="start">100 nF</text>
+<polyline class="w" points="60,720 60,712"/>
+<line class="w" x1="60" y1="712" x2="60" y2="702"/>
+<line class="sym" x1="50" y1="702" x2="70" y2="702"/>
+<text class="net" x="60" y="697" text-anchor="middle">+24V</text>
+<line class="w" x1="60" y1="760" x2="60" y2="768"/>
+<line class="sym" x1="50" y1="768" x2="70" y2="768"/>
+<line class="sym" x1="54" y1="772" x2="66" y2="772"/>
+<line class="sym" x1="58" y1="776" x2="62" y2="776"/>
+<text class="note" x="90" y="790" text-anchor="start">U20: COM (pin 10) to +24V enables its clamp diodes; unused inputs to GND.</text>
+<polyline class="w" points="350,360 470,360 470,270"/>
+<line class="w" x1="470" y1="210" x2="470" y2="225"/>
+<rect class="sym" x="458" y="225" width="24" height="30"/>
+<line class="sym" x1="458" y1="255" x2="482" y2="225"/>
+<line class="w" x1="470" y1="255" x2="470" y2="270"/>
+<text class="ref" x="488" y="238" text-anchor="start">K20</text>
+<text class="val" x="488" y="251" text-anchor="start">G2RL-1A DC24</text>
+<circle class="dot" cx="470" cy="210" r="3"/>
+<circle class="dot" cx="470" cy="270" r="3"/>
+<polyline class="w" points="470,210 470,190"/>
+<line class="w" x1="470" y1="190" x2="470" y2="180"/>
+<line class="sym" x1="460" y1="180" x2="480" y2="180"/>
+<text class="net" x="470" y="175" text-anchor="middle">+24V</text>
+<polyline class="w" points="470,210 425,210"/>
+<polyline class="w" points="425,210 425,218"/>
+<polygon class="sym" points="433,218 417,218 425,232"/>
+<polyline class="sym" points="433,232 417,232"/>
+<polyline class="sym" points="437,223 445,231"/><polyline class="sym" points="435,229 443,237"/>
+<polyline class="w" points="425,232 425,240"/>
+<text class="ref" x="441" y="223" text-anchor="start"></text>
+<text class="val" x="441" y="236" text-anchor="start"></text>
+<line class="w" x1="425" y1="240" x2="425" y2="240"/>
+<rect class="sym" x="420" y="240" width="10" height="30"/>
+<line class="w" x1="425" y1="270" x2="425" y2="270"/>
+<text class="ref" x="437" y="253" text-anchor="start"></text>
+<text class="val" x="437" y="266" text-anchor="start"></text>
+<polyline class="w" points="425,270 470,270"/>
+<text class="val" x="418" y="182" text-anchor="middle">LD20 + R20 4.7k</text>
+<polyline class="w" points="350,396 620,396 620,270"/>
+<line class="w" x1="620" y1="210" x2="620" y2="225"/>
+<rect class="sym" x="608" y="225" width="24" height="30"/>
+<line class="sym" x1="608" y1="255" x2="632" y2="225"/>
+<line class="w" x1="620" y1="255" x2="620" y2="270"/>
+<text class="ref" x="638" y="238" text-anchor="start">K21</text>
+<text class="val" x="638" y="251" text-anchor="start">G2RL-1A DC24</text>
+<circle class="dot" cx="620" cy="210" r="3"/>
+<circle class="dot" cx="620" cy="270" r="3"/>
+<polyline class="w" points="620,210 620,190"/>
+<line class="w" x1="620" y1="190" x2="620" y2="180"/>
+<line class="sym" x1="610" y1="180" x2="630" y2="180"/>
+<text class="net" x="620" y="175" text-anchor="middle">+24V</text>
+<polyline class="w" points="620,210 575,210"/>
+<polyline class="w" points="575,210 575,218"/>
+<polygon class="sym" points="583,218 567,218 575,232"/>
+<polyline class="sym" points="583,232 567,232"/>
+<polyline class="sym" points="587,223 595,231"/><polyline class="sym" points="585,229 593,237"/>
+<polyline class="w" points="575,232 575,240"/>
+<text class="ref" x="591" y="223" text-anchor="start"></text>
+<text class="val" x="591" y="236" text-anchor="start"></text>
+<line class="w" x1="575" y1="240" x2="575" y2="240"/>
+<rect class="sym" x="570" y="240" width="10" height="30"/>
+<line class="w" x1="575" y1="270" x2="575" y2="270"/>
+<text class="ref" x="587" y="253" text-anchor="start"></text>
+<text class="val" x="587" y="266" text-anchor="start"></text>
+<polyline class="w" points="575,270 620,270"/>
+<text class="val" x="568" y="182" text-anchor="middle">LD21 + R21 4.7k</text>
+<polyline class="w" points="350,432 770,432 770,270"/>
+<line class="w" x1="770" y1="210" x2="770" y2="225"/>
+<rect class="sym" x="758" y="225" width="24" height="30"/>
+<line class="sym" x1="758" y1="255" x2="782" y2="225"/>
+<line class="w" x1="770" y1="255" x2="770" y2="270"/>
+<text class="ref" x="788" y="238" text-anchor="start">K22</text>
+<text class="val" x="788" y="251" text-anchor="start">G2RL-1A DC24</text>
+<circle class="dot" cx="770" cy="210" r="3"/>
+<circle class="dot" cx="770" cy="270" r="3"/>
+<polyline class="w" points="770,210 770,190"/>
+<line class="w" x1="770" y1="190" x2="770" y2="180"/>
+<line class="sym" x1="760" y1="180" x2="780" y2="180"/>
+<text class="net" x="770" y="175" text-anchor="middle">+24V</text>
+<polyline class="w" points="770,210 725,210"/>
+<polyline class="w" points="725,210 725,218"/>
+<polygon class="sym" points="733,218 717,218 725,232"/>
+<polyline class="sym" points="733,232 717,232"/>
+<polyline class="sym" points="737,223 745,231"/><polyline class="sym" points="735,229 743,237"/>
+<polyline class="w" points="725,232 725,240"/>
+<text class="ref" x="741" y="223" text-anchor="start"></text>
+<text class="val" x="741" y="236" text-anchor="start"></text>
+<line class="w" x1="725" y1="240" x2="725" y2="240"/>
+<rect class="sym" x="720" y="240" width="10" height="30"/>
+<line class="w" x1="725" y1="270" x2="725" y2="270"/>
+<text class="ref" x="737" y="253" text-anchor="start"></text>
+<text class="val" x="737" y="266" text-anchor="start"></text>
+<polyline class="w" points="725,270 770,270"/>
+<text class="val" x="718" y="182" text-anchor="middle">LD22 + R22 4.7k</text>
+<polyline class="w" points="350,468 920,468 920,270"/>
+<line class="w" x1="920" y1="210" x2="920" y2="225"/>
+<rect class="sym" x="908" y="225" width="24" height="30"/>
+<line class="sym" x1="908" y1="255" x2="932" y2="225"/>
+<line class="w" x1="920" y1="255" x2="920" y2="270"/>
+<text class="ref" x="938" y="238" text-anchor="start">K23</text>
+<text class="val" x="938" y="251" text-anchor="start">G2RL-1A DC24</text>
+<circle class="dot" cx="920" cy="210" r="3"/>
+<circle class="dot" cx="920" cy="270" r="3"/>
+<polyline class="w" points="920,210 920,190"/>
+<line class="w" x1="920" y1="190" x2="920" y2="180"/>
+<line class="sym" x1="910" y1="180" x2="930" y2="180"/>
+<text class="net" x="920" y="175" text-anchor="middle">+24V</text>
+<polyline class="w" points="920,210 875,210"/>
+<polyline class="w" points="875,210 875,218"/>
+<polygon class="sym" points="883,218 867,218 875,232"/>
+<polyline class="sym" points="883,232 867,232"/>
+<polyline class="sym" points="887,223 895,231"/><polyline class="sym" points="885,229 893,237"/>
+<polyline class="w" points="875,232 875,240"/>
+<text class="ref" x="891" y="223" text-anchor="start"></text>
+<text class="val" x="891" y="236" text-anchor="start"></text>
+<line class="w" x1="875" y1="240" x2="875" y2="240"/>
+<rect class="sym" x="870" y="240" width="10" height="30"/>
+<line class="w" x1="875" y1="270" x2="875" y2="270"/>
+<text class="ref" x="887" y="253" text-anchor="start"></text>
+<text class="val" x="887" y="266" text-anchor="start"></text>
+<polyline class="w" points="875,270 920,270"/>
+<text class="val" x="868" y="182" text-anchor="middle">LD23 + R23 4.7k</text>
+<polygon class="flag" points="350,504 358,496 453.8,496 453.8,512 358,512"/>
+<text class="net" x="405.9" y="508" text-anchor="middle">to K24 (same)</text>
+<polygon class="flag" points="350,540 358,532 453.8,532 453.8,548 358,548"/>
+<text class="net" x="405.9" y="544" text-anchor="middle">to K25 (same)</text>
+<polygon class="flag" points="350,576 358,568 453.8,568 453.8,584 358,584"/>
+<text class="net" x="405.9" y="580" text-anchor="middle">to K26 (same)</text>
+<polygon class="flag" points="350,612 358,604 453.8,604 453.8,620 358,620"/>
+<text class="net" x="405.9" y="616" text-anchor="middle">to K27 (same)</text>
+<text class="nhead" x="450" y="520" text-anchor="start">Contacts (same relays, shown apart):</text>
+<circle class="term" cx="470" cy="560" r="6"/><line class="sym" x1="466" y1="564" x2="474" y2="556"/>
+<text class="term" x="460" y="564" text-anchor="end">DO0 C</text>
+<polyline class="w" points="470,566 470,580"/>
+<circle class="dot" cx="470" cy="580" r="3"/>
+<line class="w" x1="470" y1="580" x2="470" y2="595"/>
+<line class="w" x1="470" y1="615" x2="470" y2="630"/>
+<line class="sym" x1="470" y1="615" x2="458" y2="595"/>
+<text class="ref" x="478" y="610" text-anchor="start">K20</text>
+<circle class="dot" cx="470" cy="630" r="3"/>
+<polyline class="w" points="470,630 470,644"/>
+<circle class="term" cx="470" cy="650" r="6"/><line class="sym" x1="466" y1="654" x2="474" y2="646"/>
+<text class="term" x="460" y="654" text-anchor="end">DO0 NO</text>
+<polyline class="w" points="470,580 515,580 515,585"/>
+<line class="w" x1="515" y1="585" x2="515" y2="590"/>
+<rect class="sym" x="510" y="590" width="10" height="30"/>
+<line class="w" x1="515" y1="620" x2="515" y2="625"/>
+<text class="ref" x="527" y="603" text-anchor="start"></text>
+<text class="val" x="527" y="616" text-anchor="start"></text>
+<polyline class="w" points="515,625 515,630 470,630"/>
+<text class="ref" x="525" y="602" text-anchor="start">RV20</text>
+<text class="val" x="525" y="616" text-anchor="start">S07K30</text>
+<circle class="term" cx="620" cy="560" r="6"/><line class="sym" x1="616" y1="564" x2="624" y2="556"/>
+<text class="term" x="610" y="564" text-anchor="end">DO1 C</text>
+<polyline class="w" points="620,566 620,580"/>
+<circle class="dot" cx="620" cy="580" r="3"/>
+<line class="w" x1="620" y1="580" x2="620" y2="595"/>
+<line class="w" x1="620" y1="615" x2="620" y2="630"/>
+<line class="sym" x1="620" y1="615" x2="608" y2="595"/>
+<text class="ref" x="628" y="610" text-anchor="start">K21</text>
+<circle class="dot" cx="620" cy="630" r="3"/>
+<polyline class="w" points="620,630 620,644"/>
+<circle class="term" cx="620" cy="650" r="6"/><line class="sym" x1="616" y1="654" x2="624" y2="646"/>
+<text class="term" x="610" y="654" text-anchor="end">DO1 NO</text>
+<polyline class="w" points="620,580 665,580 665,585"/>
+<line class="w" x1="665" y1="585" x2="665" y2="590"/>
+<rect class="sym" x="660" y="590" width="10" height="30"/>
+<line class="w" x1="665" y1="620" x2="665" y2="625"/>
+<text class="ref" x="677" y="603" text-anchor="start"></text>
+<text class="val" x="677" y="616" text-anchor="start"></text>
+<polyline class="w" points="665,625 665,630 620,630"/>
+<text class="ref" x="675" y="602" text-anchor="start">RV21</text>
+<text class="val" x="675" y="616" text-anchor="start">S07K30</text>
+<circle class="term" cx="770" cy="560" r="6"/><line class="sym" x1="766" y1="564" x2="774" y2="556"/>
+<text class="term" x="760" y="564" text-anchor="end">DO2 C</text>
+<polyline class="w" points="770,566 770,580"/>
+<circle class="dot" cx="770" cy="580" r="3"/>
+<line class="w" x1="770" y1="580" x2="770" y2="595"/>
+<line class="w" x1="770" y1="615" x2="770" y2="630"/>
+<line class="sym" x1="770" y1="615" x2="758" y2="595"/>
+<text class="ref" x="778" y="610" text-anchor="start">K22</text>
+<circle class="dot" cx="770" cy="630" r="3"/>
+<polyline class="w" points="770,630 770,644"/>
+<circle class="term" cx="770" cy="650" r="6"/><line class="sym" x1="766" y1="654" x2="774" y2="646"/>
+<text class="term" x="760" y="654" text-anchor="end">DO2 NO</text>
+<polyline class="w" points="770,580 815,580 815,585"/>
+<line class="w" x1="815" y1="585" x2="815" y2="590"/>
+<rect class="sym" x="810" y="590" width="10" height="30"/>
+<line class="w" x1="815" y1="620" x2="815" y2="625"/>
+<text class="ref" x="827" y="603" text-anchor="start"></text>
+<text class="val" x="827" y="616" text-anchor="start"></text>
+<polyline class="w" points="815,625 815,630 770,630"/>
+<text class="ref" x="825" y="602" text-anchor="start">RV22</text>
+<text class="val" x="825" y="616" text-anchor="start">S07K30</text>
+<circle class="term" cx="920" cy="560" r="6"/><line class="sym" x1="916" y1="564" x2="924" y2="556"/>
+<text class="term" x="910" y="564" text-anchor="end">DO3 C</text>
+<polyline class="w" points="920,566 920,580"/>
+<circle class="dot" cx="920" cy="580" r="3"/>
+<line class="w" x1="920" y1="580" x2="920" y2="595"/>
+<line class="w" x1="920" y1="615" x2="920" y2="630"/>
+<line class="sym" x1="920" y1="615" x2="908" y2="595"/>
+<text class="ref" x="928" y="610" text-anchor="start">K23</text>
+<circle class="dot" cx="920" cy="630" r="3"/>
+<polyline class="w" points="920,630 920,644"/>
+<circle class="term" cx="920" cy="650" r="6"/><line class="sym" x1="916" y1="654" x2="924" y2="646"/>
+<text class="term" x="910" y="654" text-anchor="end">DO3 NO</text>
+<polyline class="w" points="920,580 965,580 965,585"/>
+<line class="w" x1="965" y1="585" x2="965" y2="590"/>
+<rect class="sym" x="960" y="590" width="10" height="30"/>
+<line class="w" x1="965" y1="620" x2="965" y2="625"/>
+<text class="ref" x="977" y="603" text-anchor="start"></text>
+<text class="val" x="977" y="616" text-anchor="start"></text>
+<polyline class="w" points="965,625 965,630 920,630"/>
+<text class="ref" x="975" y="602" text-anchor="start">RV23</text>
+<text class="val" x="975" y="616" text-anchor="start">S07K30</text>
+<text class="note" x="450" y="700" text-anchor="start">K: 5 kV / 8 mm coil–contact (reinforced, EN 60730-1). RV: S07K275 if a contact switches 230 V AC.</text>
+<text class="note" x="450" y="716" text-anchor="start">Each contact has its own C terminal: no shared commons between equipment circuits.</text>
+<text class="nhead" x="1080" y="110" text-anchor="start">Field: typical load (in the equipment)</text>
+<rect class="field" x="1170" y="160" width="140" height="50"/>
+<text class="ref" x="1240" y="142" text-anchor="middle">T1</text>
+<text class="val" x="1240" y="154" text-anchor="middle">24 V AC control transformer</text>
+<text class="val" x="1240" y="190" text-anchor="middle">Class 2</text>
+<text class="pname" x="1186" y="224" text-anchor="start">X1</text>
+<text class="pname" x="1286" y="224" text-anchor="start">X2</text>
+<polyline class="w" points="1200,210 1200,230"/>
+<line class="w" x1="1200" y1="230" x2="1200" y2="245"/>
+<rect class="sym" x="1195" y="245" width="10" height="30"/>
+<line class="w" x1="1200" y1="275" x2="1200" y2="290"/>
+<text class="ref" x="1212" y="258" text-anchor="start">F</text>
+<text class="val" x="1212" y="271" text-anchor="start">2 A</text>
+<line class="sym" x1="1200" y1="245" x2="1200" y2="275"/>
+<polyline class="w" points="1200,290 1200,330 1116,330"/>
+<circle class="term" cx="1110" cy="330" r="6"/><line class="sym" x1="1106" y1="334" x2="1114" y2="326"/>
+<text class="term" x="1100" y="334" text-anchor="end">DOn C</text>
+<circle class="term" cx="1110" cy="420" r="6"/><line class="sym" x1="1106" y1="424" x2="1114" y2="416"/>
+<text class="term" x="1100" y="424" text-anchor="end">DOn NO</text>
+<polyline class="w" points="1116,420 1280,420"/>
+<circle class="dot" cx="1280" cy="420" r="3"/>
+<line class="w" x1="1280" y1="420" x2="1280" y2="435"/>
+<rect class="sym" x="1268" y="435" width="24" height="30"/>
+<line class="sym" x1="1268" y1="465" x2="1292" y2="435"/>
+<line class="w" x1="1280" y1="465" x2="1280" y2="480"/>
+<text class="ref" x="1298" y="448" text-anchor="start">KM</text>
+<text class="val" x="1298" y="461" text-anchor="start">contactor</text>
+<circle class="dot" cx="1280" cy="480" r="3"/>
+<polyline class="w" points="1280,420 1360,420"/>
+<line class="w" x1="1360" y1="420" x2="1360" y2="447"/>
+<line class="sym" x1="1350" y1="447" x2="1370" y2="447"/>
+<line class="sym" x1="1350" y1="453" x2="1370" y2="453"/>
+<line class="w" x1="1360" y1="453" x2="1360" y2="480"/>
+<text class="ref" x="1374" y="448" text-anchor="start">RC</text>
+<text class="val" x="1374" y="461" text-anchor="start">100 Ω + 100 nF</text>
+<polyline class="w" points="1360,480 1280,480"/>
+<polyline class="w" points="1280,480 1280,510 1420,510 1420,230 1290,230 1290,210"/>
+<text class="note" x="1080" y="550" text-anchor="start">RC snubber at the contactor coil (or the</text>
+<text class="note" x="1080" y="564" text-anchor="start">suppressor module the contactor maker sells).</text>
+<rect class="notebox" x="1080" y="600" width="380" height="78"/>
+<text class="nhead" x="1090" y="620" text-anchor="start">2-pole variant (chiller2 on Pico)</text>
+<text class="note" x="1090" y="636" text-anchor="start">K22/K23 are G2RL-2 DC24: one pole starts the</text>
+<text class="note" x="1090" y="652" text-anchor="start">chilled water pump, the other the condenser</text>
+<text class="note" x="1090" y="668" text-anchor="start">water pump of the same chiller.</text>
+<rect class="notebox" x="20" y="830" width="900" height="78"/>
+<text class="nhead" x="30" y="850" text-anchor="start">Notes</text>
+<text class="note" x="30" y="866" text-anchor="start">Contacts are rated 250 V AC, but on this board use them for SELV / Class 2 (24 V AC) control circuits only.</text>
+<text class="note" x="30" y="882" text-anchor="start">Switching mains needs a separate, listed relay or contactor in the equipment or panel (UL 508A, EN 61439).</text>
+<text class="note" x="30" y="898" text-anchor="start">Relays are off at power-up and while the MCU boots (U20 input pull-downs); off is the safe state.</text>
+<g class="tb"><rect class="frame" x="10" y="10" width="1480" height="980"/>
+<rect class="tbox" x="970" y="920" width="520" height="70"/>
+<line class="frame" x1="970" y1="948" x2="1490" y2="948"/>
+<text class="tbt" x="980" y="940">Relay output channels DO0–DO7</text>
+<text class="note" x="980" y="964">TinyScan HVAC I/O interface · docs/HVAC_EXAMPLES.md</text>
+<text class="note" x="980" y="980">Reference design, not certified: see the compliance notes</text>
+<text class="note" x="1480" y="980" text-anchor="end">Sheet 3 of 12</text></g>
+</svg>

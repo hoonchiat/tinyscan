@@ -71,7 +71,7 @@ input  ch2Ok    : bool @ DI2     // chiller 2 healthy, NC
 input  chwFlow  : bool @ DI3     // chilled water flow switch in the common header: closed = flow
 input  cwFlow   : bool @ DI4     // condenser water flow switch: closed = flow
 input  chwReq   : bool @ DI5     // request: closed = an air handler's chilled water valve is over 95 % open
-// Analog inputs: 4-20 mA, RAW_ZERO (4 mA) ..1000 (20 mA) = the range;
+// Analog inputs: 4-20 mA, RAW_ZERO (4 mA) ..RAW_FULL (20 mA) = the range;
 // below RAW_FAULT (3.6 mA) = failed. Use immersion sensors in thermowells.
 input  supRaw   : int  @ AI0     // chilled water supply, common header, CHW_LO..CHW_HI (°C, or °F)
 input  retRaw   : int  @ AI1     // chilled water return, common header, CHW_LO..CHW_HI (°C, or °F)
@@ -94,6 +94,7 @@ output loadOut  : int  @ AO3     // plant cooling load: 0..100 % = 0..LOAD_HI (k
 // ---- Site settings ----------------------------------------------------------
 const  IMPERIAL   = false        // false: SI units; true: I-P units (use the [IP: ...] values)
 const  RAW_ZERO   = 200          // input count at 4 mA (0 for 0-10 V transmitters)
+const  RAW_FULL   = 1000         // input count at 20 mA (the top of the range); set per board, see the guide
 const  RAW_FAULT  = 180          // failed below 3.6 mA (NAMUR NE 43); -1 for 0-10 V
 const  AO_ZERO    = 0            // 0 for 0-10 V, 200 for 2-10 V
 // sensor and output ranges (at 4 mA and 20 mA, or 0 % and 100 %)
@@ -172,7 +173,7 @@ func ai(raw: int, lo: float, hi: float): float   // input count -> site units; N
   if raw < RAW_FAULT then
     return NAN
   end
-  return lo + (hi - lo) * float(raw - RAW_ZERO) / float(1000 - RAW_ZERO)
+  return lo + (hi - lo) * float(raw - RAW_ZERO) / float(RAW_FULL - RAW_ZERO)
 end
 
 func ao(pct: float): int         // 0..100 % -> output count

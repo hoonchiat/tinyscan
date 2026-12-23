@@ -32,6 +32,18 @@ In development; not released yet. The latest release is 1.2.1.
   its sequence of operation and I/O, simulator walk-throughs, the automated
   tests, commissioning, site customization, and a standards checklist that
   says what is and isn't covered (no GMP validation, no certification).
+- Hardware for the examples on the ESP32-C6, ESP32-S3, Raspberry Pi Pico
+  and Pico 2 (guide section 11): a board matrix (the Pico runs all four,
+  the ESP32 boards run `ahu_opt` and `fcu`), the I/O allocation of each
+  example on each board, twelve schematic sheets of an I/O interface board
+  (24 V power, optocoupled contact inputs, relay outputs, current-limited
+  4–20 mA inputs, 0–10 V outputs, board connections, field wiring), a bill
+  of materials per example and board, and CE, FCC and UL design
+  considerations. `tools/hvac-boards.mjs` makes the program for a board
+  (`node tools/hvac-boards.mjs fcu pico`); the tests compile and run every
+  variant on its board. `tools/gen-hvac-schematics.mjs` draws the sheets.
+- The examples' analog inputs have a `RAW_FULL` constant (the count at
+  20 mA), so a shunt that doesn't reach the ADC's full scale is supported.
 
 **Security**
 - CodeQL static analysis (GitHub code scanning, `security-extended`

@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="760" viewBox="0 0 1500 760" font-family="Helvetica, Arial, sans-serif">
+<style>
+.w{stroke:#000;stroke-width:1.6;fill:none}.sym{stroke:#000;stroke-width:1.6;fill:none}.fill{fill:#000}.dot{fill:#000}
+.ic{fill:#fffbe6;stroke:#7a5c00;stroke-width:1.6}.mcu{fill:#eef4ff;stroke:#1f4e9e;stroke-width:1.8}.field{fill:#f2f2f2;stroke:#555;stroke-width:1.4}
+.term{fill:#fff;stroke:#000;stroke-width:1.4}.flag{fill:#e8f4e8;stroke:#2e7d32;stroke-width:1.2}
+.edge{fill:none;stroke:#1565c0;stroke-width:1.4;stroke-dasharray:8 5}.iso{stroke:#c62828;stroke-width:1.4;stroke-dasharray:4 4}
+.notebox{fill:#fafafa;stroke:#999;stroke-width:1}.frame{fill:none;stroke:#333;stroke-width:1.5}.tbox{fill:#fff;stroke:#333;stroke-width:1.5}
+.t{font-size:12px}.ref{font-size:11px;font-weight:bold}.val{font-size:11px;fill:#333}.net{font-size:11px;font-weight:bold;fill:#1b5e20}
+.term{font-size:11px}.pnum{font-size:9px;fill:#7a5c00}.pname{font-size:10px;fill:#333}.note{font-size:11px;fill:#333}.nhead{font-size:12px;font-weight:bold}
+.tbt{font-size:14px;font-weight:bold}.h{font-size:14px;font-weight:bold}
+text.term{fill:#000;stroke:none}
+</style>
+<rect width="100%" height="100%" fill="#fff"/>
+<text class="h" x="30" y="45" text-anchor="start">0–10 V OUTPUT: 1 kHz PWM, Schmitt buffer, 2-pole RC filter, op-amp gain 3.05 from +24V</text>
+<rect class="edge" x="20" y="70" width="1150" height="470"/>
+<text class="note" x="28" y="86" text-anchor="start">Controller board</text>
+<polygon class="flag" points="130,260 122,252 59.2,252 59.2,268 122,268"/>
+<text class="net" x="90.6" y="264" text-anchor="middle">AOn/PWMn</text>
+<text class="note" x="40" y="290" text-anchor="start">(GPIO)</text>
+<polygon class="sym" points="145,242 145,278 182,260"/>
+<polyline class="sym" points="152,265 160,265 160,255 168,255"/><polyline class="sym" points="156,265 156,255 164,255"/>
+<line class="w" x1="130" y1="260" x2="145" y2="260"/>
+<line class="w" x1="182" y1="260" x2="200" y2="260"/>
+<text class="pnum" x="134" y="256" text-anchor="start">1</text>
+<text class="pnum" x="188" y="256" text-anchor="start">6</text>
+<text class="ref" x="148" y="234" text-anchor="start">U40A</text>
+<text class="val" x="148" y="292" text-anchor="start">SN74LVC2G17</text>
+<text class="pnum" x="150" y="310" text-anchor="start">VCC 5 = 3V3, GND 2</text>
+<polyline class="w" points="200,260 230,260"/>
+<line class="w" x1="230" y1="260" x2="245" y2="260"/>
+<rect class="sym" x="245" y="255" width="30" height="10"/>
+<line class="w" x1="275" y1="260" x2="290" y2="260"/>
+<text class="ref" x="260" y="248" text-anchor="middle">R40</text>
+<text class="val" x="260" y="278" text-anchor="middle">10 kΩ</text>
+<circle class="dot" cx="290" cy="260" r="3"/>
+<line class="w" x1="290" y1="260" x2="290" y2="292"/>
+<line class="sym" x1="280" y1="292" x2="300" y2="292"/>
+<line class="sym" x1="280" y1="298" x2="300" y2="298"/>
+<line class="w" x1="290" y1="298" x2="290" y2="330"/>
+<text class="ref" x="304" y="293" text-anchor="start">C40</text>
+<text class="val" x="304" y="306" text-anchor="start">1 µF X7R</text>
+<line class="w" x1="290" y1="330" x2="290" y2="338"/>
+<line class="sym" x1="280" y1="338" x2="300" y2="338"/>
+<line class="sym" x1="284" y1="342" x2="296" y2="342"/>
+<line class="sym" x1="288" y1="346" x2="292" y2="346"/>
+<line class="w" x1="290" y1="260" x2="305" y2="260"/>
+<rect class="sym" x="305" y="255" width="30" height="10"/>
+<line class="w" x1="335" y1="260" x2="350" y2="260"/>
+<text class="ref" x="320" y="248" text-anchor="middle">R41</text>
+<text class="val" x="320" y="278" text-anchor="middle">10 kΩ</text>
+<circle class="dot" cx="350" cy="260" r="3"/>
+<line class="w" x1="350" y1="260" x2="350" y2="292"/>
+<line class="sym" x1="340" y1="292" x2="360" y2="292"/>
+<line class="sym" x1="340" y1="298" x2="360" y2="298"/>
+<line class="w" x1="350" y1="298" x2="350" y2="330"/>
+<text class="ref" x="364" y="293" text-anchor="start">C41</text>
+<text class="val" x="364" y="306" text-anchor="start">1 µF X7R</text>
+<line class="w" x1="350" y1="330" x2="350" y2="338"/>
+<line class="sym" x1="340" y1="338" x2="360" y2="338"/>
+<line class="sym" x1="344" y1="342" x2="356" y2="342"/>
+<line class="sym" x1="348" y1="346" x2="352" y2="346"/>
+<polyline class="w" points="350,260 440,260"/>
+<polygon class="sym" points="450,240 450,320 520,280"/>
+<line class="w" x1="440" y1="260" x2="450" y2="260"/>
+<line class="w" x1="440" y1="300" x2="450" y2="300"/>
+<text class="pname" x="454" y="264" text-anchor="start">+</text>
+<text class="pname" x="454" y="304" text-anchor="start">−</text>
+<text class="pnum" x="444" y="256" text-anchor="start">3</text>
+<text class="pnum" x="444" y="296" text-anchor="start">2</text>
+<line class="w" x1="520" y1="280" x2="535" y2="280"/>
+<text class="pnum" x="524" y="276" text-anchor="start">1</text>
+<line class="w" x1="485" y1="257" x2="485" y2="235"/>
+<text class="pnum" x="489" y="246" text-anchor="start">8</text>
+<line class="w" x1="485" y1="303" x2="485" y2="325"/>
+<text class="pnum" x="489" y="320" text-anchor="start">4</text>
+<text class="ref" x="470" y="228" text-anchor="start">U41A</text>
+<text class="val" x="470" y="342" text-anchor="start">LM2904B</text>
+<polyline class="w" points="485,235 485,200"/>
+<line class="w" x1="485" y1="200" x2="485" y2="190"/>
+<line class="sym" x1="475" y1="190" x2="495" y2="190"/>
+<text class="net" x="485" y="185" text-anchor="middle">+24V</text>
+<polyline class="w" points="485,215 560,215"/>
+<line class="w" x1="560" y1="215" x2="560" y2="232"/>
+<line class="sym" x1="550" y1="232" x2="570" y2="232"/>
+<line class="sym" x1="550" y1="238" x2="570" y2="238"/>
+<line class="w" x1="560" y1="238" x2="560" y2="255"/>
+<text class="ref" x="574" y="233" text-anchor="start">C42</text>
+<text class="val" x="574" y="246" text-anchor="start">100 nF</text>
+<line class="w" x1="560" y1="255" x2="560" y2="263"/>
+<line class="sym" x1="550" y1="263" x2="570" y2="263"/>
+<line class="sym" x1="554" y1="267" x2="566" y2="267"/>
+<line class="sym" x1="558" y1="271" x2="562" y2="271"/>
+<polyline class="w" points="485,325 485,340"/>
+<line class="w" x1="485" y1="340" x2="485" y2="348"/>
+<line class="sym" x1="475" y1="348" x2="495" y2="348"/>
+<line class="sym" x1="479" y1="352" x2="491" y2="352"/>
+<line class="sym" x1="483" y1="356" x2="487" y2="356"/>
+<polyline class="w" points="440,300 420,300 420,400"/>
+<circle class="dot" cx="420" cy="400" r="3"/>
+<line class="w" x1="420" y1="400" x2="420" y2="415"/>
+<rect class="sym" x="415" y="415" width="10" height="30"/>
+<line class="w" x1="420" y1="445" x2="420" y2="460"/>
+<text class="ref" x="432" y="428" text-anchor="start">R43</text>
+<text class="val" x="432" y="441" text-anchor="start">9.76 kΩ 0.1 %</text>
+<line class="w" x1="420" y1="460" x2="420" y2="468"/>
+<line class="sym" x1="410" y1="468" x2="430" y2="468"/>
+<line class="sym" x1="414" y1="472" x2="426" y2="472"/>
+<line class="sym" x1="418" y1="476" x2="422" y2="476"/>
+<polyline class="w" points="420,400 420,380"/>
+<polyline class="w" points="420,380 420,380"/>
+<polyline class="w" points="420,400 540,400"/>
+<line class="w" x1="540" y1="400" x2="565" y2="400"/>
+<rect class="sym" x="565" y="395" width="30" height="10"/>
+<line class="w" x1="595" y1="400" x2="620" y2="400"/>
+<text class="ref" x="580" y="388" text-anchor="middle">R42</text>
+<text class="val" x="580" y="418" text-anchor="middle">20.0 kΩ 0.1 %</text>
+<polyline class="w" points="620,400 640,400 640,280"/>
+<polyline class="w" points="535,280 680,280"/>
+<circle class="dot" cx="640" cy="280" r="3"/>
+<line class="w" x1="680" y1="280" x2="695" y2="280"/>
+<rect class="sym" x="695" y="275" width="30" height="10"/>
+<line class="w" x1="725" y1="280" x2="740" y2="280"/>
+<text class="ref" x="710" y="268" text-anchor="middle">R44</text>
+<text class="val" x="710" y="298" text-anchor="middle">100 Ω</text>
+<polyline class="w" points="740,280 820,280"/>
+<circle class="dot" cx="820" cy="280" r="3"/>
+<polyline class="w" points="820,370 820,332"/>
+<polygon class="sym" points="812,332 828,332 820,318"/>
+<polyline class="sym" points="812,318 828,318"/>
+<polyline class="sym" points="809,322 812,318"/><polyline class="sym" points="828,318 831,314"/>
+<polyline class="w" points="820,318 820,280"/>
+<text class="ref" x="836" y="323" text-anchor="start">D40</text>
+<text class="val" x="836" y="336" text-anchor="start">SMAJ15A</text>
+<line class="w" x1="820" y1="370" x2="820" y2="378"/>
+<line class="sym" x1="810" y1="378" x2="830" y2="378"/>
+<line class="sym" x1="814" y1="382" x2="826" y2="382"/>
+<line class="sym" x1="818" y1="386" x2="822" y2="386"/>
+<polyline class="w" points="820,280 1150,280"/>
+<circle class="term" cx="1150" cy="280" r="6"/><line class="sym" x1="1146" y1="284" x2="1154" y2="276"/>
+<text class="term" x="1160" y="284" text-anchor="start"></text>
+<text class="term" x="1150" y="266" text-anchor="middle">Jn-1 AOn</text>
+<polyline class="w" points="1050,360 1150,360"/>
+<line class="w" x1="1050" y1="360" x2="1050" y2="368"/>
+<line class="sym" x1="1040" y1="368" x2="1060" y2="368"/>
+<line class="sym" x1="1044" y1="372" x2="1056" y2="372"/>
+<line class="sym" x1="1048" y1="376" x2="1052" y2="376"/>
+<circle class="term" cx="1150" cy="360" r="6"/><line class="sym" x1="1146" y1="364" x2="1154" y2="356"/>
+<text class="term" x="1160" y="364" text-anchor="start"></text>
+<text class="term" x="1150" y="385" text-anchor="middle">Jn-2 0V</text>
+<rect class="field" x="1250" y="230" width="180" height="170"/>
+<text class="val" x="1340" y="222" text-anchor="middle">Field: actuator or VFD</text>
+<polyline class="w" points="1156,280 1260,280"/>
+<text class="pname" x="1270" y="284" text-anchor="start">Y (0–10 V), Ri ≥ 1 kΩ</text>
+<polyline class="w" points="1156,360 1260,360"/>
+<text class="pname" x="1270" y="364" text-anchor="start">M / ⊥ (common)</text>
+<text class="val" x="1260" y="320" text-anchor="start">own 24 V AC/DC supply</text>
+<text class="note" x="700" y="430" text-anchor="start">Gain = 1 + R42 / R43 = 3.05: 3.3 V (100 %) → 10.06 V</text>
+<text class="note" x="700" y="444" text-anchor="start">Ripple at 1 kHz below 2 mV; settles in about 60 ms</text>
+<rect class="notebox" x="30" y="560" width="620" height="94"/>
+<text class="nhead" x="40" y="580" text-anchor="start">How it works</text>
+<text class="note" x="40" y="596" text-anchor="start">The PWM duty (0..1000) is averaged by R40/C40, R41/C41 and amplified by U41.</text>
+<text class="note" x="40" y="612" text-anchor="start">U40 isolates the GPIO from the filter: on the ESP32-C6 the PWM pins (GPIO4/5)</text>
+<text class="note" x="40" y="628" text-anchor="start">are strapping pins and must not see a load at reset. Accuracy follows the</text>
+<text class="note" x="40" y="644" text-anchor="start">3V3 rail (±2 %); for better, power U40 from a 3.0 V reference and set gain 3.33.</text>
+<rect class="notebox" x="700" y="560" width="520" height="94"/>
+<text class="nhead" x="710" y="580" text-anchor="start">Notes</text>
+<text class="note" x="710" y="596" text-anchor="start">2–10 V actuators: set AO_ZERO = 200 in the program.</text>
+<text class="note" x="710" y="612" text-anchor="start">U41 output is short-circuit protected; R44 isolates cable capacitance.</text>
+<text class="note" x="710" y="628" text-anchor="start">Actuators with their own 24 V AC: join only the signal common (M) to 0V,</text>
+<text class="note" x="710" y="644" text-anchor="start">never the 24 V AC hot side.</text>
+<g class="tb"><rect class="frame" x="10" y="10" width="1480" height="740"/>
+<rect class="tbox" x="970" y="680" width="520" height="70"/>
+<line class="frame" x1="970" y1="708" x2="1490" y2="708"/>
+<text class="tbt" x="980" y="700">0–10 V output channel AOn (from AO or PWM slots)</text>
+<text class="note" x="980" y="724">TinyScan HVAC I/O interface · docs/HVAC_EXAMPLES.md</text>
+<text class="note" x="980" y="740">Reference design, not certified: see the compliance notes</text>
+<text class="note" x="1480" y="740" text-anchor="end">Sheet 5 of 12</text></g>
+</svg>
