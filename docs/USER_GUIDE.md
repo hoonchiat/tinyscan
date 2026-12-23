@@ -151,13 +151,15 @@ end
 | Name | What | Boards |
 |---|---|---|
 | `BOOT` | the BOOT button (`true` while pressed) | ESP8266 (FLASH button, D3), ESP32, ESP32-S3, ESP32-C3, ESP32-C6 |
-| `LED_R`, `LED_G`, `LED_B` | the RGB LED, 0..1000 per colour | ESP32-S3, ESP32-C3, ESP32-C6 |
-| `LED` | the on-board LED | Arduino Uno (pin 13), Raspberry Pi Pico and Pico 2 (GP25), ESP8266 D1 mini (GPIO2, D4), STM32F103 Blue Pill and GD32F303 (PC13) |
+| `KEY` | the USR key (`true` while pressed) | YD-RP2040 (GP24) |
+| `LED_R`, `LED_G`, `LED_B` | the RGB LED, 0..1000 per colour | ESP32-S3, ESP32-C3, ESP32-C6, YD-RP2040 (GP23) |
+| `LED` | the on-board LED | Arduino Uno (pin 13), Raspberry Pi Pico, Pico 2 and YD-RP2040 (GP25), ESP8266 D1 mini (GPIO2, D4), STM32F103 Blue Pill and GD32F303 (PC13) |
 | `DAC0`, `DAC1` | true analog outputs (DAC): a steady voltage, no filter needed | ESP32 (GPIO25 = `AO2`, GPIO26 = `AO3`) |
 
 Choose the board in the IDE's **Board** list first: on *Generic* the names
 don't exist. The RGB LED is very bright: 200–300 is plenty indoors. The
-**rgb** example cycles through colours with the BOOT button.
+**rgb** example cycles through colours with the BOOT button, and
+**yd_rgb** does the same on a YD-RP2040 with its KEY.
 
 ```tinyscan
 program io_demo

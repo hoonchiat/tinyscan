@@ -3,11 +3,11 @@
 // ide/firmware/ together with a manifest the IDE reads.
 //
 //   . $IDF_PATH/export.sh                       (for the ESP32 targets)
-//   node tools/build-firmware.mjs [--out DIR] [esp32 esp32s3 esp32c6 stm32f103 gd32f303 rp2040 rp2350 ...]
+//   node tools/build-firmware.mjs [--out DIR] [esp32 esp32s3 esp32c6 stm32f103 gd32f303 rp2040 ydrp2040 rp2350 ...]
 //
 // The STM32/GD32 targets need only arm-none-eabi-gcc: build just those with
 //   node tools/build-firmware.mjs stm32f103 gd32f303
-// The Pico targets (rp2040, rp2350) build the Arduino sketch with arduino-cli
+// The Pico targets (rp2040, ydrp2040, rp2350) build the Arduino sketch with arduino-cli
 // and the arduino-pico core named in PICO below (as CI does); set
 // ARDUINO_CLI to its path, ARDUINO_CLI_ARGS to extra global arguments (e.g.
 // "--config-file cli.yaml") and ARDUINO_COMPILE_ARGS to extra compile ones,
@@ -25,13 +25,14 @@ const args = process.argv.slice(2);
 let outDir = join(root, 'ide', 'firmware');
 const oi = args.indexOf('--out');
 if (oi >= 0) { outDir = args[oi + 1]; args.splice(oi, 2); }
-const targets = args.length ? args : ['esp32', 'esp32s3', 'esp32c6', 'stm32f103', 'gd32f303', 'rp2040', 'rp2350'];
+const targets = args.length ? args : ['esp32', 'esp32s3', 'esp32c6', 'stm32f103', 'gd32f303', 'rp2040', 'ydrp2040', 'rp2350'];
 // Raspberry Pi Pico and Pico 2: the Arduino sketch, as a UF2 file for the
 // boot ROM's USB drive (uf2Family: the UF2 family IDs of the RP2040 and the
 // RP2350's Arm cores)
 const PICO_CORE = 'rp2040:rp2040@6.5.0';
 const PICO = {
   rp2040: { chip: 'RP2040', board: 'Raspberry Pi Pico', fqbn: 'rp2040:rp2040:rpipico', uf2Family: 0xe48bff56, drive: 'RPI-RP2', fileName: 'tinyscan-pico.uf2' },
+  ydrp2040: { chip: 'RP2040', board: 'VCC-GND YD-RP2040', fqbn: 'rp2040:rp2040:vccgnd_yd_rp2040', uf2Family: 0xe48bff56, drive: 'RPI-RP2', fileName: 'tinyscan-yd-rp2040.uf2' },
   rp2350: { chip: 'RP2350', board: 'Raspberry Pi Pico 2', fqbn: 'rp2040:rp2040:rpipico2', uf2Family: 0xe48bff59, drive: 'RP2350', fileName: 'tinyscan-pico2.uf2' },
 };
 // STM32/GD32: the bare-metal port, flashed through the ROM bootloader
@@ -145,7 +146,7 @@ if (idfVersion) { // the ESP32 images; each STM32 target has its own
   manifest.idf = idfVersion;
 }
 // a fixed order (the IDE lists the chips in it), whichever targets this run built
-const ORDER = ['esp32', 'esp32s3', 'esp32c3', 'esp32c6', 'stm32f103', 'gd32f303', 'rp2040', 'rp2350'];
+const ORDER = ['esp32', 'esp32s3', 'esp32c3', 'esp32c6', 'stm32f103', 'gd32f303', 'rp2040', 'ydrp2040', 'rp2350'];
 const rank = (k) => (ORDER.includes(k) ? ORDER.indexOf(k) : ORDER.length);
 manifest.targets = Object.fromEntries(Object.entries(manifest.targets).sort(([a], [b]) => rank(a) - rank(b) || a.localeCompare(b)));
 writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');

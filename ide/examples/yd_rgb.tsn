@@ -1,0 +1,55 @@
+// The YD-RP2040's own USR key and RGB LED (its BOOT button is wired to
+// the flash chip, so a program can't read it). Each press of KEY steps:
+// rainbow -> red -> green -> blue -> off; the blue LED shows the key.
+// If the RGB LED stays dark, bridge the pad marked RGB on the board.
+program yd_rgb
+cycle 20ms
+
+input  key   : bool @ KEY      // named slots: the board profile says which pins
+output led   : bool @ LED
+output red   : int  @ LED_R    // 0..1000 each
+output green : int  @ LED_G
+output blue  : int  @ LED_B
+
+const  DIM = 300               // 1000 is very bright on these tiny LEDs
+var    mode = 0
+var    hue  = 0                // colour wheel position, 0..2999
+var    pressed : bool
+
+loop
+  led = key
+  pressed = rise(key)
+  if pressed then
+    mode = mode + 1
+    if mode > 4 then
+      mode = 0
+    end
+  end
+
+  hue = hue + 10               // once round the wheel every 6 s
+  if hue >= 3000 then
+    hue = 0
+  end
+
+  red = 0
+  green = 0
+  blue = 0
+  if mode == 0 then
+    if hue < 1000 then
+      red   = DIM * (1000 - hue) / 1000
+      green = DIM * hue / 1000
+    elsif hue < 2000 then
+      green = DIM * (2000 - hue) / 1000
+      blue  = DIM * (hue - 1000) / 1000
+    else
+      blue  = DIM * (3000 - hue) / 1000
+      red   = DIM * (hue - 2000) / 1000
+    end
+  elsif mode == 1 then
+    red = DIM
+  elsif mode == 2 then
+    green = DIM
+  elsif mode == 3 then
+    blue = DIM
+  end
+end

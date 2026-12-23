@@ -62,20 +62,20 @@ jobs:
           U=https://arduino.esp8266.com/stable/package_esp8266com_index.json,https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
           arduino-cli core update-index --additional-urls "$U"
           arduino-cli core install esp8266:esp8266@3.1.2 rp2040:rp2040@6.5.0 --additional-urls "$U"
-      - name: Build the sketch for a Wemos D1 mini, a Raspberry Pi Pico and a Pico 2 (Arm and RISC-V)
+      - name: Build the sketch for a Wemos D1 mini, a Raspberry Pi Pico, a YD-RP2040 and a Pico 2 (Arm and RISC-V)
         run: |
-          for b in esp8266:esp8266:d1_mini rp2040:rp2040:rpipico rp2040:rp2040:rpipico2 rp2040:rp2040:rpipico2:arch=riscv; do
+          for b in esp8266:esp8266:d1_mini rp2040:rp2040:rpipico rp2040:rp2040:vccgnd_yd_rp2040 rp2040:rp2040:rpipico2 rp2040:rp2040:rpipico2:arch=riscv; do
             arduino-cli compile -b "$b" --warnings all --library runtime --output-dir "out/${b//[:=]/_}" runtime/examples/tinyscan_basic 2>&1 | tee build.log
             test "${PIPESTATUS[0]}" = 0
             if grep -E "(runtime|tinyscan_basic)[^ ]*:[0-9]+:[0-9]+: warning" build.log; then echo "::error::warnings in TinyScan's files ($b)"; exit 1; fi
           done
-      - name: The IDE's Pico and Pico 2 UF2 files match this build
+      - name: The IDE's Pico, YD-RP2040 and Pico 2 UF2 files match this build
         run: |
-          for t in rp2040:rpipico rp2350:rpipico2; do
+          for t in rp2040:rpipico ydrp2040:vccgnd_yd_rp2040 rp2350:rpipico2; do
             f=out/rp2040_rp2040_${t#*:}/tinyscan_basic.ino.uf2
             sha256sum "$f" "ide/firmware/${t%%:*}/tinyscan.uf2"
             cmp -s "$f" "ide/firmware/${t%%:*}/tinyscan.uf2" ||
-              echo "::warning::ide/firmware/${t%%:*}/tinyscan.uf2 differs from a fresh build: run node tools/build-firmware.mjs rp2040 rp2350"
+              echo "::warning::ide/firmware/${t%%:*}/tinyscan.uf2 differs from a fresh build: run node tools/build-firmware.mjs rp2040 ydrp2040 rp2350"
           done
 
   fuzz:

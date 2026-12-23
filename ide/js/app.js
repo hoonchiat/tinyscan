@@ -340,7 +340,7 @@ async function flashOpen() {
     for (const [k, t] of pico) sel.append(new Option(`${t.board}, ${t.chip} (a file for its USB drive)`, k));
     // start with the chip of the board selected in the IDE
     const want = /^GD32F303/.test(S.board.name) ? 'gd32f303' : /^STM32F103/.test(S.board.name) ? 'stm32f103'
-      : /^RP2040/.test(S.board.name) ? 'rp2040' : /^RP2350/.test(S.board.name) ? 'rp2350' : null;
+      : /^RP2040/.test(S.board.name) ? 'rp2040' : /^RP2350/.test(S.board.name) ? 'rp2350' : /^YD-RP2040/.test(S.board.name) ? 'ydrp2040' : null;
     sel.value = was && !want ? was : (want && manifest.targets[want] ? want : sel.options[0]?.value);
     flashTargetChanged();
   } catch (e) {

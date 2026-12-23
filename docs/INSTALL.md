@@ -130,7 +130,7 @@ are uploaded from the IDE, with no more compiling or flashing.
 | Arduino Uno, Nano, Mega, Leonardo | Path A |
 | ESP32 (classic, e.g. DevKitC), ESP32-S3, ESP32-C6 | [Flash from the IDE](#esp32-esp32-s3-or-esp32-c6-flash-from-the-ide) (easiest, no tools), or Path B |
 | ESP32-C3 | Path B (recommended), or Path A with the ESP32 Arduino core |
-| Raspberry Pi Pico (RP2040), Pico 2 (RP2350) | [A file from the IDE](#raspberry-pi-pico-or-pico-2-a-file-from-the-ide) (easiest, no tools), or Path A to change pins |
+| Raspberry Pi Pico (RP2040), Pico 2 (RP2350), VCC-GND YD-RP2040 | [A file from the IDE](#raspberry-pi-pico-or-pico-2-a-file-from-the-ide) (easiest, no tools), or Path A to change pins |
 | ESP8266 (Wemos D1 mini, NodeMCU), SAMD and other Arduino-compatible boards | Path A |
 | STM32F103 ("Blue Pill"), GD32F303 and their clones | [The bare-metal port](#stm32f103-or-gd32f303-the-bare-metal-port) |
 | Something else | Port the runtime yourself: see [PORTING.md](PORTING.md) |
@@ -181,21 +181,22 @@ tools:
 
 ### Raspberry Pi Pico or Pico 2: a file from the IDE
 
-The IDE carries the TinyScan firmware for the Pico (RP2040) and Pico 2
-(RP2350, Arm cores) as a UF2 file: the Arduino sketch of Path A with its
+The IDE carries the TinyScan firmware for the Pico (RP2040), the Pico 2
+(RP2350, Arm cores) and the VCC-GND YD-RP2040 as UF2 files: the Arduino sketch of Path A with its
 default pins, built with the arduino-pico core. The chip's boot ROM shows
 up as a USB drive and installs any UF2 file copied onto it. No Arduino IDE
 is needed, and any browser can save the file.
 
-1. In the IDE pick the board **RP2040 Pico** or **RP2350 Pico 2**, then click
-   **Flash…**. The dialog selects the same board.
+1. In the IDE pick the board **RP2040 Pico**, **RP2350 Pico 2** or
+   **YD-RP2040**, then click **Flash…**. The dialog selects the same board.
 2. Put the board in **BOOTSEL** mode: unplug it, hold its **BOOTSEL** button,
    plug it into the computer, and let go. A drive named **RPI-RP2** (Pico 2:
    **RP2350**) appears. If the board already runs TinyScan, tick *It already
    runs TinyScan* instead (Chrome or Edge): the IDE asks for its port and
    restarts it into BOOTSEL.
 3. Click **Save firmware**. The IDE checks the file and saves
-   `tinyscan-pico.uf2` (Pico 2: `tinyscan-pico2.uf2`), usually to Downloads.
+   `tinyscan-pico.uf2` (Pico 2: `tinyscan-pico2.uf2`, YD-RP2040:
+   `tinyscan-yd-rp2040.uf2`), usually to Downloads.
 4. Drag the file onto the drive. The board writes it, restarts with TinyScan
    and the drive goes away; Windows may warn that it was removed, which is
    normal.
@@ -206,6 +207,15 @@ is needed, and any browser can save the file.
 The pins are those of the [IO map](IO_MAP.md); programs can be up to
 4094 bytes. To change pins, use Path A. On a Pico W the LED is on the Wi-Fi
 chip, so `DO7` doesn't light it.
+
+**YD-RP2040** (VCC-GND Studio, a Pico-compatible board with USB-C): the
+same header pins as the Pico, plus its USR key as `DI8` (`KEY`), its blue
+LED as `DO7` (`LED`) and its WS2812 RGB LED as `AO4`–`AO6` (`LED_R`,
+`LED_G`, `LED_B`). For BOOTSEL mode, hold **BOOT** and press **RST**. Its
+BOOT button is wired to the flash chip, so programs can't read it. On some
+boards the RGB LED is connected only once the pad marked **RGB** is bridged
+with solder. The **yd_rgb** example uses the key and both LEDs. In the
+Arduino IDE this is the board *VCC-GND YD RP2040*.
 
 To change pins or sizes, build `ports/stm32` yourself (only `arm-none-eabi-gcc`
 is needed) and flash it with an ST-Link, OpenOCD or `stm32flash`.

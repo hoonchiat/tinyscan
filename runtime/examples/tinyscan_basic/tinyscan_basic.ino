@@ -19,15 +19,28 @@
  * - PWM slots (own frequency): none here, as Arduino cores have no portable
  *   way to set a pin's PWM frequency.
  * - DO_INVERT: DO slots wired active-low (an on-board LED lit by LOW).
- * The default pin tables are for an Arduino Uno/Nano, a Raspberry Pi Pico or Pico 2
- * and an ESP8266 (Wemos D1 mini, NodeMCU); if you change them, change the
- * board profile in ide/js/boards.js too.
+ * - RGB_PIN: an on-board WS2812 RGB LED (RP2040/RP2350), as three more AO
+ *   slots after the AO pins: red, green, blue, 0..1000 each.
+ * The default pin tables are for an Arduino Uno/Nano, a Raspberry Pi Pico or
+ * Pico 2, a VCC-GND YD-RP2040 and an ESP8266 (Wemos D1 mini, NodeMCU); if you
+ * change them, change the board profile in ide/js/boards.js too.
  */
 #include <TinyScanArduino.h>
 #include <EEPROM.h>
 
 /* ---- IO map: slot number -> Arduino pin ---- */
-#if defined(ARDUINO_ARCH_RP2040)
+#if defined(ARDUINO_YD_RP2040)
+/* VCC-GND YD-RP2040 (board "VCC-GND YD RP2040" in the arduino-pico core):
+ * the Pico's header pins, plus DI8 = the USR key (GP24), DO7 = the blue LED
+ * (GP25) and AO4..AO6 = the WS2812 RGB LED on GP23 (red, green, blue; on
+ * some boards it is connected only when the pad marked RGB is bridged).
+ * The BOOT button is wired to the flash chip, not to a GPIO. */
+static const uint8_t DI_PINS[] = { 2, 3, 4, 5, 6, 7, 8, 9, 24 };
+static const uint8_t DO_PINS[] = { 10, 11, 12, 13, 14, 15, 16, 25 };
+static const uint8_t AI_PINS[] = { 26, 27, 28 };
+static const uint8_t AO_PINS[] = { 18, 19, 20, 21 };
+#define RGB_PIN 23
+#elif defined(ARDUINO_ARCH_RP2040)
 /* Raspberry Pi Pico and Pico 2 (RP2040, RP2350: the arduino-pico core defines
  * ARDUINO_ARCH_RP2040 for both): DO7 = on-board LED (GP25; on a Pico W or
  * Pico 2 W the LED is on the Wi-Fi chip, not GP25) */
@@ -130,6 +143,73 @@ static int32_t stack_mem[STACK_MAX];
 
 #define COUNT(a) (uint8_t)(sizeof(a) / sizeof((a)[0]))
 
+/* ---- on-board WS2812 RGB LED (RP2040/RP2350) ---- */
+#if defined(RGB_PIN) && defined(ARDUINO_ARCH_RP2040)
+#include <hardware/pio.h>
+#include <hardware/clocks.h>
+/* The usual WS2812 program for the PIO (pico-examples ws2812.pio, side-set
+ * 1 pin, 10 cycles a bit at 800 kHz: a 0 is 2 cycles high, a 1 is 7):
+ *   out x, 1 side 0 [2] / jmp !x 3 side 1 [1] / jmp 0 side 1 [4] / nop side 0 [4]
+ * 24 bits, GRB, MSB first. The line idles low between scans (at least 1 ms
+ * apart), which latches the colour. The PIO keeps the timing exact while
+ * interrupts run, and isn't disturbed by the flash writes. */
+static const uint16_t ws2812_code[] = { 0x6221, 0x1123, 0x1400, 0xa442 };
+#define N_RGB 3
+static PIO rgb_pio;
+static int rgb_sm = -1;
+static int32_t rgb_val[N_RGB];
+static uint8_t rgb_dirty = 1; /* start dark, whatever the LED powered up as */
+
+static void rgb_setup(void)
+{
+    pio_program_t prog = {};
+    prog.instructions = ws2812_code;
+    prog.length = COUNT(ws2812_code);
+    prog.origin = -1;
+    PIO pios[2] = { pio0, pio1 };
+    for (uint8_t i = 0; i < 2 && rgb_sm < 0; i++) {
+        if (!pio_can_add_program(pios[i], &prog)) continue;
+        int sm = pio_claim_unused_sm(pios[i], false);
+        if (sm < 0) continue;
+        rgb_pio = pios[i];
+        rgb_sm = sm;
+    }
+    if (rgb_sm < 0) return; /* no free PIO: the RGB slots do nothing */
+    uint off = pio_add_program(rgb_pio, &prog);
+    pio_sm_config c = pio_get_default_sm_config();
+    sm_config_set_wrap(&c, off, off + COUNT(ws2812_code) - 1u);
+    sm_config_set_sideset(&c, 1, false, false);
+    sm_config_set_sideset_pins(&c, RGB_PIN);
+    sm_config_set_out_shift(&c, false, true, 24); /* MSB first, a pull every 24 bits */
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
+    sm_config_set_clkdiv(&c, (float)clock_get_hz(clk_sys) / (800000.0f * 10.0f));
+    pio_gpio_init(rgb_pio, RGB_PIN);
+    pio_sm_set_consecutive_pindirs(rgb_pio, (uint)rgb_sm, RGB_PIN, 1, true);
+    pio_sm_init(rgb_pio, (uint)rgb_sm, off, &c);
+    pio_sm_set_enabled(rgb_pio, (uint)rgb_sm, true);
+}
+
+static void rgb_set(uint8_t i, int32_t v)
+{
+    if (rgb_val[i] != v) { rgb_val[i] = v; rgb_dirty = 1; }
+}
+
+/* Send the colour once per scan, after the outputs are written. */
+static void rgb_flush(void)
+{
+    if (!rgb_dirty || rgb_sm < 0 || pio_sm_is_tx_fifo_full(rgb_pio, (uint)rgb_sm)) return;
+    rgb_dirty = 0;
+    uint32_t g = (uint32_t)((rgb_val[1] * 255 + 500) / 1000), r = (uint32_t)((rgb_val[0] * 255 + 500) / 1000),
+             b = (uint32_t)((rgb_val[2] * 255 + 500) / 1000);
+    pio_sm_put(rgb_pio, (uint)rgb_sm, ((g << 16) | (r << 8) | b) << 8);
+}
+#else
+#define N_RGB 0
+static void rgb_setup(void) {}
+static void rgb_set(uint8_t i, int32_t v) { (void)i; (void)v; }
+static void rgb_flush(void) {}
+#endif
+
 /* The ts_hal_* hooks below have C linkage from their declarations in
  * tinyscan.h and ts_runtime.h. (No extern "C" block here: the Arduino
  * builder's generated prototypes break on static functions inside one.) */
@@ -150,7 +230,8 @@ void ts_hal_write(uint8_t kind, uint8_t ch, int32_t v)
     } else {
         if (v < 0) v = 0;
         if (v > 1000) v = 1000;
-        analogWrite(AO_PINS[ch], (int)((v * 255L) / 1000L));
+        if (ch >= COUNT(AO_PINS)) rgb_set((uint8_t)(ch - COUNT(AO_PINS)), v);
+        else analogWrite(AO_PINS[ch], (int)((v * 255L) / 1000L));
     }
 }
 
@@ -359,6 +440,7 @@ void setup()
         pinMode(DO_PINS[i], OUTPUT);
     }
     for (uint8_t i = 0; i < COUNT(AO_PINS); i++) pinMode(AO_PINS[i], OUTPUT);
+    rgb_setup();
 
     ts_rt_config_t cfg = {}; /* zero every field, including the optional hooks */
     cfg.mem.vars = vars;
@@ -368,7 +450,7 @@ void setup()
     cfg.mem.n_ch[TS_IO_DI] = COUNT(DI_PINS);
     cfg.mem.n_ch[TS_IO_DO] = COUNT(DO_PINS);
     cfg.mem.n_ch[TS_IO_AI] = COUNT(AI_PINS);
-    cfg.mem.n_ch[TS_IO_AO] = COUNT(AO_PINS);
+    cfg.mem.n_ch[TS_IO_AO] = COUNT(AO_PINS) + N_RGB;
     cfg.prog = prog;
     cfg.prog_max = PROG_MAX;
     cfg.retain_ms = RETAIN_SAVE_MS;
@@ -384,4 +466,5 @@ void loop()
 {
     while (Serial.available() > 0) ts_rt_rx((uint8_t)Serial.read());
     ts_rt_poll();
+    rgb_flush();
 }

@@ -120,14 +120,32 @@
         {
           "path": "rp2040/tinyscan.uf2",
           "size": 180224,
-          "sha256": "fc98fbd2ad70d4312fe162adc9f37777ba1c67008ddb9d88835c8c59547e5314"
+          "sha256": "3d2336d51b005ffa1a195337949d0dd9fe6ecba4e37d76d8ae01000ae9fdbac9"
         }
       ],
       "uf2Family": 3834380118,
       "drive": "RPI-RP2",
       "fileName": "tinyscan-pico.uf2",
       "core": "rp2040:rp2040@6.5.0",
-      "baseCommit": "7a415c6",
+      "baseCommit": "b06c317",
+      "built": "2026-12-23"
+    },
+    "ydrp2040": {
+      "chip": "RP2040",
+      "family": "uf2",
+      "board": "VCC-GND YD-RP2040",
+      "files": [
+        {
+          "path": "ydrp2040/tinyscan.uf2",
+          "size": 182784,
+          "sha256": "becec29943026c7c2a44f92b0d721aae9dc08cf09b46dec7177ee7d7db251392"
+        }
+      ],
+      "uf2Family": 3834380118,
+      "drive": "RPI-RP2",
+      "fileName": "tinyscan-yd-rp2040.uf2",
+      "core": "rp2040:rp2040@6.5.0",
+      "baseCommit": "b06c317",
       "built": "2026-12-23"
     },
     "rp2350": {
@@ -138,14 +156,14 @@
         {
           "path": "rp2350/tinyscan.uf2",
           "size": 197120,
-          "sha256": "a9142cf21b2c0d9e522080f5b6adced7cb4966c442b66def55854d321c80563e"
+          "sha256": "626def3bea5f0b8ef9fc8e1a3d7f1196bd908ada2a4824a009160dd23b88da18"
         }
       ],
       "uf2Family": 3834380121,
       "drive": "RP2350",
       "fileName": "tinyscan-pico2.uf2",
       "core": "rp2040:rp2040@6.5.0",
-      "baseCommit": "7a415c6",
+      "baseCommit": "b06c317",
       "built": "2026-12-23"
     }
   },

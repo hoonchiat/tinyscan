@@ -73,7 +73,7 @@ await t('bundled ESP32 firmware: manifest, image files and MD5', async () => {
   }
   const fw = join(root, 'ide', 'firmware');
   const m = JSON.parse(readFileSync(join(fw, 'manifest.json'), 'utf8'));
-  eq(Object.values(m.targets).map((x) => x.chip).sort(), ['ESP32', 'ESP32-C6', 'ESP32-S3', 'GD32F303', 'RP2040', 'RP2350', 'STM32F103']);
+  eq(Object.values(m.targets).map((x) => x.chip).sort(), ['ESP32', 'ESP32-C6', 'ESP32-S3', 'GD32F303', 'RP2040', 'RP2040', 'RP2350', 'STM32F103']);
   for (const [name, tg] of Object.entries(m.targets).filter(([, x]) => !x.family)) {
     // the classic ESP32's ROM loads the bootloader from 0x1000, the newer chips' from 0
     eq(tg.files.map((f) => f.offset), [name === 'esp32' ? 0x1000 : 0, 0x8000, 0x10000], `${name} offsets`);
@@ -110,7 +110,7 @@ await t('bundled Pico and Pico 2 firmware: UF2 files for the boot ROM drive', as
   const fw = join(root, 'ide', 'firmware');
   const m = JSON.parse(readFileSync(join(fw, 'manifest.json'), 'utf8'));
   const local = async (u) => new Response(readFileSync(join(root, 'ide', u)));
-  for (const [name, family, fileName] of [['rp2040', 0xe48bff56, 'tinyscan-pico.uf2'], ['rp2350', 0xe48bff59, 'tinyscan-pico2.uf2']]) {
+  for (const [name, family, fileName] of [['rp2040', 0xe48bff56, 'tinyscan-pico.uf2'], ['ydrp2040', 0xe48bff56, 'tinyscan-yd-rp2040.uf2'], ['rp2350', 0xe48bff59, 'tinyscan-pico2.uf2']]) {
     const tg = m.targets[name];
     checkUf2Target(tg);
     eq([tg.uf2Family, tg.fileName, tg.core], [family, fileName, 'rp2040:rp2040@6.5.0'], `${name} manifest`);
@@ -126,7 +126,7 @@ await t('bundled Pico and Pico 2 firmware: UF2 files for the boot ROM drive', as
       const v = new DataView(data.buffer, data.byteOffset + o, 512);
       if (v.getUint32(28, true) === family) blocks.push({ addr: v.getUint32(12, true), d: data.subarray(o + 32, o + 32 + v.getUint32(16, true)) });
     }
-    const vt = blocks.find((b) => b.addr === (name === 'rp2040' ? 0x10000100 : 0x10000000)).d;
+    const vt = blocks.find((b) => b.addr === (family === 0xe48bff56 ? 0x10000100 : 0x10000000)).d;
     const dv = new DataView(vt.buffer, vt.byteOffset, 8);
     ok(dv.getUint32(0, true) >>> 28 === 2, `${name} stack pointer in RAM (0x${dv.getUint32(0, true).toString(16)})`);
     const rv = dv.getUint32(4, true);
@@ -134,7 +134,7 @@ await t('bundled Pico and Pico 2 firmware: UF2 files for the boot ROM drive', as
     // a damaged or swapped file is refused before it is offered
     const bad = (mut, why) => { const d = Uint8Array.from(data); mut(d, new DataView(d.buffer)); throws(() => parseUf2(d, family), why); };
     bad((d) => { d[512] ^= 1; }, /no UF2 marks/);
-    bad((d, v) => { v.setUint32(name === 'rp2040' ? 28 : 540, 0xe48bff56 ^ 1, true); }, /another (chip|family)/);
+    bad((d, v) => { v.setUint32(family === 0xe48bff56 ? 28 : 540, 0xe48bff56 ^ 1, true); }, /another (chip|family)/);
     bad((d, v) => { v.setUint32(d.length - 512 + 20, 9999, true); }, /out of sequence/);
     bad((d, v) => { v.setUint32(d.length - 512 + 12, 0x20000000, true); }, /outside flash|overlaps/);
     throws(() => parseUf2(data.subarray(0, 1000), family), /whole number/);
@@ -260,7 +260,7 @@ await t('single-file IDE build embeds everything', () => {
   for (const m of html.matchAll(/<script(?: type="module")?>([\s\S]*?)<\/script>/g)) {
     ok(csp.includes(`'sha256-${createHash('sha256').update(m[1], 'utf8').digest('base64')}'`), 'inline script hash in the CSP');
   }
-  for (const f of ['examples/rgb.tsn', 'firmware/manifest.json', 'firmware/esp32s3/tinyscan_esp.bin', 'firmware/esp32c6/bootloader.bin', 'firmware/esp32/tinyscan_esp.bin', 'firmware/stm32f103/tinyscan.bin', 'firmware/gd32f303/tinyscan.bin', 'firmware/rp2040/tinyscan.uf2', 'firmware/rp2350/tinyscan.uf2']) ok(html.includes(JSON.stringify(f)), `embeds ${f}`);
+  for (const f of ['examples/rgb.tsn', 'firmware/manifest.json', 'firmware/esp32s3/tinyscan_esp.bin', 'firmware/esp32c6/bootloader.bin', 'firmware/esp32/tinyscan_esp.bin', 'firmware/stm32f103/tinyscan.bin', 'firmware/gd32f303/tinyscan.bin', 'firmware/rp2040/tinyscan.uf2', 'firmware/ydrp2040/tinyscan.uf2', 'firmware/rp2350/tinyscan.uf2']) ok(html.includes(JSON.stringify(f)), `embeds ${f}`);
 });
 
 await t('serial link: disconnect closes the port; flasher refuses an open port', async () => {
@@ -984,9 +984,10 @@ await t('IDE board profiles match the STM32/GD32 pin tables (board.h), pin for p
 
 await t('IDE board profiles match the Arduino sketch, pin for pin', () => {
   const ino = readFileSync(join(root, 'runtime/examples/tinyscan_basic/tinyscan_basic.ino'), 'utf8');
-  // the tables per #if branch: Pico, then ESP8266 (#elif), then the Uno after #else
+  // the tables per #if branch: YD-RP2040, Pico, then ESP8266 (#elif), then the Uno after #else
   const at = (m) => ino.indexOf(m);
-  const pico = ino.slice(at('#if defined(ARDUINO_ARCH_RP2040)'), at('#elif defined(ARDUINO_ARCH_ESP8266)'));
+  const yd = ino.slice(at('#if defined(ARDUINO_YD_RP2040)'), at('#elif defined(ARDUINO_ARCH_RP2040)'));
+  const pico = ino.slice(at('#elif defined(ARDUINO_ARCH_RP2040)'), at('#elif defined(ARDUINO_ARCH_ESP8266)'));
   const e8266 = ino.slice(at('#elif defined(ARDUINO_ARCH_ESP8266)'), at('#else'));
   const uno = ino.slice(at('#else'));
   const list = (part, k) => /\{([^}]*)\}/.exec(part.slice(part.indexOf(`${k}_PINS`)))[1].split(',').map((x) => x.trim());
@@ -996,9 +997,75 @@ await t('IDE board profiles match the Arduino sketch, pin for pin', () => {
     for (const k of ['DI', 'DO', 'AI', 'AO']) eq(b.pins[k], list(part, k).map(fmt), `${name} ${k}`);
     eq(b.PWM, 0, `${name} has no PWM slots`);
   }
+  // YD-RP2040: the Pico's header pins plus the USR key, and the WS2812 on
+  // RGB_PIN as three AO slots after the AO pins (red, green, blue)
+  {
+    const b = boardByName('YD-RP2040'), fmt = (p) => `GP${p}`, rgbPin = /#define RGB_PIN (\d+)/.exec(yd)?.[1];
+    for (const k of ['DI', 'DO', 'AI']) eq(b.pins[k], list(yd, k).map(fmt), `YD-RP2040 ${k}`);
+    eq(b.pins.AO, [...list(yd, 'AO').map(fmt), ...Array(3).fill(`RGB LED (GP${rgbPin})`)], 'YD-RP2040 AO');
+    eq([rgbPin, b.aliases.KEY, b.pins.DI[8], b.aliases.LED, b.pins.DO[7]], ['23', 'DI8', 'GP24', 'DO7', 'GP25'], 'YD-RP2040 parts');
+    eq([b.aliases.LED_R, b.aliases.LED_G, b.aliases.LED_B], ['AO4', 'AO5', 'AO6'], 'YD-RP2040 RGB slots');
+    eq(b.PWM, 0, 'YD-RP2040 has no PWM slots');
+    // the sketch adds the RGB slots to the AO count, and only on boards with RGB_PIN
+    ok(/n_ch\[TS_IO_AO\] = COUNT\(AO_PINS\) \+ N_RGB/.test(ino), 'AO count includes N_RGB');
+    ok(!/RGB_PIN/.test(pico) && !/RGB_PIN/.test(uno.slice(0, uno.indexOf('#endif'))), 'RGB_PIN only on the YD-RP2040');
+  }
   // the ESP8266's LED (DO3) is active-low: DO_INVERT has bit 3, and only there
   eq(/#define DO_INVERT (0x[0-9a-f]+)u/i.exec(e8266)?.[1], '0x8', 'ESP8266 DO_INVERT');
   eq(boardByName('ESP8266 (D1 mini)').aliases.LED, 'DO3', 'ESP8266 LED slot');
+});
+
+await t('sketch: the WS2812 PIO program makes the WS2812 waveform (simulated cycle by cycle)', () => {
+  const ino = readFileSync(join(root, 'runtime/examples/tinyscan_basic/tinyscan_basic.ino'), 'utf8');
+  const code = /ws2812_code\[\] = \{([^}]*)\}/.exec(ino)[1].split(',').map((x) => Number(x.trim()));
+  // the configuration the sketch gives the state machine
+  ok(/sm_config_set_sideset\(&c, 1, false, false\)/.test(ino), 'one side-set pin, not optional');
+  ok(/sm_config_set_out_shift\(&c, false, true, 24\)/.test(ino), 'shift left (MSB first), autopull at 24 bits');
+  ok(/800000\.0f \* 10\.0f/.test(ino), '10 cycles a bit at 800 kHz');
+  ok(/\(\(g << 16\) \| \(r << 8\) \| b\) << 8/.test(ino), 'GRB in the top 24 bits');
+  // an RP2040 PIO state machine, for the instructions this program uses
+  // (JMP, OUT, MOV; side-set 1 bit + 4 delay bits), program loaded at 0
+  const run = (words, cycles) => {
+    let pc = 0, x = 0, y = 0, osr = 0, shifted = 32, pin = 0, delay = 0;
+    const fifo = [...words], wave = [];
+    for (let c = 0; c < cycles; c++) {
+      if (delay) { delay--; wave.push(pin); continue; }
+      const ins = code[pc], op = ins >>> 13, side = (ins >>> 12) & 1, dly = (ins >>> 8) & 15;
+      pin = side; // side-set happens even while the instruction stalls
+      let next = (pc + 1) % code.length, stall = false;
+      if (op === 3) { // OUT dest, n (autopull: refill before shifting when the OSR is spent)
+        if (shifted >= 24) { if (!fifo.length) stall = true; else { osr = fifo.shift() >>> 0; shifted = 0; } }
+        if (!stall) {
+          const n = ins & 31 || 32, v = osr >>> (32 - n);
+          osr = (osr << n) >>> 0; shifted += n;
+          ok(((ins >>> 5) & 7) === 1, 'OUT to X'); x = v;
+        }
+      } else if (op === 0) { // JMP cond, addr
+        const cond = (ins >>> 5) & 7, addr = ins & 31;
+        ok(cond === 0 || cond === 1, `jump condition ${cond}`);
+        if (cond === 0 || (cond === 1 && x === 0)) next = addr;
+      } else if (op === 5) { // MOV (here mov y, y: a nop)
+        ok((ins & 0xff) === 0x42, 'MOV y, y'); y = y | 0;
+      } else throw new Error(`instruction 0x${ins.toString(16)}`);
+      wave.push(pin);
+      if (stall) continue;
+      pc = next; delay = dly;
+    }
+    return wave;
+  };
+  // green 0xA5, red 0x0F, blue 0xC3: each bit is 10 cycles, a 1 high for 7, a 0 for 2
+  const g = 0xa5, r = 0x0f, b = 0xc3, word = ((g << 16) | (r << 8) | b) << 8;
+  const wave = run([word], 400);
+  const rises = [];
+  for (let i = 1; i < wave.length; i++) if (wave[i] && !wave[i - 1]) rises.push(i);
+  eq(rises.length, 24, 'one pulse a bit');
+  const bits = rises.map((i, k) => { let h = 0; while (wave[i + h]) h++; ok(k === 23 || rises[k + 1] - i === 10, `bit ${k}: 10 cycles`); return h; });
+  ok(bits.every((h) => h === 2 || h === 7), `high times ${[...new Set(bits)]}`);
+  const sent = bits.map((h) => (h === 7 ? 1 : 0)).join('');
+  eq(sent, [g, r, b].map((v) => v.toString(2).padStart(8, '0')).join(''), 'GRB, MSB first');
+  ok(wave.slice(rises[23] + 7).every((v) => v === 0), 'the line stays low after the last bit (latch)');
+  // at 800 kHz x 10: 0.25 us and 0.875 us high, inside the WS2812's 0.2-0.5 and 0.55-1.0 us (WS2812B datasheet)
+  eq([2 / 8, 7 / 8], [0.25, 0.875], 'high times in us');
 });
 
 await t('one version everywhere: IDE, package.json, Arduino library, changelog, docs', async () => {

@@ -41,6 +41,7 @@ const PROFILES = [
     power: { pin: 'VSYS', volts: '5 V', range: '1.8–5.5 V', fivePin: null, v3: '3V3(OUT)' },
     notes: [
       'The Pico 2 (RP2350) has the same pinout and uses the same sketch tables: everything here applies to both. Choose **RP2350 Pico 2** in the IDE for it.',
+      'The **VCC-GND YD-RP2040** has the Pico\'s header too, and everything here applies to it. Choose **YD-RP2040** in the IDE: it adds the USR key (GP24) as `DI8` (`KEY`) and the WS2812 RGB LED (GP23) as `AO4`–`AO6` (`LED_R`, `LED_G`, `LED_B`), both on the board. Its BOOT button is not readable by a program.',
       'Powered at **VSYS** (1.8–5.5 V). If USB may be plugged in at the same time, put a Schottky diode (e.g. 1N5819) from the 5 V supply to VSYS, as the Pico datasheet shows.',
       'The pins are **not 5 V tolerant**: never connect a 5 V signal straight to a GP pin.',
       '`DO7` is GP25, the on-board LED, which is not on the header. (On a Pico W or Pico 2 W the LED is on the Wi-Fi chip instead: GP25 does not light it.)',

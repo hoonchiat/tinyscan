@@ -14,8 +14,16 @@ In development; not released yet. The latest release is 1.2.1.
   addresses), can restart a Pico that already runs TinyScan into BOOTSEL
   (Chrome or Edge; the core's 1200-baud reset), and connects when the board
   comes back. Saving the file works in any browser.
+- **VCC-GND YD-RP2040** board (Pico-compatible, USB-C): a new board profile
+  and its own UF2 in **Flash…**. The Pico's pins, plus its USR key as `DI8`
+  (`KEY`), its blue LED as `DO7` (`LED`) and its WS2812 RGB LED as
+  `AO4`–`AO6` (`LED_R`, `LED_G`, `LED_B`), as on the ESP32-S3/C6 boards.
+  New example **yd_rgb**. The sketch drives the WS2812 with the RP2040's
+  PIO, so the timing stays exact while interrupts run; a test simulates
+  the PIO program cycle by cycle and checks the waveform. Other RP2040 and
+  RP2350 boards with a WS2812 can use it: define `RGB_PIN` in the sketch.
 - The firmware is the Arduino sketch with its default pins, built by
-  `tools/build-firmware.mjs rp2040 rp2350` with arduino-cli and the
+  `tools/build-firmware.mjs rp2040 ydrp2040 rp2350` with arduino-cli and the
   arduino-pico core 6.5.0; CI rebuilds it and warns if the bundled files
   differ. The single-file IDE grows by about 500 KB.
 
