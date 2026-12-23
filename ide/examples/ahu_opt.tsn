@@ -1,106 +1,322 @@
-// Air handler (VAV), optimised in the style of ASHRAE Guideline 36:
-// - duct static pressure and supply air temperature are both reset by trim &
-//   respond from the VAV boxes' requests, so the fan and the coils do only
-//   what the worst zone needs;
-// - the supply air setpoint is lowest only in warm weather;
-// - demand-controlled ventilation: minimum outdoor air follows CO2;
-// - fixed dry-bulb economizer, used before any mechanical cooling;
-// - one control loop for heating, economizer and cooling in sequence, so
-//   they never run against each other;
-// - soft fan start, fan failure alarm, freeze protection.
-// Uses the HVAC library. Compare with the simpler `ahu` example.
+// ============================================================================
+// AHU_OPT: multiple-zone VAV air handling unit, high-performance sequence
+// ============================================================================
+// Supply fan with VFD, chilled water cooling coil, optional hot water heating
+// coil, outdoor air damper with economizer. The sequence follows ASHRAE
+// Guideline 36 (multiple-zone VAV AHU) as far as this controller's I/O
+// allows, ventilation per ASHRAE 62.1 (demand-controlled ventilation), the
+// control requirements of ASHRAE 90.1, ISO 52120-1 class A functions, and the
+// indoor air limits of Singapore SS 554 / NEA. The full guide, with the
+// standards checklist, test sequence and site set-up, is docs/HVAC_EXAMPLES.md.
+// A starting point for a real sequence: not tested on a plant, not a
+// GMP-validated system.
+//
+// UNITS: IMPERIAL = false uses SI (°C, K, Pa, ppm, %); true uses I-P (°F,
+// °F difference, inWC). Every setting below gives its SI value and, in
+// [IP: ...], the I-P value to use instead. tools/hvac-units.mjs writes the
+// I-P version of this file for you. Control runs in SI internally.
+//
+// ---------------------------------------------------------------------------
+// SEQUENCE OF OPERATION
+// ---------------------------------------------------------------------------
+// 1 Unit mode. The unit runs while the schedule (DI0) says occupied, the
+//   fire alarm relay (DI3) is healthy and the freeze-stat (DI2) has not
+//   tripped. Otherwise: fan off, outdoor air damper closed, cooling valve
+//   closed, heating valve closed (fully open after a freeze trip).
+// 2 Supply fan. Started with the unit; air flow must be proven (DI1) within
+//   FAN_PROOF, else a critical "fan failure" alarm and all loops stay off.
+//   Proof while the fan is commanded off for FAN_PROOF = "fan in hand"
+//   alarm. The speed ramps up at FAN_RAMP %/s (soft start).
+// 3 Duct static pressure setpoint: trim & respond (Guideline 36). It starts
+//   at DSP_0 and waits T_DELAY after the fan proves; then every T_TR it
+//   trims DSP_TRIM while there are no more than REQ_IGNORE pressure
+//   requests, and responds DSP_RES per request above that (at most
+//   DSP_RESMAX), within DSP_MIN..DSP_MAX.
+// 4 Fan speed: PI loop on duct static pressure, FAN_MIN..100 %.
+// 5 Supply air temperature (SAT) setpoint: trim & respond between SAT_MIN
+//   and SAT_MAX from the zones' cooling requests (starts at SAT_MAX, trims
+//   SAT_TRIM, responds SAT_RES per request, at most SAT_RESMAX). Outdoor air
+//   reset limits it: at OAT_RST_LO or below the trim & respond value
+//   applies, at OAT_RST_HI or above SAT_MIN, linear between. SAT_MIN is
+//   also used when the return air is too humid (DI7) or the outdoor sensor
+//   has failed, so the coil keeps dehumidifying (hot, humid climates such as
+//   Singapore sit at SAT_MIN all year).
+// 6 SAT control: one PI loop, output -100..+100 %, split in sequence so
+//   heating, economizer and cooling never run against each other:
+//   -100..0 heating valve 100..0 %; 0..+50 economizer outdoor damper from
+//   the minimum to 100 %; +50..+100 cooling valve 0..100 %. Without the
+//   economizer, 0..+100 is the cooling valve and the damper stays at the
+//   minimum.
+// 7 Minimum outdoor air (ASHRAE 62.1 with DCV): damper OA_AREA % (the area
+//   component) at CO2_LOW or below, OA_DESIGN % (design occupancy) at
+//   CO2_HIGH or above, linear between. Failed CO2 sensor: OA_DESIGN.
+// 8 Economizer: allowed while ECON_ENABLE and the outdoor air is below the
+//   fixed dry-bulb high limit ECON_HI (back on ECON_BAND below it). Set the
+//   limit for your ASHRAE 90.1 climate zone; switch it off in hot, humid
+//   climates (zone 0A/1A, e.g. Singapore).
+// 9 Freeze protection. Stage 1: SAT below FRZ_SAT for 5 min: economizer off
+//   (damper at the minimum), maintenance alarm, until SAT is FRZ_RESET above
+//   it. Stage 2: the freeze-stat (DI2) opens: fan off, damper closed,
+//   heating valve 100 %, critical alarm, latched until the schedule turns
+//   the unit off. Not used in climates without frost.
+// 10 Fire: the fire alarm relay (DI3) opens: fan off, damper closed, valves
+//   closed, critical alarm (the fire code's hard-wired shutdown must also
+//   stop the fan without this controller).
+// 11 Sensor failure (4-20 mA signal below 3.6 mA): SAT or duct pressure:
+//   that loop holds its last output; outdoor air: economizer off, SAT at
+//   SAT_MIN; CO2: OA at OA_DESIGN. Each raises the maintenance alarm.
+// 12 Alarms. Critical (DO1): fire, freeze-stat, fan failure, fan in hand.
+//   Maintenance (DO2): dirty filter (60 s), failed sensor, CO2 above
+//   CO2_ALARM for 10 min, high return humidity for 30 min, freeze stage 1.
+// ---------------------------------------------------------------------------
 program ahu_opt
 cycle 200ms
 
-input  occupied : bool @ DI0     // run command from the schedule
-input  fanProof : bool @ DI1     // supply fan status (differential pressure switch)
-input  freeze   : bool @ DI2     // freeze-stat: true = coil too cold
-input  sapReq   : bool @ DI3     // a VAV box damper is over 95 % open (pressure request)
-input  coolReq  : bool @ DI4     // a zone is too warm at full cooling (cooling request)
-input  satRaw   : int  @ AI0     // supply air, tenths of a degree C
-input  oatRaw   : int  @ AI1     // outdoor air, 0..1000 = -40..+60 C
-input  sapRaw   : int  @ AI2     // duct static pressure, Pa
-input  co2Raw   : int  @ AI3     // return air CO2, 0..1000 = 0..2000 ppm
-output fan      : bool @ DO0
-output alarm    : bool @ DO1
-output heatV    : int  @ AO0     // heating valve, 0..1000 = 0..100 %
-output coolV    : int  @ AO1     // cooling valve
-output damperO  : int  @ AO2     // outdoor air damper
-output fanSpeed : int  @ AO3     // supply fan VFD
+// ---- I/O ------------------------------------------------------------------
+// Digital inputs: true = contact closed (input pulled to GND). Safety inputs
+// are normally closed (true = healthy), so a broken wire stops the unit.
+input  occupied : bool @ DI0     // occupied schedule: closed = occupied (time switch or BMS relay)
+input  fanProof : bool @ DI1     // supply fan proof: closed = air flow (dP switch across the fan, or the VFD run relay)
+input  freezeOk : bool @ DI2     // freeze-stat (low-limit thermostat, about 3 °C / 38 °F), NC: open = trip or broken wire
+input  fireOk   : bool @ DI3     // fire alarm panel relay, NC: open = fire alarm or broken wire
+input  filterDP : bool @ DI4     // filter dP switch: closed = dirty (set to the filter's final pressure drop)
+input  pressReq : bool @ DI5     // pressure request from the VAV boxes: closed = a box damper is over 95 % open
+input  coolReq  : bool @ DI6     // cooling request: closed = a zone is too warm with its box at full cooling air flow
+input  hiRH     : bool @ DI7     // return air humidistat: closed = humidity above its setting (e.g. 65 % RH)
+// Analog inputs: 4-20 mA transmitters. The count is 0..1000 = 0..20 mA, so
+// RAW_ZERO (200) = 4 mA = the low end of the range and 1000 = 20 mA = the
+// high end. A count below RAW_FAULT (180 = 3.6 mA) is a failed signal.
+input  satRaw   : int  @ AI0     // supply air temperature after the fan, SAT_LO..SAT_HI (°C, or °F)
+input  oatRaw   : int  @ AI1     // outdoor air temperature, shaded, at the intake, OAT_LO..OAT_HI (°C, or °F)
+input  dspRaw   : int  @ AI2     // duct static pressure, about 2/3 down the main duct, DSP_LO..DSP_HI (Pa, or inWC)
+input  co2Raw   : int  @ AI3     // return air CO2, CO2_LO..CO2_HI (ppm)
+// Outputs. Analog outputs: 0..100 % = AO_ZERO..1000 (0-10 V, or 2-10 V).
+output fanCmd   : bool @ DO0     // supply fan start (VFD run)
+output alarm    : bool @ DO1     // critical alarm
+output maint    : bool @ DO2     // maintenance alarm
+output heatV    : int  @ AO0     // heating valve, 0..100 % open (actuator closes on power loss)
+output coolV    : int  @ AO1     // chilled water valve, 0..100 % open
+output oaDamper : int  @ AO2     // outdoor air damper, 0..100 % open (return damper linked, opposite)
+output fanSpeed : int  @ AO3     // supply fan VFD speed reference, 0..100 %
 
-const  SAT_MIN  = 12.8           // coldest supply air, C
-const  SAT_MAX  = 18.0           // warmest supply air the reset may ask for
-const  HI_LIMIT = 24.0           // economizer high limit (fixed dry bulb), C
-const  OA_MIN   = 15.0           // outdoor air for the building alone, %
-const  OA_DCV   = 40.0           // outdoor air with the design number of people, %
-const  FAN_MIN  = 30.0           // lowest fan speed, %
+// ---- Network points (optional) ---------------------------------------------
+// A BMS gateway may write the zones' request counts here over the TinyScan
+// link (SETVAR); then set REQ_IGNORE to 2, as Guideline 36 does. With only
+// the summary contacts (DI5, DI6) each closed contact counts as 1 request.
+var    netPressReq : int = 0
+var    netCoolReq  : int = 0
 
-var    sat, oat, sap, co2 : float
-var    spSap, spTr, spSat, y, speed, cmd, oaMin : float
-var    heat, cool, damper : float
-var    proven, econOk, tripped, fanFail : bool
-timer  proofT
+// ---- Site settings ----------------------------------------------------------
+const  IMPERIAL   = false        // false: SI units; true: I-P units (use the [IP: ...] values)
+const  HEATING    = true         // false: no heating coil (cooling-only, e.g. tropical climates)
+const  ECON_ENABLE = true        // false: no economizer (ASHRAE climate zones 0A/1A, e.g. Singapore)
+const  RAW_ZERO   = 200          // input count at 4 mA (0 for 0-10 V transmitters)
+const  RAW_FAULT  = 180          // below this a signal has failed: 3.6 mA (NAMUR NE 43); -1 for 0-10 V
+const  AO_ZERO    = 0            // output count at 0 %: 0 for 0-10 V actuators, 200 for 2-10 V
+// sensor ranges (the values at 4 mA and 20 mA)
+const  SAT_LO     = 0.0          // °C   [IP: 32.0 °F]
+const  SAT_HI     = 50.0         // °C   [IP: 122.0 °F]
+const  OAT_LO     = -40.0        // °C   [IP: -40.0 °F]
+const  OAT_HI     = 60.0         // °C   [IP: 140.0 °F]
+const  DSP_LO     = 0.0          // Pa   [IP: 0.0 inWC]
+const  DSP_HI     = 500.0        // Pa   [IP: 2.0 inWC]
+const  CO2_LO     = 0.0          // ppm  [IP: 0.0 ppm]
+const  CO2_HI     = 2000.0       // ppm  [IP: 2000.0 ppm]
+// duct static pressure trim & respond (Guideline 36 defaults; DSP_MAX from TAB)
+const  DSP_0      = 120.0        // Pa   [IP: 0.5 inWC]   initial setpoint
+const  DSP_MIN    = 25.0         // Pa   [IP: 0.1 inWC]
+const  DSP_MAX    = 375.0        // Pa   [IP: 1.5 inWC]   design (set by the air balancer)
+const  DSP_TRIM   = -12.0        // Pa   [IP: -0.05 inWC]
+const  DSP_RES    = 15.0         // Pa   [IP: 0.06 inWC]
+const  DSP_RESMAX = 32.0         // Pa   [IP: 0.13 inWC]
+const  REQ_IGNORE = 0            // requests ignored: 2 with per-zone counts (Guideline 36), 0 with summary contacts
+const  T_DELAY    = 10m          // trim & respond starts this long after the fan proves
+const  T_TR       = 2m           // trim & respond interval
+// supply air temperature
+const  SAT_MIN    = 12.8         // °C   [IP: 55.0 °F]    coldest supply air (dehumidification)
+const  SAT_MAX    = 18.0         // °C   [IP: 65.0 °F]    warmest supply air in cooling
+const  SAT_TRIM   = 0.1          // K    [IP: 0.2 °F]
+const  SAT_RES    = -0.2         // K    [IP: -0.3 °F]
+const  SAT_RESMAX = -0.6         // K    [IP: -1.0 °F]
+const  OAT_RST_LO = 16.0         // °C   [IP: 60.0 °F]    at or below: trim & respond value
+const  OAT_RST_HI = 21.0         // °C   [IP: 70.0 °F]    at or above: SAT_MIN
+// ventilation (ASHRAE 62.1 ventilation rate procedure; positions set by TAB)
+const  OA_AREA    = 15.0         // %    damper for the area component (Ra x Az) alone
+const  OA_DESIGN  = 40.0         // %    damper for design occupancy (Rp x Pz + Ra x Az)
+const  CO2_LOW    = 600.0        // ppm  at or below: OA_AREA
+const  CO2_HIGH   = 1000.0       // ppm  at or above: OA_DESIGN (NEA guideline: 1000 ppm)
+const  CO2_ALARM  = 1100.0       // ppm  alarm level (SS 554: 700 ppm above outdoor, about 1100 ppm)
+// economizer and freeze protection
+const  ECON_HI    = 24.0         // °C   [IP: 75.0 °F]    fixed dry-bulb high limit (ASHRAE 90.1, by climate zone)
+const  ECON_BAND  = 1.0          // K    [IP: 1.8 °F]
+const  FRZ_SAT    = 4.4          // °C   [IP: 40.0 °F]    freeze stage 1 below this for 5 min
+const  FRZ_RESET  = 2.8          // K    [IP: 5.0 °F]     ... until this much above it
+// fan and loops (gains act on SI values: % per Pa, % per K)
+const  FAN_MIN    = 30.0         // %    lowest VFD speed (motor cooling, coil face velocity)
+const  FAN_RAMP   = 5.0          // %    speed change per second at most
+const  FAN_PROOF  = 30s          // fan proof and fan-in-hand delay
+const  FAN_KP     = 0.1          // %/Pa
+const  FAN_TI     = 30s
+const  SAT_KP     = -8.0         // %/K  (negative: cooling acts on SAT above setpoint)
+const  SAT_TI     = 2m
+
+const  NAN : float = 0.0 / 0.0
+
+// ---- Working variables (SI units) ------------------------------------------
+var    ip = IMPERIAL               // variables, so the choices are made at run time
+var    heatAllowed = HEATING
+var    econAllowed = ECON_ENABLE
+var    sat, oat, dsp, co2 : float
+var    dsp0, dspMin, dspMax, dspTrim, dspRes, dspResMax : float
+var    satMin, satMax, satTrim, satRes, satResMax, oatRstLo, oatRstHi : float
+var    econHi, econBand, frzSat, frzReset : float
+var    dspSp, satTr, satSp, speed, cmd, y, oaMin, heat, cool, damper : float
+var    pReq, cReq : int
+var    run, frozen, proven, trEn, fanFail, fanHand, econOk, frz1, lowSat : bool
+var    satBad, oatBad, dspBad, co2Bad, filterAlm, co2Alm, rhAlm : bool
+timer  failT, handT, tdT, frzT, filT, co2T, rhT
+
+// ---- Unit and signal helpers -------------------------------------------------
+func degC(x: float): float       // site temperature (°C or °F) -> °C
+  if ip then
+    return f_to_c(x)
+  end
+  return x
+end
+
+func dK(x: float): float         // site temperature difference (K or °F) -> K
+  if ip then
+    return df_to_dc(x)
+  end
+  return x
+end
+
+func pa(x: float): float         // site pressure (Pa or inWC) -> Pa
+  if ip then
+    return inwc_to_pa(x)
+  end
+  return x
+end
+
+func ai(raw: int, lo: float, hi: float): float   // input count -> site units; NaN when failed
+  if raw < RAW_FAULT then
+    return NAN
+  end
+  return lo + (hi - lo) * float(raw - RAW_ZERO) / float(1000 - RAW_ZERO)
+end
+
+func ao(pct: float): int         // 0..100 % -> output count
+  return AO_ZERO + int(clamp(pct, 0.0, 100.0) * float(1000 - AO_ZERO) / 100.0)
+end
+
+init
+  dsp0 = pa(DSP_0)
+  dspMin = pa(DSP_MIN)
+  dspMax = pa(DSP_MAX)
+  dspTrim = pa(DSP_TRIM)
+  dspRes = pa(DSP_RES)
+  dspResMax = pa(DSP_RESMAX)
+  satMin = degC(SAT_MIN)
+  satMax = degC(SAT_MAX)
+  satTrim = dK(SAT_TRIM)
+  satRes = dK(SAT_RES)
+  satResMax = dK(SAT_RESMAX)
+  oatRstLo = degC(OAT_RST_LO)
+  oatRstHi = degC(OAT_RST_HI)
+  econHi = degC(ECON_HI)
+  econBand = dK(ECON_BAND)
+  frzSat = degC(FRZ_SAT)
+  frzReset = frzSat + dK(FRZ_RESET)
+end
 
 loop
-  sat = lag(float(satRaw) / 10.0, 5s)
-  oat = lag(float(oatRaw) / 10.0 - 40.0, 30s)
-  sap = lag(float(sapRaw), 2s)
-  co2 = lag(float(co2Raw) * 2.0, 30s)
+  // -- measurements, converted to SI and filtered; a failed signal is NaN,
+  //    and lag() then holds the last good value
+  sat = lag(degC(ai(satRaw, SAT_LO, SAT_HI)), 5s)
+  oat = lag(degC(ai(oatRaw, OAT_LO, OAT_HI)), 30s)
+  dsp = lag(pa(ai(dspRaw, DSP_LO, DSP_HI)), 2s)
+  co2 = lag(ai(co2Raw, CO2_LO, CO2_HI), 30s)
+  satBad = satRaw < RAW_FAULT
+  oatBad = oatRaw < RAW_FAULT
+  dspBad = dspRaw < RAW_FAULT
+  co2Bad = co2Raw < RAW_FAULT
 
-  // freeze protection latches until the unit is switched off
-  if freeze then
-    tripped = true
+  // -- 1, 9, 10: unit mode; the freeze-stat trip latches until the unit is off
+  if not freezeOk then
+    frozen = true
   elsif not occupied then
-    tripped = false
+    frozen = false
+  end
+  run = occupied and fireOk and not frozen
+
+  // -- 2: supply fan
+  fanCmd = run
+  proven = run and fanProof
+  fanFail = ton(failT, run and not fanProof, FAN_PROOF)
+  fanHand = ton(handT, not run and fanProof, FAN_PROOF)
+  trEn = ton(tdT, proven, T_DELAY)
+
+  // -- 3, 4: duct static pressure trim & respond, PI on the fan speed, soft start
+  pReq = netPressReq + int(pressReq)
+  dspSp = trim_respond(trEn, pReq, dsp0, dspMin, dspMax, dspTrim, dspRes, dspResMax, REQ_IGNORE, T_TR)
+  speed = pid(proven, dspSp, dsp, FAN_KP, FAN_TI, 0, FAN_MIN, 100.0)
+  cmd = ramp(speed, FAN_RAMP, 1s)
+
+  // -- 5: supply air temperature setpoint
+  cReq = netCoolReq + int(coolReq)
+  satTr = trim_respond(trEn, cReq, satMax, satMin, satMax, satTrim, satRes, satResMax, REQ_IGNORE, T_TR)
+  satSp = reset_sched(oat, oatRstLo, oatRstHi, satTr, satMin)
+  if oatBad or hiRH then
+    satSp = satMin
   end
 
-  // fan, with a failure alarm when there's no proof within 30 s
-  fan = occupied and not tripped
-  proven = fan and fanProof
-  fanFail = ton(proofT, fan and not fanProof, 30s)
-  alarm = fanFail or tripped
+  // -- 7: minimum outdoor air from CO2 (demand-controlled ventilation)
+  oaMin = reset_sched(co2, CO2_LOW, CO2_HIGH, OA_AREA, OA_DESIGN)
+  if co2Bad then
+    oaMin = OA_DESIGN
+  end
 
-  // 1. duct static: start at 250 Pa; every 2 min lower it 10 Pa while no box
-  //    asks, raise it 15 Pa when one does. PID on the fan speed.
-  spSap = trim_respond(proven, int(sapReq), 250.0, 100.0, 500.0, -10.0, 15.0, 15.0, 0, 2m)
-  speed = pid(proven, spSap, sap, 0.1, 30s, 0, FAN_MIN, 100.0)
-  cmd = ramp(speed, 5.0, 1s)                    // soft start: at most 5 % a second
+  // -- 9: freeze protection stage 1 (low supply air)
+  lowSat = hyst(sat, frzSat, frzReset)
+  frz1 = ton(frzT, lowSat and proven, 5m)
 
-  // 2. supply air: start at the warmest; every 5 min 0.1 C warmer while no
-  //    zone asks, 0.2 C colder when one does. Warmer air means less cooling,
-  //    more economizer hours and less reheat at the boxes.
-  spTr = trim_respond(proven, int(coolReq), SAT_MAX, SAT_MIN, SAT_MAX, 0.1, -0.2, -0.2, 0, 5m)
-  //    in warm weather the air must also dry the building: the reset only
-  //    applies below 16 C outside and gives way to SAT_MIN by 21 C
-  spSat = reset_sched(oat, 16.0, 21.0, spTr, SAT_MIN)
+  // -- 8: economizer
+  econOk = econ(oat, econHi, econHi, econBand) and econAllowed and not oatBad and not frz1
 
-  // 3. demand-controlled ventilation: 600 ppm or less = OA_MIN, 1000 ppm = OA_DCV
-  oaMin = reset_sched(co2, 600.0, 1000.0, OA_MIN, OA_DCV)
-
-  // 4. one loop for the supply air: -100 = full heat, 0 = minimum air, +100 = full cooling
-  y = pid(proven, spSat, sat, -8.0, 2m, 0, -100.0, 100.0)
-  econOk = econ(oat, HI_LIMIT, HI_LIMIT, 1.0)   // no return air sensor: high limit only
-  heat = clamp(-y, 0.0, 100.0)
+  // -- 6: one loop for heating, economizer and cooling
+  y = pid(proven, satSp, sat, SAT_KP, SAT_TI, 0, -100.0, 100.0)
+  heat = 0.0
+  if heatAllowed then
+    heat = clamp(-y, 0.0, 100.0)
+  end
   if econOk then
-    damper = max(oaMin, clamp(y * 2.0, 0.0, 100.0))   // 0..50: outdoor air first
-    cool = clamp((y - 50.0) * 2.0, 0.0, 100.0)        // 50..100: then the valve
+    damper = max(oaMin, clamp(y * 2.0, 0.0, 100.0))
+    cool = clamp((y - 50.0) * 2.0, 0.0, 100.0)
   else
     damper = oaMin
     cool = clamp(y, 0.0, 100.0)
   end
 
+  // -- 1, 9, 10: off, fire and freeze states
   if not proven then
     damper = 0.0
     cool = 0.0
     heat = 0.0
     cmd = 0.0
   end
-  if tripped then
-    heat = 100.0          // keep the coil from freezing
+  if frozen and heatAllowed then
+    heat = 100.0
   end
 
-  heatV = int(heat * 10.0)
-  coolV = int(cool * 10.0)
-  damperO = int(damper * 10.0)
-  fanSpeed = int(cmd * 10.0)
+  heatV = ao(heat)
+  coolV = ao(cool)
+  oaDamper = ao(damper)
+  fanSpeed = ao(cmd)
+
+  // -- 12: alarms
+  filterAlm = ton(filT, filterDP and proven, 60s)
+  co2Alm = ton(co2T, co2 > CO2_ALARM and proven and not co2Bad, 10m)
+  rhAlm = ton(rhT, hiRH and proven, 30m)
+  alarm = not fireOk or frozen or fanFail or fanHand
+  maint = filterAlm or satBad or oatBad or dspBad or co2Bad or co2Alm or rhAlm or frz1
 end

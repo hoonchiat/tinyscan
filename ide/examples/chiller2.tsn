@@ -1,143 +1,299 @@
-// Two-chiller plant, optimised. Constant primary flow: each chiller has its
-// own chilled water pump and condenser water pump, and one cooling tower.
-// - chilled water temperature reset by trim & respond from the air
-//   handlers' valve requests: as warm as the worst coil allows (each 1 C
-//   warmer saves roughly 2-3 % of chiller energy);
-// - staging on the measured plant load: the second chiller starts above
-//   90 % of one, and stops when both run below 40 % (one chiller at 80 % is
-//   more efficient than two at 40 %; check your chillers' part-load curve);
-// - the lead chiller is the one with fewer run hours (kept through power
-//   cuts), and a faulted chiller hands over to the other at once;
-// - condenser water reset: the tower aims for outdoor wet bulb + approach,
-//   within what the chillers accept; a bypass valve protects a cold start;
-// - pumps start 30 s before their chiller and run on 3 min after it;
-//   anti-short-cycle timers (15 min on, 10 min off; after a power cut a
-//   chiller also waits 10 min before it starts); low-flow and fault alarms.
-// Uses the HVAC library. Compare with the simpler `chiller` example.
+// ============================================================================
+// CHILLER2: two-chiller water-cooled plant, constant primary flow
+// ============================================================================
+// Two water-cooled chillers, each with its own chilled water pump and
+// condenser water pump, one cooling tower with a VFD fan and a tower bypass
+// valve. Follows the plant measures of ASHRAE 90.1 (chilled water reset) and
+// ASHRAE Guideline 36 (trim & respond from the air handlers' requests,
+// load-based staging), outputs the plant load for efficiency monitoring
+// (Singapore SS 591 / BCA Green Mark: kW/RT needs chiller power meters too),
+// and keeps idle cooling tower water moving (good practice under the NEA
+// Code of Practice for the control of Legionella in cooling towers; water
+// treatment, bleed-off and testing are done outside this controller). Full
+// guide: docs/HVAC_EXAMPLES.md. A starting point for a real sequence: not
+// tested on a plant, not a GMP-validated system.
+//
+// UNITS: IMPERIAL = false uses SI (°C, K, L/s, kW); true uses I-P (°F, °F
+// difference, gpm, tons of refrigeration). Every setting gives its SI value
+// and, in [IP: ...], the I-P value; tools/hvac-units.mjs writes the I-P
+// version for you.
+//
+// ---------------------------------------------------------------------------
+// SEQUENCE OF OPERATION
+// ---------------------------------------------------------------------------
+// 1 Plant enable. The plant runs while DI0 is closed and at least one
+//   chiller is healthy (DI1, DI2). The lead chiller runs whenever enabled.
+// 2 Chilled water supply setpoint: trim & respond from the air handlers'
+//   requests (DI5): starts at CHW_MIN; every 5 min it trims CHW_TRIM
+//   (warmer, more efficient chillers) with no request, and responds CHW_RES
+//   with one, within CHW_MIN..CHW_MAX. Sent to the chillers on AO0. In humid
+//   climates keep CHW_MAX low enough for the coils to dehumidify.
+// 3 Plant load = flow x 4.19 x (return - supply), with FLOW per running
+//   chiller (constant primary). Part-load ratio (PLR) = load / capacity of
+//   the running chillers. Supply more than WARM_DEV above setpoint for 10
+//   min counts as 100 %. The count is held while a chiller is starting.
+//   AO3 outputs the load for the BMS (SS 591 efficiency monitoring).
+// 4 Staging. The second chiller starts after STG_DELAY above STG_UP and
+//   stops after STG_DELAY below STG_DOWN (with two running, 40 % each = 80 %
+//   of one: one chiller near full load is usually more efficient; check the
+//   chillers' part-load curves).
+// 5 Lead/lag. The lead is the healthy chiller with fewer run hours (kept
+//   through power cuts), chosen while the plant is off, or when the lead has
+//   run 168 h more than the other. A faulted chiller hands over at once.
+// 6 Start and stop. A chiller's chilled water and condenser water pumps
+//   start first; the chiller starts PUMP_LEAD later if both flow switches
+//   (DI3, DI4) prove flow. The pumps follow the chiller and run on PUMP_LAG
+//   after it stops. Anti-short-cycle: CH_MINON on, CH_MINOFF off (also
+//   after a power cut). A chiller fault or lost flow stops it at once.
+// 7 Condenser water: tower leaving water setpoint = wet bulb + APPROACH,
+//   within CW_MIN..CW_MAX (CW_MAX if the wet bulb sensor fails). Tower fan:
+//   PI loop, on above 10 % demand, at least TOWER_MIN % speed. Bypass valve:
+//   opens to keep the condenser water above CW_MIN (cold starts).
+// 8 Idle tower circulation: with no condenser pump running for STAG_IDLE,
+//   the lead condenser pump runs for STAG_RUN (tower fan off) so the basin
+//   and pipes don't stagnate.
+// 9 Sensor failure (below 3.6 mA): supply or return: staging held, load
+//   output 0; condenser water: tower fan 100 % while pumps run, bypass
+//   closed; wet bulb: condenser setpoint CW_MAX. Each raises the alarm.
+// 10 Alarm (DO7): chiller fault, no chilled water or condenser water flow
+//   within 20 s of a pump start, supply too warm with every available
+//   chiller running, failed sensor.
+// ---------------------------------------------------------------------------
 program chiller2
 cycle 500ms
 
-input  enable  : bool @ DI0      // plant enable (schedule or BMS)
-input  fault1  : bool @ DI1      // chiller 1 fault (from its own controller)
-input  fault2  : bool @ DI2      // chiller 2 fault
-input  flowOk  : bool @ DI3      // chilled water flow switch
-input  chwReq  : bool @ DI4      // an air handler's cooling valve is over 95 % open
-input  supRaw  : int  @ AI0      // chilled water supply, tenths of a degree C
-input  retRaw  : int  @ AI1      // chilled water return
-input  cwsRaw  : int  @ AI2      // condenser water supply (leaving the tower)
-input  wbRaw   : int  @ AI3      // outdoor wet bulb, 0..1000 = -40..+60 C
-output ch1     : bool @ DO0      // chiller enables
-output ch2     : bool @ DO1
-output chwp1   : bool @ DO2      // chilled water pumps
-output chwp2   : bool @ DO3
-output cwp1    : bool @ DO4      // condenser water pumps
-output cwp2    : bool @ DO5
-output tower   : bool @ DO6      // cooling tower fan enable
-output alarm   : bool @ DO7
-output spOut   : int  @ AO0      // chilled water setpoint to the chillers, tenths of C
-output towerV  : int  @ AO1      // tower fan speed, 0..1000 = 0..100 %
-output bypassV : int  @ AO2      // tower bypass valve (open = water skips the tower)
+// ---- I/O ------------------------------------------------------------------
+// Digital inputs: true = contact closed. The chiller "healthy" inputs are
+// normally closed (true = healthy), so a broken wire counts as a fault.
+input  enable   : bool @ DI0     // plant enable: closed = run (schedule, BMS, or a demand signal)
+input  ch1Ok    : bool @ DI1     // chiller 1 healthy, NC: open = fault (its common alarm relay) or broken wire
+input  ch2Ok    : bool @ DI2     // chiller 2 healthy, NC
+input  chwFlow  : bool @ DI3     // chilled water flow switch in the common header: closed = flow
+input  cwFlow   : bool @ DI4     // condenser water flow switch: closed = flow
+input  chwReq   : bool @ DI5     // request: closed = an air handler's chilled water valve is over 95 % open
+// Analog inputs: 4-20 mA, RAW_ZERO (4 mA) ..1000 (20 mA) = the range;
+// below RAW_FAULT (3.6 mA) = failed. Use immersion sensors in thermowells.
+input  supRaw   : int  @ AI0     // chilled water supply, common header, CHW_LO..CHW_HI (°C, or °F)
+input  retRaw   : int  @ AI1     // chilled water return, common header, CHW_LO..CHW_HI (°C, or °F)
+input  cwsRaw   : int  @ AI2     // condenser water supply (leaving the tower), CW_LO..CW_HI (°C, or °F)
+input  wbRaw    : int  @ AI3     // outdoor wet bulb (transmitter, or from the BMS), WB_LO..WB_HI (°C, or °F)
+output ch1      : bool @ DO0     // chiller 1 enable
+output ch2      : bool @ DO1     // chiller 2 enable
+output chwp1    : bool @ DO2     // chilled water pump 1
+output chwp2    : bool @ DO3     // chilled water pump 2
+output cwp1     : bool @ DO4     // condenser water pump 1
+output cwp2     : bool @ DO5     // condenser water pump 2
+output towerFan : bool @ DO6     // cooling tower fan enable
+output alarm    : bool @ DO7     // common alarm
+// Analog outputs: AO_ZERO..1000 (0-10 V, or 2-10 V).
+output spOut    : int  @ AO0     // chilled water setpoint to the chillers: 0..100 % = SPO_LO..SPO_HI (°C, or °F)
+output towerV   : int  @ AO1     // tower fan speed, 0..100 %
+output bypassV  : int  @ AO2     // tower bypass valve, 0..100 % (open = water skips the tower)
+output loadOut  : int  @ AO3     // plant cooling load: 0..100 % = 0..LOAD_HI (kW, or tons)
 
-const  CAP      = 500.0          // kW per chiller
-const  FLOW     = 24.0           // chilled water per running chiller, L/s
-const  CHW_MIN  = 6.0            // chilled water reset range, C
-const  CHW_MAX  = 10.0
-const  APPROACH = 4.0            // tower approach to wet bulb, K
-const  CW_MIN   = 20.0           // condenser water range the chillers accept, C
-const  CW_MAX   = 29.5
+// ---- Site settings ----------------------------------------------------------
+const  IMPERIAL   = false        // false: SI units; true: I-P units (use the [IP: ...] values)
+const  RAW_ZERO   = 200          // input count at 4 mA (0 for 0-10 V transmitters)
+const  RAW_FAULT  = 180          // failed below 3.6 mA (NAMUR NE 43); -1 for 0-10 V
+const  AO_ZERO    = 0            // 0 for 0-10 V, 200 for 2-10 V
+// sensor and output ranges (at 4 mA and 20 mA, or 0 % and 100 %)
+const  CHW_LO     = 0.0          // °C   [IP: 32.0 °F]
+const  CHW_HI     = 30.0         // °C   [IP: 86.0 °F]
+const  CW_LO      = 0.0          // °C   [IP: 32.0 °F]
+const  CW_HI      = 50.0         // °C   [IP: 122.0 °F]
+const  WB_LO      = -10.0        // °C   [IP: 14.0 °F]
+const  WB_HI      = 50.0         // °C   [IP: 122.0 °F]
+const  SPO_LO     = 0.0          // °C   [IP: 32.0 °F]
+const  SPO_HI     = 20.0         // °C   [IP: 68.0 °F]
+const  LOAD_HI    = 4000.0       // kW   [IP: 1137.0 tons]
+// plant
+const  CAP        = 1758.0       // kW   [IP: 500.0 tons]  capacity of one chiller
+const  FLOW       = 75.0         // L/s  [IP: 1189.0 gpm]  chilled water per running chiller
+// chilled water reset (trim & respond every 5 min)
+const  CHW_MIN    = 6.7          // °C   [IP: 44.0 °F]
+const  CHW_MAX    = 10.0         // °C   [IP: 50.0 °F]     lower it in humid climates (dehumidification)
+const  CHW_TRIM   = 0.1          // K    [IP: 0.2 °F]
+const  CHW_RES    = -0.2         // K    [IP: -0.4 °F]
+const  WARM_DEV   = 1.1          // K    [IP: 2.0 °F]      supply this far above setpoint for 10 min = full load
+// staging and protection
+const  STG_UP     = 90.0         // %    PLR to add the second chiller
+const  STG_DOWN   = 40.0         // %    PLR (of two) to drop back to one
+const  STG_DELAY  = 10m
+const  CH_MINON   = 15m          // chiller minimum run (manufacturer's value)
+const  CH_MINOFF  = 10m          // chiller minimum off
+const  PUMP_LEAD  = 30s          // pumps run this long before their chiller starts
+const  PUMP_LAG   = 3m           // ... and this long after it stops
+const  ROTATE_H   = 168          // h    lead changes while running when it has this many more hours
+// condenser water and cooling tower
+const  APPROACH   = 3.9          // K    [IP: 7.0 °F]      tower approach to wet bulb
+const  CW_MIN     = 18.3         // °C   [IP: 65.0 °F]     coldest condenser water the chillers accept
+const  CW_MAX     = 29.4         // °C   [IP: 85.0 °F]     design condenser water
+const  TOWER_MIN  = 20.0         // %    lowest tower fan speed (manufacturer's value)
+const  STAG_IDLE  = 24h          // idle tower: circulate after this long ...
+const  STAG_RUN   = 10m          // ... for this long
 
+const  NAN : float = 0.0 / 0.0
+
+// ---- Working variables (SI units) ------------------------------------------
+var    ip = IMPERIAL
 retain var hours : int[2]        // chiller run hours
 
+var    cap, flow, loadHi, chwMin, chwMax, chwTrim, chwRes, warmDev, approach, cwMin, cwMax : float
 var    sup, ret, cws, wb, sp, cwSp, load, plr, fan, byp : float
 var    k, extra, nMax, lead, running : int
-var    ok1, ok2, want1, want2, pump1, pump2, ready1, ready2 : bool
-var    tooWarm, noFlow, anyPump, fanOn, tick : bool
-timer  warmT, flowT, p1T, p2T, r1T, r2T, hourT
+var    supBad, retBad, cwsBad, wbBad, sensorBad : bool
+var    want1, want2, pump1, pump2, ready1, ready2, tooWarm, chwNoFlow, cwNoFlow : bool
+var    anyPump, fanOn, idle, circ, tick : bool
+timer  warmT, chwT, cwT, p1T, p2T, r1T, r2T, hourT, idleT, circT
+
+// ---- Unit and signal helpers -------------------------------------------------
+func degC(x: float): float       // site temperature (°C or °F) -> °C
+  if ip then
+    return f_to_c(x)
+  end
+  return x
+end
+
+func dK(x: float): float         // site temperature difference (K or °F) -> K
+  if ip then
+    return df_to_dc(x)
+  end
+  return x
+end
+
+func siteT(c: float): float      // °C -> site temperature, for outputs
+  if ip then
+    return c_to_f(c)
+  end
+  return c
+end
+
+func ai(raw: int, lo: float, hi: float): float   // input count -> site units; NaN when failed
+  if raw < RAW_FAULT then
+    return NAN
+  end
+  return lo + (hi - lo) * float(raw - RAW_ZERO) / float(1000 - RAW_ZERO)
+end
+
+func ao(pct: float): int         // 0..100 % -> output count
+  return AO_ZERO + int(clamp(pct, 0.0, 100.0) * float(1000 - AO_ZERO) / 100.0)
+end
+
+init
+  cap = CAP
+  flow = FLOW
+  loadHi = LOAD_HI
+  if ip then
+    cap = tons_to_kw(CAP)
+    flow = gpm_to_lps(FLOW)
+    loadHi = tons_to_kw(LOAD_HI)
+  end
+  chwMin = degC(CHW_MIN)
+  chwMax = degC(CHW_MAX)
+  chwTrim = dK(CHW_TRIM)
+  chwRes = dK(CHW_RES)
+  warmDev = dK(WARM_DEV)
+  approach = dK(APPROACH)
+  cwMin = degC(CW_MIN)
+  cwMax = degC(CW_MAX)
+end
 
 loop
-  sup = lag(float(supRaw) / 10.0, 10s)
-  ret = lag(float(retRaw) / 10.0, 10s)
-  cws = lag(float(cwsRaw) / 10.0, 10s)
-  wb = lag(float(wbRaw) / 10.0 - 40.0, 60s)
-  ok1 = not fault1
-  ok2 = not fault2
+  // -- measurements (SI); a failed signal holds the last good value and sets its flag
+  sup = lag(degC(ai(supRaw, CHW_LO, CHW_HI)), 10s)
+  ret = lag(degC(ai(retRaw, CHW_LO, CHW_HI)), 10s)
+  cws = lag(degC(ai(cwsRaw, CW_LO, CW_HI)), 10s)
+  wb = lag(degC(ai(wbRaw, WB_LO, WB_HI)), 60s)
+  supBad = supRaw < RAW_FAULT
+  retBad = retRaw < RAW_FAULT
+  cwsBad = cwsRaw < RAW_FAULT
+  wbBad = wbRaw < RAW_FAULT
+  sensorBad = supBad or retBad or cwsBad or wbBad
 
-  // 1. chilled water setpoint: start at 7 C; every 5 min 0.2 C warmer while no
-  //    air handler asks, 0.3 C colder when one does
-  sp = trim_respond(enable, int(chwReq), 7.0, CHW_MIN, CHW_MAX, 0.2, -0.3, -0.3, 0, 5m)
-  spOut = int(sp * 10.0)
+  // -- 2: chilled water setpoint, trim & respond
+  sp = trim_respond(enable, int(chwReq), chwMin, chwMin, chwMax, chwTrim, chwRes, chwRes, 0, 5m)
+  spOut = ao(100.0 * (siteT(sp) - SPO_LO) / (SPO_HI - SPO_LO))
 
-  // 2. load as a share of the running chillers' capacity
+  // -- 3: load and part-load ratio of the chillers actually running
   running = int(ch1) + int(ch2)
-  load = chw_kw(FLOW * float(max(running, 1)), ret, sup)
-  plr = 100.0 * load / (float(max(running, 1)) * CAP)
-  tooWarm = ton(warmT, running > 0 and sup > sp + 1.5, 10m)
+  load = chw_kw(flow * float(max(running, 1)), ret, sup)
+  plr = 100.0 * load / (float(max(running, 1)) * cap)
+  tooWarm = ton(warmT, running > 0 and not supBad and sup > sp + warmDev, 10m)
   if tooWarm then
-    plr = 100.0                       // can't hold the setpoint: counts as full load
+    plr = 100.0
   end
-  if running < k then
-    plr = 65.0                        // a chiller is still starting: hold the count
+  if running < k or supBad or retBad then
+    plr = 65.0                         // a chiller is starting, or no measurement: hold the count
   end
+  if running == 0 or supBad or retBad then
+    load = 0.0
+  end
+  loadOut = ao(100.0 * load / loadHi)
 
-  // lead: the healthy chiller with fewer hours, chosen while the plant is off
-  // (or when the lead has run a week longer than the other)
-  if not ok1 then
+  // -- 5: lead chiller
+  if not ch1Ok then
     lead = 1
-  elsif not ok2 then
+  elsif not ch2Ok then
     lead = 0
-  elsif k == 0 or hours[lead] > hours[1 - lead] + 168 then
+  elsif k == 0 or hours[lead] > hours[1 - lead] + ROTATE_H then
     lead = 0
     if hours[1] < hours[0] then
       lead = 1
     end
   end
 
-  // staging: the lead runs while enabled; a second one if both are healthy
+  // -- 1, 4: staging
   nMax = 0
-  if enable and ok1 and ok2 then
+  if enable and ch1Ok and ch2Ok then
     nMax = 1
   end
-  extra = stage(plr, nMax, 90.0, 40.0, 10m)
+  extra = stage(plr, nMax, STG_UP, STG_DOWN, STG_DELAY)
   k = 0
-  if enable and (ok1 or ok2) then
+  if enable and (ch1Ok or ch2Ok) then
     k = 1 + extra
   end
-  want1 = seq_on(0, k, lead, 2) and ok1
-  want2 = seq_on(1, k, lead, 2) and ok2
+  want1 = seq_on(0, k, lead, 2) and ch1Ok
+  want2 = seq_on(1, k, lead, 2) and ch2Ok
 
-  // 3. pumps first, run-on afterwards; a chiller starts once its pumps have
-  //    run 30 s and the flow is proven. The pumps follow the chiller too (as
-  //    it was last scan), not only the request: minrun may keep a chiller
-  //    running for a while after it is no longer asked for.
-  pump1 = tof(p1T, want1 or ch1, 3m)
-  pump2 = tof(p2T, want2 or ch2, 3m)
+  // -- 6: pumps first and following the chiller (as it was last scan), then the chiller
+  pump1 = tof(p1T, want1 or ch1, PUMP_LAG)
+  pump2 = tof(p2T, want2 or ch2, PUMP_LAG)
+  ready1 = ton(r1T, pump1, PUMP_LEAD)
+  ready2 = ton(r2T, pump2, PUMP_LEAD)
+  chwNoFlow = ton(chwT, (pump1 or pump2) and not chwFlow, 20s)
+  cwNoFlow = ton(cwT, (pump1 or pump2) and not cwFlow, 20s)
+  ch1 = minrun(want1 and ready1 and chwFlow and cwFlow, CH_MINON, CH_MINOFF) and ch1Ok and chwFlow and cwFlow
+  ch2 = minrun(want2 and ready2 and chwFlow and cwFlow, CH_MINON, CH_MINOFF) and ch2Ok and chwFlow and cwFlow
+
+  // -- 8: idle tower circulation (lead condenser pump, fan off)
+  idle = ton(idleT, not (cwp1 or cwp2), STAG_IDLE)
+  circ = tof(circT, idle, STAG_RUN)
   chwp1 = pump1
-  cwp1 = pump1
   chwp2 = pump2
-  cwp2 = pump2
-  ready1 = ton(r1T, pump1, 30s)
-  ready2 = ton(r2T, pump2, 30s)
-  noFlow = ton(flowT, (pump1 or pump2) and not flowOk, 20s)
-  // anti-short-cycle: 15 min on, 10 min off; a fault or lost flow stops a
-  // chiller at once, whatever minrun says
-  ch1 = minrun(want1 and ready1 and flowOk and not noFlow, 15m, 10m) and ok1 and flowOk
-  ch2 = minrun(want2 and ready2 and flowOk and not noFlow, 15m, 10m) and ok2 and flowOk
+  cwp1 = pump1 or (circ and lead == 0)
+  cwp2 = pump2 or (circ and lead == 1)
 
-  // 4. condenser water: wet bulb + approach, kept within the chillers' range
+  // -- 7: condenser water and tower
   anyPump = pump1 or pump2
-  cwSp = clamp(wb + APPROACH, CW_MIN, CW_MAX)
-  fan = pid(anyPump, cwSp, cws, -10.0, 3m, 0, 0.0, 100.0)
-  fanOn = hyst(fan, 10.0, 2.0)
-  tower = anyPump and fanOn
-  towerV = 0
-  if tower then
-    towerV = int(max(fan, 20.0) * 10.0)      // VFD minimum 20 %
+  cwSp = clamp(wb + approach, cwMin, cwMax)
+  if wbBad then
+    cwSp = cwMax
   end
-  //    cold condenser water (winter start): bypass the tower until it warms up
-  byp = pid(anyPump, CW_MIN, cws, 15.0, 2m, 0, 0.0, 100.0)
-  bypassV = int(byp * 10.0)
+  fan = pid(anyPump and not cwsBad, cwSp, cws, -10.0, 3m, 0, 0.0, 100.0)
+  fanOn = hyst(fan, 10.0, 2.0)
+  if cwsBad then
+    fan = 100.0
+    fanOn = true
+  end
+  towerFan = anyPump and fanOn
+  towerV = ao(0.0)
+  if towerFan then
+    towerV = ao(max(fan, TOWER_MIN))
+  end
+  byp = pid(anyPump and not cwsBad, cwMin, cws, 15.0, 2m, 0, 0.0, 100.0)
+  bypassV = ao(byp)
 
-  // run hours (a tick every hour)
+  // -- run hours (a tick every hour)
   tick = rise(blink(hourT, 30m))
   if tick and ch1 then
     hours[0] = hours[0] + 1
@@ -146,5 +302,6 @@ loop
     hours[1] = hours[1] + 1
   end
 
-  alarm = fault1 or fault2 or noFlow or (tooWarm and extra >= nMax)
+  // -- 10: alarm
+  alarm = not ch1Ok or not ch2Ok or chwNoFlow or cwNoFlow or (tooWarm and extra >= nMax) or sensorBad
 end

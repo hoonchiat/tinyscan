@@ -1,58 +1,191 @@
-// Four-pipe fan coil unit with a three-speed fan, optimised for energy:
-// - zone modes as in ASHRAE Guideline 36: occupied, occupied-standby (the
-//   schedule says occupied but the occupancy sensor has seen nobody for
-//   15 min: wider dead band, fan off when nothing is needed), unoccupied
-//   (setback) and window open (frost protection only);
-// - a dead band so heating and cooling never fight;
-// - the fan speed follows the load, with hysteresis so the relays don't
-//   chatter, and runs on for 2 min to use the heat or cold left in the coil;
-// - the room's setpoint knob is limited to +/- 2 C;
-// - cooling stops when the condensate pan is full, and is limited so the
-//   discharge air stays above 12 C (no cold draughts or sweating grilles).
-// Uses the HVAC library.
+// ============================================================================
+// FCU: fan coil unit, 4-pipe (or 2-pipe cooling only), 3-speed or EC fan
+// ============================================================================
+// Room fan coil with chilled water and (optional) hot water valves, a
+// three-speed fan (relays) or an EC fan (0-10 V speed), occupancy sensor,
+// window contact, condensate float switch and a room setpoint knob. Follows
+// ASHRAE Guideline 36 zone modes (occupied, occupied-standby, unoccupied),
+// the dead band and setback requirements of ASHRAE 90.1, comfort limits of
+// ASHRAE 55 / ISO 7730 and humidity limits of Singapore SS 554 / NEA. Full
+// guide: docs/HVAC_EXAMPLES.md. A starting point for a real sequence: not
+// tested on a unit, not a GMP-validated system.
+//
+// UNITS: IMPERIAL = false uses SI (°C, K, %); true uses I-P (°F, °F
+// difference). Every setting gives its SI value and, in [IP: ...], the I-P
+// value; tools/hvac-units.mjs writes the I-P version for you.
+//
+// ---------------------------------------------------------------------------
+// SEQUENCE OF OPERATION
+// ---------------------------------------------------------------------------
+// 1 Zone modes, in order of priority:
+//   window open (DI2 open): only frost protection, heat below FROST;
+//   unoccupied (schedule DI0 off): setback UNOCC_HEAT / UNOCC_COOL;
+//   occupied-standby (schedule on, nobody seen by the occupancy sensor DI1
+//   for OCC_DELAY): occupied setpoints widened by STBY_OFFSET each side;
+//   occupied: OCC_HEAT / OCC_COOL, moved together by the knob (AI1) within
+//   +/- ADJ. The cooling setpoint stays at least DB_MIN above the heating
+//   one (ASHRAE 90.1 dead band).
+// 2 Zone loops: a heating and a cooling PI loop, 0..100 %. The heating valve
+//   is used only with HEATING (4-pipe). Heating and cooling never together.
+// 3 Discharge air low limit: the cooling valve is limited so the discharge
+//   air (AI2) stays above DAT_MIN (no cold draughts, no condensation on the
+//   grilles).
+// 4 Dehumidification: occupied or standby, room humidity (AI3) above
+//   RH_HIGH, no heating, room at least DEHUM_MIN above the heating setpoint:
+//   cooling valve at least DEHUM_VALVE % at fan speed 1, until RH_HIGH -
+//   RH_BAND.
+// 5 Fan. Speed from the larger demand: 1 above 5 %, 2 above 40 %, 3 above
+//   75 % (each with a 10 % hysteresis). In occupied mode speed 1 runs all
+//   the time when FAN_CONT (the unit delivers ventilation air); in standby
+//   and unoccupied the fan stops with no demand, after FAN_TAIL. Only one
+//   speed relay at a time; the EC output gives the same speeds as
+//   EC_SPEED1/2/3 %. Valves open only while the fan runs (except frost
+//   protection, which runs the fan).
+// 6 Condensate: the float switch (DI3, normally closed) opens: cooling valve
+//   closed, critical alarm.
+// 7 Sensor failure (below 3.6 mA): room temperature: valves closed, fan as
+//   the mode asks; discharge air: no low limit, cooling valve at most 70 %;
+//   humidity: no dehumidification. Each raises the maintenance alarm.
+// 8 Alarms. Critical (DO3): condensate pan full. Maintenance (DO4): failed
+//   sensor, room humidity above RH_HIGH for 60 min, occupied room more than
+//   FAR_BAND outside its band for 60 min.
+// ---------------------------------------------------------------------------
 program fcu
 cycle 500ms
 
-input  sched    : bool @ DI0     // occupied hours, from the schedule
-input  present  : bool @ DI1     // occupancy sensor: someone is in the room
-input  window   : bool @ DI2     // window contact: true = open
-input  drain    : bool @ DI3     // condensate float switch: true = pan full
-input  rtRaw    : int  @ AI0     // room temperature, tenths of a degree C
-input  adjRaw   : int  @ AI1     // setpoint knob, 0..1000 = -2..+2 C
-input  datRaw   : int  @ AI2     // discharge air temperature, tenths of a degree C
+// ---- I/O ------------------------------------------------------------------
+// Digital inputs: true = contact closed. The window and condensate contacts
+// are normally closed (true = normal), so a broken wire is the safe state.
+input  sched    : bool @ DI0     // occupied schedule: closed = occupied hours
+input  present  : bool @ DI1     // occupancy sensor (PIR or dual technology): closed = someone present
+input  winShut  : bool @ DI2     // window contact, NC: closed = window shut; open = window open or broken wire
+input  drainOk  : bool @ DI3     // condensate float switch, NC: open = pan full or broken wire
+// Analog inputs: room sensors with 4-20 mA outputs, RAW_ZERO (4 mA) ..1000
+// (20 mA) = the range; below RAW_FAULT (3.6 mA) = failed. The knob is a
+// potentiometer (0..1000 = the whole turn), with no fault detection.
+input  rtRaw    : int  @ AI0     // room temperature, RT_LO..RT_HI (°C, or °F)
+input  adjRaw   : int  @ AI1     // setpoint knob: 0..1000 = -ADJ..+ADJ (500 = no change)
+input  datRaw   : int  @ AI2     // discharge air temperature, DAT_LO..DAT_HI (°C, or °F)
+input  rhRaw    : int  @ AI3     // room relative humidity, RH_LO..RH_HI (%)
 output fan1     : bool @ DO0     // fan speed 1 (low)
 output fan2     : bool @ DO1     // fan speed 2
-output fan3     : bool @ DO2     // fan speed 3 (high); one speed relay at a time
-output alarm    : bool @ DO3
-output heatV    : int  @ AO0     // heating valve, 0..1000 = 0..100 %
-output coolV    : int  @ AO1     // cooling valve
+output fan3     : bool @ DO2     // fan speed 3 (high); one relay at a time
+output alarm    : bool @ DO3     // critical alarm (condensate)
+output maint    : bool @ DO4     // maintenance alarm
+output heatV    : int  @ AO0     // hot water valve, 0..100 % (AO_ZERO..1000)
+output coolV    : int  @ AO1     // chilled water valve, 0..100 %
+output ecFan    : int  @ AO2     // EC fan speed, 0..100 % (use instead of the relays on EC units)
 
-const  BASE       = 22.0         // middle of the dead band, C
-const  BAND_OCC   = 1.0          // occupied: heat below 21 C, cool above 23 C
-const  BAND_STBY  = 2.0          // standby: 20 C and 24 C
-const  UNOCC_HEAT = 16.0
-const  UNOCC_COOL = 28.0
-const  FROST      = 8.0          // window open: heat only below 8 C
+// ---- Site settings ----------------------------------------------------------
+const  IMPERIAL   = false        // false: SI units; true: I-P units (use the [IP: ...] values)
+const  HEATING    = true         // false: 2-pipe cooling only (typical in Singapore)
+const  FAN_CONT   = true         // true: speed 1 runs all occupied hours (the unit supplies ventilation air)
+const  RAW_ZERO   = 200          // input count at 4 mA (0 for 0-10 V sensors)
+const  RAW_FAULT  = 180          // failed below 3.6 mA (NAMUR NE 43); -1 for 0-10 V
+const  AO_ZERO    = 0            // 0 for 0-10 V actuators, 200 for 2-10 V
+// sensor ranges (at 4 mA and 20 mA)
+const  RT_LO      = 0.0          // °C   [IP: 32.0 °F]
+const  RT_HI      = 50.0         // °C   [IP: 122.0 °F]
+const  DAT_LO     = 0.0          // °C   [IP: 32.0 °F]
+const  DAT_HI     = 50.0         // °C   [IP: 122.0 °F]
+const  RH_LO      = 0.0          // %    [IP: 0.0 %]
+const  RH_HI      = 100.0        // %    [IP: 100.0 %]
+// setpoints (Guideline 36 defaults; Singapore public-sector guidance: cool at 25 °C / 77 °F)
+const  OCC_HEAT   = 21.1         // °C   [IP: 70.0 °F]
+const  OCC_COOL   = 24.4         // °C   [IP: 76.0 °F]
+const  STBY_OFFSET = 1.1         // K    [IP: 2.0 °F]     standby: each setpoint this much further out
+const  UNOCC_HEAT = 15.6         // °C   [IP: 60.0 °F]
+const  UNOCC_COOL = 32.2         // °C   [IP: 90.0 °F]
+const  FROST      = 7.2          // °C   [IP: 45.0 °F]    window open: heat only below this
+const  DB_MIN     = 2.8          // K    [IP: 5.0 °F]     ASHRAE 90.1 minimum dead band
+const  ADJ        = 1.7          // K    [IP: 3.0 °F]     knob range, each way
+const  FAR_BAND   = 2.0          // K    [IP: 3.6 °F]     alarm: occupied room this far outside its band
+const  DAT_MIN    = 11.1         // °C   [IP: 52.0 °F]    discharge air low limit
+// humidity (SS 554: relative humidity up to 65 %)
+const  RH_HIGH    = 65.0         // %
+const  RH_BAND    = 5.0          // %
+const  DEHUM_VALVE = 40.0        // %    cooling valve while dehumidifying
+const  DEHUM_MIN  = 0.5          // K    [IP: 0.9 °F]     only with the room this much above the heating setpoint
+// fan and timing
+const  OCC_DELAY  = 15m          // nobody seen this long: occupied-standby
+const  FAN_TAIL   = 2m           // fan run-on after the valves close
+const  EC_SPEED1  = 35.0         // %    EC fan speed for speed 1
+const  EC_SPEED2  = 65.0         // %
+const  EC_SPEED3  = 100.0        // %
+const  ZONE_KP    = 30.0         // %/K
+const  ZONE_TI    = 8m
 
-const  UNOCC = 0
-const  STBY  = 1
-const  OCC   = 2
-const  OPEN  = 3
+const  NAN : float = 0.0 / 0.0
 
-var    rt, adj, dat, spH, spC, h, c, cLim, load : float
+const  OFF   = 0                 // zone modes
+const  UNOCC = 1
+const  STBY  = 2
+const  OCC   = 3
+
+// ---- Working variables (SI units) ------------------------------------------
+var    ip = IMPERIAL
+var    heatAllowed = HEATING
+var    fanCont = FAN_CONT
+var    occH, occC, stby, unoccH, unoccC, frost, dbMin, adjMax, farBand, datMin, dehumMin : float
+var    rt, dat, rh, adj, spH, spC, h, c, cLim, load : float
 var    mode, speed : int
-var    vacant, panFull, s1, s2, s3, tail, tooFar : bool
-timer  vacT, panT, tailT, farT
+var    rtBad, datBad, rhBad, vacant, humid, dehum, s1, s2, s3, tail, rhAlm, farAlm : bool
+timer  vacT, tailT, rhT, farT
+
+// ---- Unit and signal helpers -------------------------------------------------
+func degC(x: float): float       // site temperature (°C or °F) -> °C
+  if ip then
+    return f_to_c(x)
+  end
+  return x
+end
+
+func dK(x: float): float         // site temperature difference (K or °F) -> K
+  if ip then
+    return df_to_dc(x)
+  end
+  return x
+end
+
+func ai(raw: int, lo: float, hi: float): float   // input count -> site units; NaN when failed
+  if raw < RAW_FAULT then
+    return NAN
+  end
+  return lo + (hi - lo) * float(raw - RAW_ZERO) / float(1000 - RAW_ZERO)
+end
+
+func ao(pct: float): int         // 0..100 % -> output count
+  return AO_ZERO + int(clamp(pct, 0.0, 100.0) * float(1000 - AO_ZERO) / 100.0)
+end
+
+init
+  occH = degC(OCC_HEAT)
+  occC = degC(OCC_COOL)
+  stby = dK(STBY_OFFSET)
+  unoccH = degC(UNOCC_HEAT)
+  unoccC = degC(UNOCC_COOL)
+  frost = degC(FROST)
+  dbMin = dK(DB_MIN)
+  adjMax = dK(ADJ)
+  farBand = dK(FAR_BAND)
+  datMin = degC(DAT_MIN)
+  dehumMin = dK(DEHUM_MIN)
+end
 
 loop
-  rt = lag(float(rtRaw) / 10.0, 20s)
-  adj = clamp(float(adjRaw) / 250.0 - 2.0, -2.0, 2.0)
-  dat = lag(float(datRaw) / 10.0, 5s)
-  vacant = ton(vacT, not present, 15m)          // nobody seen for 15 min
-  panFull = ton(panT, drain, 5s)                // debounced float switch
+  // -- measurements (SI); a failed signal holds the last good value and sets its flag
+  rt = lag(degC(ai(rtRaw, RT_LO, RT_HI)), 20s)
+  dat = lag(degC(ai(datRaw, DAT_LO, DAT_HI)), 5s)
+  rh = lag(ai(rhRaw, RH_LO, RH_HI), 60s)
+  rtBad = rtRaw < RAW_FAULT
+  datBad = datRaw < RAW_FAULT
+  rhBad = rhRaw < RAW_FAULT
+  adj = clamp((float(adjRaw) - 500.0) / 500.0, -1.0, 1.0) * adjMax
+  vacant = ton(vacT, not present, OCC_DELAY)
 
-  if window then
-    mode = OPEN
+  // -- 1: zone mode and setpoints
+  if not winShut then
+    mode = OFF
   elsif not sched then
     mode = UNOCC
   elsif vacant then
@@ -60,61 +193,84 @@ loop
   else
     mode = OCC
   end
-
   switch mode
   case OCC:
-    spH = BASE + adj - BAND_OCC
-    spC = BASE + adj + BAND_OCC
+    spH = occH + adj
+    spC = occC + adj
   case STBY:
-    spH = BASE + adj - BAND_STBY
-    spC = BASE + adj + BAND_STBY
+    spH = occH + adj - stby
+    spC = occC + adj + stby
   case UNOCC:
-    spH = UNOCC_HEAT
-    spC = UNOCC_COOL
+    spH = unoccH
+    spC = unoccC
   else
-    spH = FROST
-    spC = 99.0                                  // no cooling with the window open
+    spH = frost
+    spC = 99.0                        // no cooling with the window open
+  end
+  spC = max(spC, spH + dbMin)
+
+  // -- 2: zone loops
+  h = pid(heatAllowed and not rtBad, spH, rt, ZONE_KP, ZONE_TI, 0, 0.0, 100.0)
+  c = pid(drainOk and not rtBad, spC, rt, -ZONE_KP, ZONE_TI, 0, 0.0, 100.0)
+
+  // -- 4: dehumidification
+  humid = hyst(rh, RH_HIGH, RH_HIGH - RH_BAND) and not rhBad
+  dehum = humid and drainOk and (mode == OCC or mode == STBY) and h < 1.0 and not rtBad and rt > spH + dehumMin
+  if dehum then
+    c = max(c, DEHUM_VALVE)
   end
 
-  // PI loops, 0..100 % each
-  h = pid(true, spH, rt, 30.0, 8m, 0, 0.0, 100.0)
-  c = pid(not panFull, spC, rt, -30.0, 8m, 0, 0.0, 100.0)
-  // discharge air low limit: close the cooling valve as the air nears 12 C
-  cLim = 100.0 - pid(true, 13.0, dat, 25.0, 1m, 0, 0.0, 100.0)
+  // -- 3: discharge air low limit
+  cLim = 100.0 - pid(not datBad, datMin + 1.0, dat, 25.0, 1m, 0, 0.0, 100.0)
+  if datBad then
+    cLim = 70.0
+  end
   c = min(c, cLim)
   if h > 0.0 then
-    c = 0.0                                     // never both
+    c = 0.0
   end
 
-  // fan speed from the larger demand; occupied keeps speed 1 for ventilation
+  // -- 5: fan speed
   load = max(h, c)
   s1 = hyst(load, 5.0, 1.0)
   s2 = hyst(load, 40.0, 30.0)
   s3 = hyst(load, 75.0, 65.0)
-  tail = tof(tailT, s1, 2m)                     // run-on after the valves close
+  tail = tof(tailT, s1, FAN_TAIL)
   speed = 0
-  if s1 or tail or mode == OCC then
+  if s1 or tail or (mode == OCC and fanCont) then
     speed = 1
   end
-  if s2 then
+  if s2 and not dehum then
     speed = 2
   end
-  if s3 then
+  if s3 and not dehum then
     speed = 3
   end
   fan1 = speed == 1
   fan2 = speed == 2
   fan3 = speed == 3
+  switch speed
+  case 1:
+    ecFan = ao(EC_SPEED1)
+  case 2:
+    ecFan = ao(EC_SPEED2)
+  case 3:
+    ecFan = ao(EC_SPEED3)
+  else
+    ecFan = ao(0.0)
+  end
 
-  // valves only with the fan running
+  // -- valves only with the fan running
   if speed == 0 then
     h = 0.0
     c = 0.0
   end
-  heatV = int(h * 10.0)
-  coolV = int(c * 10.0)
+  heatV = ao(h)
+  coolV = ao(c)
 
-  // alarm: pan full, or an occupied room 2 C outside its band for an hour
-  tooFar = ton(farT, mode == OCC and (rt < spH - 2.0 or rt > spC + 2.0), 60m)
-  alarm = panFull or tooFar
+  // -- 8: alarms
+  rhAlm = ton(rhT, humid and sched, 60m)
+  farAlm = ton(farT, mode == OCC and not rtBad and (rt < spH - farBand or rt > spC + farBand), 60m)
+  alarm = not drainOk
+  maint = rtBad or datBad or rhBad or rhAlm or farAlm
 end

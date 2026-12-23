@@ -478,7 +478,7 @@ heating, economizer and cooling in sequence, freeze protection) and `chiller`
 (three chillers staged on load, weekly lead/lag rotation, anti-short-cycle,
 chilled water reset, low-flow cut-out) use most of them. Four more show
 optimised sequences: `ahu_opt`, `rtu`, `fcu` and `chiller2` (see the
-[user guide](USER_GUIDE.md#optimised-examples-ahu-rooftop-unit-fan-coil-two-chiller-plant)).
+[HVAC examples guide](HVAC_EXAMPLES.md)).
 
 A program's own `func` with one of these names replaces the library's, and a
 variable may have such a name, so programs written before the library still

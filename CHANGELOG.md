@@ -15,6 +15,23 @@ In development; not released yet. The latest release is 1.2.1.
   The tests run each through scenarios, check safety rules on every scan
   (no heating with cooling, no stage without its fan, no chiller without its
   pumps), and compare the C and JS VMs on them with power cuts.
+- The four follow ASHRAE Guideline 36, 90.1 and 62.1, ISO 52120-1 and
+  Singapore's SS 553 / SS 554, NEA and BCA guidance where a controller
+  can: each starts with its sequence of operation, comments every input and
+  output with its signal, range and units, and keeps the site settings in
+  one block with metric and imperial values (`IMPERIAL`). Inputs are
+  4–20 mA with wire-break detection and a fallback per sensor; safety
+  contacts are normally closed; alarms are critical or maintenance. The
+  rooftop unit and fan coil keep a 2.8 K (5 °F) dead band; the rooftop unit
+  has optimum start; the chiller plant outputs its load and keeps an idle
+  cooling tower circulating.
+- `tools/hvac-units.mjs` converts one of them between metric and imperial
+  settings, or checks that the two values of every setting agree. The tests
+  run every scenario in both unit systems.
+- New [HVAC examples guide](docs/HVAC_EXAMPLES.md): how each example works,
+  its sequence of operation and I/O, simulator walk-throughs, the automated
+  tests, commissioning, site customization, and a standards checklist that
+  says what is and isn't covered (no GMP validation, no certification).
 
 **Security**
 - CodeQL static analysis (GitHub code scanning, `security-extended`

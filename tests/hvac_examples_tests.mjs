@@ -1,5 +1,7 @@
-// The optimised HVAC examples (ahu_opt, rtu, fcu, chiller2), run in the JS VM
-// through scenarios: does each sequence do what its comments say?
+// The HVAC examples ahu_opt, rtu, fcu and chiller2, run in the JS VM through
+// scenarios, in SI units and again as their I-P versions (made by
+// tools/hvac-units.mjs): does each sequence do what its SOO says? Safety
+// rules are checked on every scan of every scenario.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,44 +9,72 @@ import { compile } from '../ide/js/compiler.js';
 import { VM } from '../ide/js/vm.js';
 import { T, fromCells } from '../ide/js/num.js';
 import { IO } from '../ide/js/opcodes.js';
+import { settings, convert } from '../tools/hvac-units.mjs';
 
 const TY = { float: T.F32, int: T.I32, bool: T.I32 };
+const S = 1000, M = 60000;
 
-// load an example; set inputs by name, read outputs and variables by name,
-// and run for a time (ms) with step()
-function sim(root, name, invariant) {
-  const src = readFileSync(join(root, 'ide/examples', `${name}.tsn`), 'utf8');
+// Load an example, optionally patched and converted to I-P. Inputs are set
+// with engineering values in SI (ai({ satRaw: 14 }) = 14 °C), converted to
+// the program's units and to a 4-20 mA count from the range named in the
+// input's comment (SAT_LO..SAT_HI). si('NAME') is a setting's SI value.
+export function sim(root, name, { ip = false, invariant, patch } = {}) {
+  let src = readFileSync(join(root, 'ide/examples', `${name}.tsn`), 'utf8');
+  if (patch) src = patch(src);
+  if (ip) src = convert(src, 'ip');
   const r = compile(src);
   if (!r.ok) throw new Error(`${name}: ${JSON.stringify(r.errors)}`);
+  const consts = {};
+  for (const m of src.matchAll(/^const\s+(\w+)\s*=\s*(-?\d+(?:\.\d+)?)\b/gm)) consts[m[1]] = +m[2];
+  const siOf = Object.fromEntries(settings(src).map((x) => [x.name, x.si]));
   const pins = {};
-  for (const m of src.matchAll(/^(?:input|output)\s+(\w+)\s*:\s*\w+\s*@\s*(DI|DO|AI|AO)(\d+)/gm)) pins[m[1]] = [IO[m[2]], +m[3]];
+  for (const m of src.matchAll(/^(input|output)\s+(\w+)\s*:\s*\w+\s*@\s*(DI|DO|AI|AO)(\d+)\s*\/\/(.*)$/gm)) {
+    const range = /(\w+_LO)\.\.(\w+_HI)/.exec(m[5]);
+    pins[m[2]] = { k: IO[m[3]], c: +m[4], range, kind: /\(°C/.test(m[5]) ? 'T' : /\(Pa/.test(m[5]) ? 'P' : '' };
+  }
   const io = { val: {} };
   io.read = (k, c) => io.val[`${k}:${c}`] ?? 0;
   io.write = (k, c, v) => { io.val[`${k}:${c}`] = v; };
   const vm = new VM(r.image, io);
   vm.reset();
-  const set = (vals) => { for (const [n, v] of Object.entries(vals)) { const [k, c] = pins[n]; io.val[`${k}:${c}`] = typeof v === 'boolean' ? +v : Math.round(v); } };
-  const out = (n) => { const [k, c] = pins[n]; return io.val[`${k}:${c}`] ?? 0; };
-  const get = (n, i = 0) => {
-    const s = r.symbols.find((x) => x.name === n);
-    if (!s) throw new Error(`no ${n}`);
-    return fromCells(TY[s.type] ?? T.I32, vm.vars[s.slot + i], 0);
+  const key = (n) => { if (!pins[n]) throw new Error(`no pin ${n}`); return `${pins[n].k}:${pins[n].c}`; };
+  const api = {
+    r, src, ip, scans: 0,
+    si: (n) => { const v = n in siOf ? siOf[n] : consts[n]; if (v === undefined) throw new Error(`no setting ${n}`); return v; },
+    set(vals) { for (const [n, v] of Object.entries(vals)) io.val[key(n)] = typeof v === 'boolean' ? +v : Math.round(v); },
+    ai(vals) {
+      for (const [n, v] of Object.entries(vals)) {
+        const p = pins[n];
+        let x = v;
+        if (ip && p.kind === 'T') x = v * 1.8 + 32;
+        if (ip && p.kind === 'P') x = v / 249.0889;
+        const lo = consts[p.range[1]], hi = consts[p.range[2]], z = consts.RAW_ZERO;
+        io.val[key(n)] = Math.round(z + (1000 - z) * (x - lo) / (hi - lo));
+      }
+    },
+    out: (n) => io.val[key(n)] ?? 0,
+    pct: (n) => (api.out(n) - consts.AO_ZERO) / (1000 - consts.AO_ZERO) * 100,
+    get(n, i = 0) {
+      const s = r.symbols.find((x) => x.name === n);
+      if (!s) throw new Error(`no ${n}`);
+      return fromCells(TY[s.type] ?? T.I32, vm.vars[s.slot + i], 0);
+    },
+    step(ms) {
+      for (let i = 0; i < Math.round(ms / r.cycleMs); i++) {
+        if (vm.cycle() === 'fault') throw new Error(`${name}: fault`);
+        const bad = invariant?.(api.out);
+        if (bad) throw new Error(`${name}${ip ? ' (I-P)' : ''}: ${bad}, at ${(api.scans * r.cycleMs / M).toFixed(2)} min`);
+        api.scans++;
+      }
+    },
   };
-  const step = (ms) => {
-    for (let i = 0; i < Math.round(ms / r.cycleMs); i++) {
-      if (vm.cycle() === 'fault') throw new Error(`${name}: fault`);
-      const bad = invariant?.(out);
-      if (bad) throw new Error(`${name}: ${bad}, at ${(api.scans * r.cycleMs / 60000).toFixed(2)} min`);
-      api.scans++;
-    }
-  };
-  const api = { r, set, out, get, step, vm, scans: 0 };
   return api;
 }
+const near = (a, b, tol) => Math.abs(a - b) <= tol;
 
-// safety rules checked on every scan of every scenario
+// safety rules checked on every scan
 const AHU_SAFE = (o) => (o('heatV') > 0 && o('coolV') > 0 && 'heating and cooling together')
-  || (!o('fan') && (o('damperO') || o('coolV') || o('fanSpeed')) && 'damper, cooling or speed with the fan off');
+  || (!o('fanCmd') && (o('oaDamper') || o('coolV') || o('fanSpeed')) && 'damper, cooling or speed with the fan off');
 const RTU_SAFE = (o) => {
   const fan = o('fanLo') || o('fanHi');
   return (o('fanLo') && o('fanHi') && 'both fan speeds')
@@ -55,234 +85,383 @@ const RTU_SAFE = (o) => {
 const FCU_SAFE = (o) => {
   const n = o('fan1') + o('fan2') + o('fan3');
   return (n > 1 && 'two fan speed relays') || (o('heatV') > 0 && o('coolV') > 0 && 'heating and cooling together')
-    || (n === 0 && (o('heatV') || o('coolV')) && 'a valve open with the fan off');
+    || (n === 0 && (o('heatV') || o('coolV')) && 'a valve open with the fan off')
+    || (n === 0 && o('ecFan') > 0 && 'EC speed with the fan off');
 };
 const CHILLER_SAFE = (o) => [1, 2].map((n) => o(`ch${n}`) && !(o(`chwp${n}`) && o(`cwp${n}`)) && `chiller ${n} without its pumps`).find(Boolean)
-  || (o('tower') && !(o('cwp1') || o('cwp2')) && 'tower fan with no condenser pump');
-const S = 1000, M = 60000;
-const tenths = (c) => c * 10;                // tenths of a degree
-const oat = (c) => (c + 40) * 10;            // -40..+60 C scale
+  || (o('towerFan') && !(o('cwp1') || o('cwp2')) && 'tower fan with no condenser pump');
 
 export async function hvacExampleTests({ t, eq, ok, root }) {
-  await t('ahu_opt: static and supply air trim & respond, DCV, economizer, freeze', () => {
-    const a = sim(root, 'ahu_opt', AHU_SAFE);
-    a.set({ occupied: true, fanProof: true, satRaw: tenths(16), oatRaw: oat(10), sapRaw: 200, co2Raw: 200 });
-    a.step(10 * S);
-    eq(a.out('fan'), 1, 'fan on');
-    ok(a.out('fanSpeed') >= 300 && a.out('fanSpeed') < 1000, `soft start, ${a.out('fanSpeed')}`);
-    // no requests: the static setpoint trims 10 Pa every 2 min
-    a.step(6 * M);
-    ok(Math.abs(a.get('spSap') - 220) < 0.01, `static sp ${a.get('spSap')} after 3 trims`);
-    a.set({ sapReq: true });
-    a.step(2 * M);
-    ok(Math.abs(a.get('spSap') - 235) < 0.01, `+15 Pa for a request: ${a.get('spSap')}`);
-    // supply air: stays at the warmest with no cooling requests, colder with them
-    eq(+a.get('spTr').toFixed(2), 18, 'SAT reset starts at the warmest');
-    a.set({ coolReq: true });
-    a.step(15 * M);
-    ok(Math.abs(a.get('spTr') - 17.4) < 0.01, `three responses of -0.2 C: ${a.get('spTr')}`);
-    // warm weather: SAT_MIN whatever the reset says
-    a.set({ oatRaw: oat(30), coolReq: false });
-    a.step(5 * M);
-    ok(Math.abs(a.get('spSat') - 12.8) < 0.01, `hot outside: ${a.get('spSat')}`);
-    eq(a.get('econOk'), 0, 'no economizer above the high limit');
-    // DCV: 400 ppm = 15 %, 1000 ppm = 40 %; supply air too warm and economizer off, damper at the minimum
-    a.set({ co2Raw: 200, satRaw: tenths(20) });
-    a.step(3 * M);
-    eq(a.out('damperO'), 150, 'minimum outdoor air at low CO2');
-    ok(a.out('coolV') > 0 && a.out('heatV') === 0, 'mechanical cooling, no heating');
-    a.set({ co2Raw: 500 });
-    a.step(3 * M);
-    ok(Math.abs(a.out('damperO') - 400) <= 2, `more outdoor air at 1000 ppm: ${a.out('damperO')}`);
-    // cool outside: free cooling before the valve
-    a.set({ oatRaw: oat(12), satRaw: tenths(19) });
-    a.step(3 * M);
-    eq(a.get('econOk'), 1, 'economizer on');
-    ok(a.out('damperO') > 400, `economizer opens the damper: ${a.out('damperO')}`);
-    // freeze-stat: fan off, heating full open, alarm, latched until the unit is off
-    a.set({ freeze: true });
-    a.step(S);
-    eq([a.out('fan'), a.out('heatV'), a.out('alarm'), a.out('coolV')], [0, 1000, 1, 0], 'freeze trip');
-    a.set({ freeze: false });
-    a.step(S);
-    eq(a.out('fan'), 0, 'stays tripped');
-    a.set({ occupied: false });
-    a.step(S);
-    a.set({ occupied: true });
-    a.step(S);
-    eq(a.out('fan'), 1, 'reset by switching off');
-  });
-
-  await t('rtu: economizer first, stages with lockouts, lead/lag, dehumidify, smoke', () => {
-    const u = sim(root, 'rtu', RTU_SAFE);
-    // hot day, occupied, warm room: economizer off, compressors stage up
-    u.set({ occupied: true, fanProof: true, ztRaw: tenths(27), satRaw: tenths(14), oatRaw: oat(32), rhRaw: 500 });
-    u.step(30 * S);
-    eq([u.out('fanLo'), u.out('fanHi')], [1, 0], 'occupied: fan on low');
-    eq(u.out('damperO'), 200, 'ventilation minimum');
-    u.step(7 * M);   // the zone loop builds up in about a minute, then the 5 min stage delay
-    eq([u.out('comp1'), u.out('comp2')], [1, 0], 'stage 1, compressor 1 leads (equal hours)');
-    u.step(5 * M);
-    eq([u.out('comp1'), u.out('comp2'), u.out('fanHi'), u.out('fanLo')], [1, 1, 1, 0], 'stage 2 and high speed');
-    eq(u.out('heat1') + u.out('heat2'), 0, 'no heat while cooling');
-    // compressor 1 trips: compressor 2 carries on, alarm
-    u.set({ trip1: true });
-    u.step(S);
-    eq([u.out('comp1'), u.out('comp2'), u.out('alarm')], [0, 1, 1], 'trip');
-    u.set({ trip1: false });
-    // run hours count
-    u.step(61 * M);
-    ok(u.get('hours', 1) >= 1, `compressor 2 hours ${u.get('hours', 1)}`);
-    // mild day: economizer first, compressors held off while it can cope
-    u.set({ ztRaw: tenths(25), oatRaw: oat(15) });
-    u.step(20 * M);
-    eq(u.get('econOk'), 1, 'economizer on at 15 C outside');
-    eq(u.get('cMax'), 0, 'compressors wait for the economizer');
-    ok(u.out('damperO') > 200, `damper ${u.out('damperO')}`);
-    // the economizer can't get the supply air down: 5 min fully open, then compressors may run
-    u.set({ satRaw: tenths(18) });
-    u.step(15 * M);
-    eq(u.get('cMax'), 2, 'compressors allowed after 5 min at full economizer');
-    // cold outside: compressors locked out
-    u.set({ oatRaw: oat(5), satRaw: tenths(14) });
-    u.step(2 * M);
-    eq([u.out('comp1'), u.out('comp2')], [0, 0], 'locked out at 5 C outside (after the min run)');
-    // cold room in winter: gas heat stages, never with cooling
-    u.set({ ztRaw: tenths(17) });
-    u.step(20 * M);
-    eq([u.out('heat1'), u.out('heat2'), u.out('comp1'), u.out('comp2')], [1, 1, 0, 0], 'two heat stages');
-    // humid room, neither too warm nor too cold: compressor 1 at low speed
-    u.set({ ztRaw: tenths(22.5), oatRaw: oat(20), rhRaw: 650 });
-    u.step(35 * M);   // the heating loop winds down first
-    eq(u.get('dehum'), 1, 'dehumidifying');
-    eq(u.out('comp1') + u.out('comp2'), 1, 'one compressor');
-    eq([u.out('fanLo'), u.out('fanHi')], [1, 0], 'at low fan speed');
-    // smoke: everything off
-    u.set({ smoke: true });
-    u.step(S);
-    eq([u.out('fanLo'), u.out('fanHi'), u.out('damperO'), u.out('alarm')], [0, 0, 0, 1], 'smoke shutdown');
-    eq(u.out('comp1') + u.out('comp2') + u.out('heat1') + u.out('heat2'), 0, 'stages stop at once, whatever their min run');
-    // the safeties act inside a stage's minimum run time, too
-    for (const [what, set] of [['fan proof lost', { fanProof: false }], ['smoke', { smoke: true }], ['trip', { trip1: true }]]) {
-      const v = sim(root, 'rtu', RTU_SAFE);
-      v.set({ occupied: true, fanProof: true, ztRaw: tenths(27), satRaw: tenths(14), oatRaw: oat(32), rhRaw: 500 });
-      v.step(7 * M);
-      eq(v.out('comp1'), 1, `${what}: compressor 1 has just started`);
-      v.set(set);
-      v.step(500);
-      eq(v.out('comp1'), 0, `${what}: compressor 1 stops at once, inside its 3 min minimum run`);
+  await t('HVAC examples: every setting has an I-P value that agrees with its SI value', () => {
+    for (const f of ['ahu_opt', 'rtu', 'fcu', 'chiller2']) {
+      const src = readFileSync(join(root, 'ide/examples', `${f}.tsn`), 'utf8');
+      const s = settings(src);
+      ok(s.length >= 15, `${f}: only ${s.length} settings with units`);
+      for (const x of s) ok(x.ok, `${f}: ${x.name} ${x.si} ${x.siUnit} vs [IP: ${x.ip} ${x.ipUnit}]`);
+      eq(convert(convert(src, 'ip'), 'si'), src, `${f}: SI -> I-P -> SI gives the same program`);
+      ok(/SEQUENCE OF OPERATION/.test(src), `${f}: has its SOO`);
+      // every input and output says its unit, range or meaning
+      for (const m of src.matchAll(/^(input|output)\s+(\w+)[^\n]*$/gm)) ok(/\/\/\s*\S/.test(m[0]), `${f}: ${m[2]} has no comment`);
     }
   });
 
-  await t('fcu: occupied, standby and window modes, fan speed follows load, condensate', () => {
-    const f = sim(root, 'fcu', FCU_SAFE);
-    f.set({ sched: true, present: true, rtRaw: tenths(22), adjRaw: 500, datRaw: tenths(20) });
-    f.step(M);
-    eq([f.out('fan1'), f.out('fan2'), f.out('fan3')], [1, 0, 0], 'occupied, comfortable: speed 1 for ventilation');
-    eq(f.out('heatV') + f.out('coolV'), 0, 'dead band: both valves closed');
-    // too warm: cooling, faster fan; never heat
-    f.set({ rtRaw: tenths(25.5) });
-    f.step(10 * M);
-    ok(f.out('coolV') > 500 && f.out('heatV') === 0, `cooling ${f.out('coolV')}`);
-    eq(f.out('fan3'), 1, 'high speed at high load');
-    eq(f.out('fan1') + f.out('fan2') + f.out('fan3'), 1, 'one speed relay');
-    // discharge air near 12 C: the low limit closes the valve down
-    const before = f.out('coolV');
-    f.set({ datRaw: tenths(11.5) });
-    f.step(2 * M);
-    ok(f.out('coolV') < before / 2, `low limit: ${before} -> ${f.out('coolV')}`);
-    // condensate pan full: no cooling, alarm
-    f.set({ datRaw: tenths(16), drain: true });
-    f.step(10 * S);
-    eq([f.out('coolV'), f.out('alarm')], [0, 1], 'pan full');
-    f.set({ drain: false });
-    // the knob: +2 C moves the cooling setpoint to 25 C
-    f.set({ adjRaw: 1000 });
-    f.step(S);
-    ok(Math.abs(f.get('spC') - 25) < 0.01, `spC ${f.get('spC')}`);
-    // nobody there for 15 min, room in the wider dead band: fan stops after its run-on
-    f.set({ adjRaw: 500, present: false, rtRaw: tenths(23.5) });
-    f.step(16 * M);
-    eq(f.get('mode'), 1, 'standby');
-    f.step(30 * M);
-    eq([f.out('fan1'), f.out('fan2'), f.out('fan3'), f.out('coolV')], [0, 0, 0, 0], 'standby: fan off, no load');
-    // window open in winter: off, then frost protection below 8 C
-    f.set({ window: true, rtRaw: tenths(15) });
-    f.step(10 * M);
-    eq(f.out('fan1') + f.out('fan2') + f.out('fan3') + f.out('heatV'), 0, 'window open: off');
-    f.set({ rtRaw: tenths(6) });
-    f.step(10 * M);
-    ok(f.out('heatV') > 0 && f.out('fan1') + f.out('fan2') + f.out('fan3') === 1, 'frost protection heats');
-  });
+  for (const ip of [false, true]) {
+    const U = ip ? ' (I-P)' : ' (SI)';
 
-  await t('chiller2: reset, load staging, lead by hours, fault standby, pumps, tower', () => {
-    const c = sim(root, 'chiller2', CHILLER_SAFE);
-    // 5 K across one chiller at 24 L/s = 503 kW: more than 90 % of 500 kW
-    c.set({ enable: true, flowOk: true, supRaw: tenths(7), retRaw: tenths(12), cwsRaw: tenths(27), wbRaw: oat(22) });
-    c.step(10 * S);
-    eq([c.out('chwp1'), c.out('cwp1'), c.out('ch1')], [1, 1, 0], 'pumps first');
-    c.step(30 * S);
-    eq(c.out('ch1'), 0, 'after power-up the chiller waits out its 10 min off time');
-    c.step(10 * M);
-    eq(c.out('ch1'), 1, 'chiller 1 runs');
-    eq(c.out('ch2'), 0, 'one chiller at first');
-    // a later start, with the pumps stopped: 30 s of pumping first
-    c.set({ enable: false });
-    c.step(25 * M);
-    eq(c.out('chwp1') + c.out('ch1'), 0, 'all off');
-    c.set({ enable: true });
-    const first = c.get('lead') === 0 ? ['chwp1', 'ch1'] : ['chwp2', 'ch2'];
-    c.step(10 * S);
-    eq([c.out(first[0]), c.out(first[1])], [1, 0], 'pump on, chiller waits');
-    c.step(30 * S);
-    eq(c.out(first[1]), 1, 'chiller after 30 s of pumping');
-    for (let i = 0; i < 66; i++) {      // 11 min, checking every 10 s
+    await t(`ahu_opt${U}: trim & respond, DCV, economizer, humidity, freeze, fire, sensor faults`, () => {
+      const a = sim(root, 'ahu_opt', { ip, invariant: AHU_SAFE });
+      const pa = (n) => (ip ? a.si(n) : a.si(n)); // settings' SI values (Pa)
+      const dsp0 = ip ? 0.5 * 249.0889 : a.si('DSP_0'), dtrim = ip ? -0.05 * 249.0889 : a.si('DSP_TRIM');
+      const dres = ip ? 0.06 * 249.0889 : a.si('DSP_RES');
+      a.set({ occupied: true, fanProof: true, freezeOk: true, fireOk: true });
+      a.ai({ satRaw: 16, oatRaw: 10, dspRaw: 100, co2Raw: 400 });
+      a.step(10 * S);
+      eq(a.out('fanCmd'), 1, 'fan on');
+      ok(a.pct('fanSpeed') >= a.si('FAN_MIN') - 0.2 && a.pct('fanSpeed') < 100, `soft start ${a.pct('fanSpeed')}`);
+      // trim & respond waits T_DELAY (10 min), then trims every 2 min
+      a.step(9 * M);
+      ok(near(a.get('dspSp'), dsp0, 0.01), `static held at DSP_0 for T_DELAY: ${a.get('dspSp')}`);
+      a.step(7 * M);
+      ok(near(a.get('dspSp'), dsp0 + 3 * dtrim, 0.05), `three trims: ${a.get('dspSp')} (${pa('DSP_0')})`);
+      a.set({ pressReq: true });
+      a.step(2 * M);
+      ok(near(a.get('dspSp'), dsp0 + 3 * dtrim + dres, 0.05), `one response: ${a.get('dspSp')}`);
+      a.set({ pressReq: false });
+      // supply air: SAT_MAX with no requests, colder with them
+      const satMax = ip ? (65 - 32) / 1.8 : a.si('SAT_MAX'), satRes = ip ? -0.3 / 1.8 : a.si('SAT_RES');
+      const satMin = ip ? (55 - 32) / 1.8 : a.si('SAT_MIN');
+      ok(near(a.get('satTr'), satMax, 0.01), `SAT reset at SAT_MAX: ${a.get('satTr')}`);
+      a.set({ coolReq: true });
+      a.step(6 * M);
+      ok(near(a.get('satTr'), satMax + 3 * satRes, 0.01), `three responses: ${a.get('satTr')}`);
+      ok(near(a.get('satSp'), a.get('satTr'), 0.01), 'cool outside: the reset value applies');
+      a.set({ coolReq: false, hiRH: true });
+      a.step(S);
+      ok(near(a.get('satSp'), satMin, 0.01), `humid return air: SAT_MIN ${a.get('satSp')}`);
+      a.set({ hiRH: false });
+      // hot outside: SAT_MIN, no economizer
+      a.ai({ oatRaw: 30 });
+      a.step(5 * M);
+      ok(near(a.get('satSp'), satMin, 0.01), `hot outside: ${a.get('satSp')}`);
+      eq(a.get('econOk'), 0, 'no economizer above the high limit');
+      // DCV: low CO2 = OA_AREA, high = OA_DESIGN, cooling with the economizer off
+      a.ai({ satRaw: 20, co2Raw: 400 });
+      a.step(3 * M);
+      ok(near(a.pct('oaDamper'), a.si('OA_AREA'), 0.2), `minimum OA at low CO2: ${a.pct('oaDamper')}`);
+      ok(a.out('coolV') > 0 && a.out('heatV') === 0, 'cooling, no heating');
+      a.ai({ co2Raw: 1000 });
+      a.step(4 * M);
+      ok(near(a.pct('oaDamper'), a.si('OA_DESIGN'), 0.5), `design OA at 1000 ppm: ${a.pct('oaDamper')}`);
+      // cool outside: free cooling first
+      a.ai({ oatRaw: 12, satRaw: 19 });
+      a.step(3 * M);
+      eq(a.get('econOk'), 1, 'economizer on');
+      ok(a.pct('oaDamper') > a.si('OA_DESIGN'), `economizer opens the damper: ${a.pct('oaDamper')}`);
+      // sensor failures
+      a.set({ co2Raw: 0 });
+      a.step(S);
+      ok(near(a.pct('oaDamper'), Math.max(a.si('OA_DESIGN'), a.pct('oaDamper')), 0.01) && a.out('maint') === 1, 'failed CO2: at least OA_DESIGN, maintenance alarm');
+      a.ai({ co2Raw: 600 });
+      a.set({ oatRaw: 50 });
+      a.step(S);
+      eq([a.get('econOk'), a.out('maint')], [0, 1], 'failed outdoor sensor: economizer off, alarm');
+      ok(near(a.get('satSp'), satMin, 0.01), 'failed outdoor sensor: SAT_MIN');
+      a.ai({ oatRaw: 12 });
+      a.step(S);
+      eq(a.out('maint'), 0, 'sensors good again: no alarm');
+      // dirty filter after 60 s
+      a.set({ filterDP: true });
+      a.step(30 * S);
+      eq(a.out('maint'), 0, 'not before 60 s');
+      a.step(35 * S);
+      eq(a.out('maint'), 1, 'dirty filter');
+      a.set({ filterDP: false });
+      // freeze stage 1: supply air below FRZ_SAT for 5 min
+      a.ai({ satRaw: 3 });
+      a.step(6 * M);
+      eq([a.get('frz1'), a.get('econOk'), a.out('maint')], [1, 0, 1], 'freeze stage 1');
+      a.ai({ satRaw: 14 });
+      a.step(2 * M);
+      eq(a.get('frz1'), 0, 'stage 1 clears');
+      // freeze-stat: off, heating 100 %, latched until the unit is switched off
+      a.set({ freezeOk: false });
+      a.step(S);
+      eq([a.out('fanCmd'), a.pct('heatV'), a.out('alarm'), a.out('coolV'), a.out('oaDamper')], [0, 100, 1, 0, 0], 'freeze-stat trip');
+      a.set({ freezeOk: true });
+      a.step(S);
+      eq(a.out('fanCmd'), 0, 'latched');
+      a.set({ occupied: false });
+      a.step(S);
+      a.set({ occupied: true });
+      a.step(S);
+      eq(a.out('fanCmd'), 1, 'reset by switching off');
+      // fire: fan off, damper closed, alarm
+      a.set({ fireOk: false });
+      a.step(S);
+      eq([a.out('fanCmd'), a.out('oaDamper'), a.out('alarm')], [0, 0, 1], 'fire');
+      a.set({ fireOk: true });
+      // fan failure and fan in hand
+      a.step(M);
+      a.set({ fanProof: false });
+      a.step(31 * S);
+      eq([a.out('alarm'), a.out('coolV'), a.out('oaDamper')], [1, 0, 0], 'fan failure: alarm, loops off');
+      a.set({ occupied: false, fanProof: true });
+      a.step(31 * S);
+      eq(a.out('alarm'), 1, 'fan in hand');
+    });
+
+    await t(`rtu${U}: optimum start, economizer, stages, lockouts, lead/lag, dehumidify, safeties`, () => {
+      const healthy = { fanProof: true, fireOk: true, c1Ok: true, c2Ok: true, heatOk: true };
+      const u = sim(root, 'rtu', { ip, invariant: RTU_SAFE });
+      // dead band: at least 2.8 K whatever the settings say
+      ok(u.get('occC') - u.get('occH') >= 2.8 - 0.01, `dead band ${u.get('occC') - u.get('occH')}`);
+      // hot day, occupied, warm room
+      u.set({ ...healthy, occupied: true });
+      u.ai({ ztRaw: 27, satRaw: 14, oatRaw: 32, rhRaw: 50 });
+      u.step(30 * S);
+      eq([u.out('fanLo'), u.out('fanHi')], [1, 0], 'occupied: fan on low');
+      ok(near(u.pct('oaDamper'), u.si('OA_MIN'), 0.2), 'ventilation minimum');
+      u.step(10 * M);
+      eq([u.out('comp1'), u.out('comp2')], [1, 0], 'stage 1 (demand over 70 % for 5 min), compressor 1 leads (equal hours)');
+      u.step(5 * M);
+      eq([u.out('comp1'), u.out('comp2'), u.out('fanHi'), u.out('fanLo')], [1, 1, 1, 0], 'stage 2 at high speed');
+      // compressor 1 trips: 2 carries on
+      u.set({ c1Ok: false });
+      u.step(S);
+      eq([u.out('comp1'), u.out('comp2'), u.out('alarm')], [0, 1, 1], 'trip');
+      u.set({ c1Ok: true });
+      u.step(61 * M);
+      ok(u.get('hours', 1) >= 1, `hours ${u.get('hours', 1)}`);
+      // mild day: economizer first (it reaches the supply air target), compressors wait for it
+      u.ai({ ztRaw: 25, oatRaw: 15, satRaw: 12.5 });
+      u.step(20 * M);
+      eq([u.get('econOk'), u.get('cMax')], [1, 0], 'economizer, compressors held');
+      // it can't get the supply air down: full open 5 min, compressors may run, damper stays 100 %
+      u.ai({ satRaw: 18 });
+      u.step(25 * M);
+      eq(u.get('cMax'), 2, 'compressors allowed');
+      ok(u.out('comp1') + u.out('comp2') >= 1, 'a compressor runs');
+      ok(near(u.pct('oaDamper'), 100, 0.2), `integrated economizer: damper full open with DX: ${u.pct('oaDamper')}`);
+      // cold: compressors locked out
+      u.ai({ oatRaw: 5, satRaw: 14 });
+      u.step(6 * M);
+      eq([u.out('comp1'), u.out('comp2')], [0, 0], 'compressor lockout');
+      // cold room: two heat stages, then furnace lockout stops them at once
+      u.ai({ ztRaw: 17 });
+      u.step(20 * M);
+      eq([u.out('heat1'), u.out('heat2')], [1, 1], 'two heat stages');
+      u.set({ heatOk: false });
+      u.step(500);
+      eq([u.out('heat1'), u.out('heat2'), u.out('alarm')], [0, 0, 1], 'furnace lockout');
+      u.set({ heatOk: true });
+      // humid room: compressor 1 at low fan speed
+      u.ai({ ztRaw: 23, oatRaw: 20, rhRaw: 70 });
+      u.step(40 * M);
+      eq(u.get('dehum'), 1, 'dehumidifying');
+      eq(u.out('comp1') + u.out('comp2'), 1, 'one compressor');
+      eq([u.out('fanLo'), u.out('fanHi')], [1, 0], 'low speed');
+      // failed zone sensor: stages off, maintenance alarm
+      u.set({ ztRaw: 0 });
+      u.step(6 * M);
+      eq([u.out('comp1') + u.out('comp2') + u.out('heat1') + u.out('heat2'), u.out('maint')], [0, 1], 'zone sensor failed');
+      u.ai({ ztRaw: 23 });
+      // fire: everything off at once
+      u.step(M);
+      u.set({ fireOk: false });
+      u.step(500);
+      eq([u.out('fanLo'), u.out('fanHi'), u.out('oaDamper'), u.out('alarm')], [0, 0, 0, 1], 'fire shutdown');
+
+      // optimum start: 3.1 K below the occupied heating setpoint needs 46.5 min,
+      // so in a 120 min window recovery starts after about 73.5 min
+      const o = sim(root, 'rtu', { ip, invariant: RTU_SAFE });
+      o.set({ ...healthy, preOcc: true });
+      o.ai({ ztRaw: 18, satRaw: 20, oatRaw: 5, rhRaw: 50 });
+      o.step(70 * M);
+      eq(o.get('recov'), 0, 'too early to start');
+      eq(o.out('heat1'), 0, 'no heat yet (setback holds 15.6 C)');
+      o.step(6 * M);
+      eq(o.get('recov'), 1, 'recovery started');
+      o.step(5 * M);
+      ok(o.out('heat1') === 1 && o.out('oaDamper') === 0, 'heating with the outdoor air closed');
+      o.set({ occupied: true, preOcc: false });
+      o.step(30 * S);
+      ok(o.pct('oaDamper') >= o.si('OA_MIN') - 0.2, 'occupied: outdoor air open');
+
+      // the safeties act inside a stage's minimum run time, too
+      for (const [what, set] of [['fan proof lost', { fanProof: false }], ['fire', { fireOk: false }], ['trip', { c1Ok: false }]]) {
+        const v = sim(root, 'rtu', { ip, invariant: RTU_SAFE });
+        v.set({ ...healthy, occupied: true });
+        v.ai({ ztRaw: 27, satRaw: 14, oatRaw: 32, rhRaw: 50 });
+        v.step(10 * M);
+        eq(v.out('comp1'), 1, `${what}: compressor 1 has just started`);
+        v.set(set);
+        v.step(500);
+        eq(v.out('comp1'), 0, `${what}: compressor 1 stops at once`);
+      }
+    });
+
+    await t(`fcu${U}: modes, dead band, fan speeds, EC fan, dehumidify, condensate, window, sensor faults`, () => {
+      const f = sim(root, 'fcu', { ip, invariant: FCU_SAFE });
+      f.set({ sched: true, present: true, winShut: true, drainOk: true, adjRaw: 500 });
+      f.ai({ rtRaw: 22.5, datRaw: 20, rhRaw: 50 });
+      f.step(M);
+      eq([f.out('fan1'), f.out('fan2'), f.out('fan3')], [1, 0, 0], 'occupied, comfortable: speed 1 for ventilation');
+      ok(near(f.pct('ecFan'), f.si('EC_SPEED1'), 0.2), `EC speed 1: ${f.pct('ecFan')}`);
+      eq(f.out('heatV') + f.out('coolV'), 0, 'dead band: valves closed');
+      ok(f.get('spC') - f.get('spH') >= 2.8 - 0.01, `dead band at least 2.8 K: ${f.get('spC') - f.get('spH')}`);
+      // too warm: cooling, high speed
+      f.ai({ rtRaw: 26 });
+      f.step(10 * M);
+      ok(f.pct('coolV') > 50 && f.out('heatV') === 0, `cooling ${f.pct('coolV')}`);
+      eq(f.out('fan3'), 1, 'high speed');
+      ok(near(f.pct('ecFan'), 100, 0.2), 'EC full speed');
+      // discharge air low limit
+      const before = f.out('coolV');
+      f.ai({ datRaw: 10.5 });
+      f.step(2 * M);
+      ok(f.out('coolV') < before / 2, `low limit ${before} -> ${f.out('coolV')}`);
+      // condensate pan full
+      f.ai({ datRaw: 16 });
+      f.set({ drainOk: false });
+      f.step(S);
+      eq([f.out('coolV'), f.out('alarm')], [0, 1], 'pan full');
+      f.set({ drainOk: true });
+      // knob: the setpoints move together, at most ADJ
+      f.set({ adjRaw: 1000 });
+      f.step(S);
+      const adjK = ip ? 3.0 / 1.8 : f.si('ADJ'), occC = ip ? (76 - 32) / 1.8 : f.si('OCC_COOL');
+      ok(near(f.get('spC'), occC + adjK, 0.01), `knob: ${f.get('spC')}`);
+      f.set({ adjRaw: 500 });
+      // humid room in the dead band: cooling valve at DEHUM_VALVE, speed 1
+      f.ai({ rtRaw: 23, rhRaw: 72 });
+      f.step(30 * M);
+      eq(f.get('dehum'), 1, 'dehumidifying');
+      ok(f.pct('coolV') >= f.si('DEHUM_VALVE') - 0.5 && f.out('fan1') === 1, `dehum valve ${f.pct('coolV')} at speed 1`);
+      f.ai({ rhRaw: 50 });
+      // nobody there: standby, wider band, fan off with no load
+      f.set({ present: false });
+      f.ai({ rtRaw: 23.5 });
+      f.step(16 * M);
+      eq(f.get('mode'), 2, 'standby');
+      f.step(30 * M);
+      eq(f.out('fan1') + f.out('fan2') + f.out('fan3') + f.out('coolV'), 0, 'standby: fan off');
+      // window open in winter: off, then frost protection
+      f.set({ winShut: false });
+      f.ai({ rtRaw: 15 });
+      f.step(10 * M);
+      eq(f.out('fan1') + f.out('fan2') + f.out('fan3') + f.out('heatV'), 0, 'window open: off');
+      f.ai({ rtRaw: 6 });
+      f.step(10 * M);
+      ok(f.out('heatV') > 0 && f.out('fan1') + f.out('fan2') + f.out('fan3') === 1, 'frost protection');
+      // failed room sensor: valves closed, alarm
+      f.set({ rtRaw: 0 });
+      f.step(S);
+      eq([f.out('heatV'), f.out('coolV'), f.out('maint')], [0, 0, 1], 'room sensor failed');
+
+      // 2-pipe, cooling only: no heating in a cold room
+      const c = sim(root, 'fcu', { ip, invariant: FCU_SAFE, patch: (s) => s.replace(/const  HEATING    = true/, 'const  HEATING    = false') });
+      c.set({ sched: true, present: true, winShut: true, drainOk: true, adjRaw: 500 });
+      c.ai({ rtRaw: 15, datRaw: 20, rhRaw: 50 });
+      c.step(10 * M);
+      eq(c.out('heatV'), 0, 'cooling-only unit never heats');
+    });
+
+    await t(`chiller2${U}: reset, staging, lead, faults, flows, tower, idle circulation, sensor faults`, () => {
+      const c = sim(root, 'chiller2', { ip, invariant: CHILLER_SAFE });
+      const healthy = { ch1Ok: true, ch2Ok: true, chwFlow: true, cwFlow: true };
+      // 5.6 K across one chiller at FLOW: about 100 % of CAP
+      c.set({ ...healthy, enable: true });
+      c.ai({ supRaw: 6.7, retRaw: 12.5, cwsRaw: 30, wbRaw: 24 });
       c.step(10 * S);
-      for (const n of [1, 2]) if (c.out(`ch${n}`)) ok(c.out(`chwp${n}`) && c.out(`cwp${n}`), `chiller ${n} runs without its pumps`);
-    }
-    eq([c.out('ch1'), c.out('ch2')], [1, 1], 'second chiller after 10 min above 90 %');
-    // both at 2.5 K: 25 % each, below 40 %: back to one after 10 min (and its 15 min min run)
-    c.set({ retRaw: tenths(8) });
-    let waited = 0;
-    while (c.out('ch1') + c.out('ch2') === 2 && waited < 30 * M) { c.step(10 * S); waited += 10 * S; }
-    eq(c.out('ch1') + c.out('ch2'), 1, 'back to one chiller');
-    ok(waited >= 10 * M, `not before 10 min below 40 %: ${waited / M} min`);
-    const off = c.out('ch1') ? 2 : 1;
-    // a chiller never runs without its pumps (minrun can keep it on after the request goes)
-    eq([c.out(`chwp${off}`), c.out(`cwp${off}`)], [1, 1], "the stopped chiller's pumps run on");
-    c.step(3 * M + 10 * S);
-    eq([c.out(`chwp${off}`), c.out(`cwp${off}`)], [0, 0], 'then stop');
-    // trim & respond: no requests for 20 min -> warmer
-    const sp0 = c.out('spOut');
-    c.set({ chwReq: true });
-    c.step(10 * M);
-    ok(c.out('spOut') < sp0, `colder on request: ${sp0} -> ${c.out('spOut')}`);
-    c.set({ chwReq: false });
-    c.step(30 * M);
-    ok(c.out('spOut') >= 60 && c.out('spOut') <= 100, `within 6..10 C: ${c.out('spOut')}`);
-    // condenser water: 22 + 4 = 26 C; 27 C leaving the tower: fan runs
-    eq(c.get('cwSp'), 26, 'wet bulb + approach');
-    ok(c.out('tower') === 1 && c.out('towerV') >= 200, `tower fan ${c.out('towerV')}`);
-    // winter start, cold condenser water: bypass opens, fan off
-    c.set({ cwsRaw: tenths(15), wbRaw: oat(2) });
-    c.step(5 * M);
-    eq(c.get('cwSp'), 20, 'clamped at CW_MIN');
-    ok(c.out('bypassV') > 500 && c.out('tower') === 0, `bypass ${c.out('bypassV')}`);
-    // the running chiller faults: the other takes over, alarm
-    const lead = c.get('lead');
-    c.set({ [lead === 0 ? 'fault1' : 'fault2']: true });
-    c.step(11 * M);
-    eq([c.out('ch1'), c.out('ch2')], lead === 0 ? [0, 1] : [1, 0], 'standby chiller takes over');
-    eq(c.out('alarm'), 1, 'fault alarm');
-    c.set({ fault1: false, fault2: false, enable: false });
-    c.step(20 * M);
-    eq(c.out('ch1') + c.out('ch2') + c.out('chwp1') + c.out('chwp2'), 0, 'plant off');
-    // run hours were counted, and the lead is now the chiller with fewer
-    ok(c.get('hours', 0) + c.get('hours', 1) >= 1, `hours ${c.get('hours', 0)}, ${c.get('hours', 1)}`);
-    eq(c.get('lead'), c.get('hours', 1) < c.get('hours', 0) ? 1 : 0, 'lead = fewer hours');
-    // no flow: chillers stop, alarm
-    c.set({ enable: true, flowOk: false, retRaw: tenths(12) });
-    c.step(M);
-    eq([c.out('ch1') + c.out('ch2'), c.out('alarm')], [0, 1], 'low flow');
-  });
+      eq([c.out('chwp1'), c.out('cwp1'), c.out('ch1')], [1, 1, 0], 'pumps first');
+      c.step(10 * M + 30 * S);
+      eq([c.out('ch1'), c.out('ch2')], [1, 0], 'lead chiller after its power-up off time');
+      c.step(11 * M);
+      eq([c.out('ch1'), c.out('ch2')], [1, 1], 'second chiller above 90 %');
+      // two chillers move twice the water: 1.3 K across them is about 23 %: back to one after 10 min below 40 %
+      c.ai({ retRaw: 8.0 });
+      let waited = 0;
+      while (c.out('ch1') + c.out('ch2') === 2 && waited < 30 * M) { c.step(10 * S); waited += 10 * S; }
+      eq(c.out('ch1') + c.out('ch2'), 1, 'back to one');
+      ok(waited >= 10 * M, `not before 10 min: ${waited / M}`);
+      const off = c.out('ch1') ? 2 : 1;
+      eq([c.out(`chwp${off}`), c.out(`cwp${off}`)], [1, 1], 'pumps run on');
+      c.step(3 * M + 10 * S);
+      eq([c.out(`chwp${off}`), c.out(`cwp${off}`)], [0, 0], 'then stop');
+      // load output: one chiller at FLOW x 1.3 K, as % of LOAD_HI
+      const flow = ip ? 1189 / 15.8503 : c.si('FLOW'), loadHi = ip ? 1137 * 3.51685 : c.si('LOAD_HI');
+      const exp = 100 * flow * 4.19 * 1.3 / loadHi;
+      ok(near(c.pct('loadOut'), exp, 0.6), `load output ${c.pct('loadOut')} % (expected ${exp.toFixed(1)})`);
+      // setpoint: requests make it colder, none warmer, within CHW_MIN..CHW_MAX
+      c.step(20 * M);
+      const spSite = (pct) => { const lo = ip ? 32 : 0, hi = ip ? 68 : 20; return lo + (hi - lo) * pct / 100; };
+      const warm = spSite(c.pct('spOut'));
+      c.set({ chwReq: true });
+      c.step(10 * M);
+      ok(spSite(c.pct('spOut')) < warm, `colder on request: ${warm} -> ${spSite(c.pct('spOut'))}`);
+      c.set({ chwReq: false });
+      // condenser water: wet bulb + approach; fan runs at 30 C
+      const appr = ip ? 7 / 1.8 : c.si('APPROACH');
+      ok(near(c.get('cwSp'), 24 + appr, 0.1), `wet bulb + approach: ${c.get('cwSp')}`);
+      ok(c.out('towerFan') === 1 && c.pct('towerV') >= c.si('TOWER_MIN') - 0.2, 'tower fan');
+      // cold condenser water: bypass opens, fan off
+      c.ai({ cwsRaw: 15, wbRaw: 2 });
+      c.step(10 * M);
+      ok(c.pct('bypassV') > 50 && c.out('towerFan') === 0, `bypass ${c.pct('bypassV')}`);
+      // sensor faults
+      c.set({ wbRaw: 0 });
+      c.step(S);
+      const cwMax = ip ? (85 - 32) / 1.8 : c.si('CW_MAX');
+      ok(near(c.get('cwSp'), cwMax, 0.01) && c.out('alarm') === 1, 'failed wet bulb: CW_MAX, alarm');
+      c.set({ cwsRaw: 0 });
+      c.step(S);
+      ok(c.out('towerFan') === 1 && near(c.pct('towerV'), 100, 0.2), 'failed condenser sensor: tower fan 100 %');
+      c.ai({ wbRaw: 24, cwsRaw: 30 });
+      c.step(S);
+      // the running chiller faults: the other takes over
+      const lead = c.get('lead');
+      c.set({ [lead === 0 ? 'ch1Ok' : 'ch2Ok']: false });
+      c.step(S);
+      eq(c.out(lead === 0 ? 'ch1' : 'ch2'), 0, 'faulted chiller stops at once');
+      c.step(11 * M);
+      eq(c.out(lead === 0 ? 'ch2' : 'ch1'), 1, 'standby takes over');
+      eq(c.out('alarm'), 1, 'fault alarm');
+      // lost condenser flow stops the chillers at once
+      c.set({ ...healthy });
+      c.step(M);
+      c.set({ cwFlow: false });
+      c.step(S);
+      eq(c.out('ch1') + c.out('ch2'), 0, 'no condenser flow: chillers off');
+      c.step(25 * S);
+      eq(c.out('alarm'), 1, 'flow alarm');
+      c.set({ ...healthy, enable: false });
+      c.step(20 * M);
+      eq(c.out('ch1') + c.out('ch2') + c.out('chwp1') + c.out('chwp2'), 0, 'plant off');
+      ok(c.get('hours', 0) + c.get('hours', 1) >= 1, 'hours counted');
+      eq(c.get('lead'), c.get('hours', 1) < c.get('hours', 0) ? 1 : 0, 'lead = fewer hours');
+
+      // switched off inside the chiller's minimum run: its pumps must stay with it
+      const e = sim(root, 'chiller2', { ip, invariant: CHILLER_SAFE });
+      e.set({ ...healthy, enable: true });
+      e.ai({ supRaw: 6.7, retRaw: 9, cwsRaw: 30, wbRaw: 24 });
+      e.step(11 * M);
+      eq(e.out('ch1'), 1, 'chiller 1 started');
+      e.set({ enable: false });
+      e.step(M);
+      eq(e.out('ch1'), 1, 'held by its minimum run');
+      e.step(18 * M);
+      eq(e.out('ch1') + e.out('chwp1') + e.out('cwp1'), 0, 'then off, pumps after it');
+
+      // idle tower circulation (STAG_IDLE shortened to 1 h for the test)
+      const d = sim(root, 'chiller2', { ip, invariant: CHILLER_SAFE, patch: (s) => s.replace(/STAG_IDLE  = 24h/, 'STAG_IDLE  = 1h') });
+      d.set({ ...healthy });
+      d.ai({ supRaw: 10, retRaw: 10, cwsRaw: 25, wbRaw: 20 });
+      d.step(59 * M);
+      eq(d.out('cwp1') + d.out('cwp2'), 0, 'idle');
+      d.step(2 * M);
+      eq([d.out('cwp1') + d.out('cwp2'), d.out('towerFan'), d.out('ch1') + d.out('ch2')], [1, 0, 0], 'one condenser pump circulates, fan and chillers off');
+      d.step(10 * M);
+      eq(d.out('cwp1') + d.out('cwp2'), 0, 'for STAG_RUN only');
+    });
+  }
 }

@@ -960,25 +960,28 @@ low-flow cut-out.
 
 ### Optimised examples: AHU, rooftop unit, fan coil, two-chiller plant
 
-Four examples show complete sequences with the usual energy-saving
-measures. Each fits the standard slots of the **Generic** board (8 DI,
-8 DO, 4 AI, 4 AO) and every board but the Arduino Uno; on a smaller board,
-move or drop inputs to match. The test suite runs each one through
-scenarios and checks safety rules on every scan: never heating and cooling
-together, no stage without its fan, no chiller without its pumps.
+Four examples show complete sequences written to follow ASHRAE Guideline 36,
+ASHRAE 90.1 and 62.1, ISO 52120-1 and Singapore's SS 553 / SS 554, NEA and
+BCA guidance. Each program starts with its **sequence of operation**,
+comments every input and output with its signal, range and units, and keeps
+every site setting in one block, with both its metric and imperial value
+(`IMPERIAL = false` or `true`; `tools/hvac-units.mjs` converts a program).
+Analog inputs are 4–20 mA with wire-break detection; safety contacts are
+normally closed. Each fits the standard slots of the **Generic** board (8
+DI, 8 DO, 4 AI, 4 AO) and every board but the Arduino Uno.
 
-| Example | What it controls | What makes it efficient |
+| Example | What it controls | Main measures |
 |---|---|---|
-| **ahu_opt** | VAV air handler: supply fan VFD, heating and cooling valves, outdoor air damper | Duct static pressure and supply air temperature both reset by trim & respond from the VAV boxes' requests (ASHRAE Guideline 36); the coldest supply air only in warm weather; demand-controlled ventilation from CO2; economizer before mechanical cooling; one loop for heating, economizer and cooling, so they never fight |
-| **rtu** | Rooftop unit: two-speed fan, two DX compressors, two gas heat stages, economizer | Setback setpoints with a dead band and a slow morning ramp; compressors only after the economizer has been fully open for 5 min; compressor lockout below 10 °C and heat lockout above 18 °C outside; low fan speed except for stage 2; dehumidification at low speed; lead/lag by run hours |
-| **fcu** | Four-pipe fan coil: three-speed fan, heating and cooling valves | Guideline 36 zone modes: occupied, occupied-standby (nobody seen for 15 min: wider dead band, fan off with no load), unoccupied and window open; fan speed follows the load and runs on 2 min; setpoint knob limited to ±2 °C; condensate and discharge-air protection |
-| **chiller2** | Two chillers with their chilled water and condenser water pumps, cooling tower fan and bypass | Chilled water reset by trim & respond from air handler valve requests; staging on measured load (second chiller above 90 % of one, back to one below 40 % of two); lead by run hours, instant standby on a fault; condenser water at wet bulb + approach; pumps before and after each chiller |
+| **ahu_opt** | VAV air handler: supply fan VFD, heating and cooling valves, outdoor air damper | Duct static pressure and supply air trim & respond from the VAV boxes' requests; outdoor air reset; one loop for heating, economizer and cooling; demand-controlled ventilation; freeze, fire and sensor-failure handling |
+| **rtu** | Rooftop unit: two-speed fan, two DX compressors, two gas heat stages, economizer | 2.8 K (5 °F) dead band; setback with optimum start; integrated economizer first; compressor and heat lockouts; dehumidification at low speed; lead/lag by run hours; safeties that act inside minimum run times |
+| **fcu** | Fan coil, 4-pipe or 2-pipe, three-speed or EC fan | Occupied, occupied-standby, unoccupied and window modes; setpoint knob; fan speed on load; discharge air low limit; dehumidification; condensate protection |
+| **chiller2** | Two chillers with their pumps, cooling tower fan and bypass | Chilled water trim & respond; staging on part-load ratio; lead by run hours with fault standby; condenser water at wet bulb + approach; pumps before and after each chiller; plant load output; idle tower circulation |
 
-The sensor scalings follow the comments at the top of each program (tenths
-of a degree, outdoor air as −40…+60 °C over 0…1000, and so on): adjust them,
-the setpoints and the constants (`CAP`, `FLOW`, `OA_MIN` …) to the real
-plant before using one. They are starting points for your own sequence,
-not tested on a real plant.
+The [HVAC examples guide](HVAC_EXAMPLES.md) explains each one in detail:
+how it works, its sequence of operation, its I/O, a simulator walk-through,
+the automated tests, commissioning steps, how to adapt it to a site, and a
+standards checklist. They are starting points for your own sequence, not
+tested on real equipment and not certified to any standard.
 
 ### Testing it in the simulator
 

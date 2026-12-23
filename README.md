@@ -120,9 +120,10 @@ Leave out what you don't need with the `TS_CFG_*` build options: see
 A program uses 4 bytes of RAM per variable (timers use 2 slots, each
 `rise`/`fall` call uses 1) plus 4 bytes per stack level. The compiler shows
 these numbers as you type. The example programs compile to 44–490 bytes;
-the HVAC ones to 1.1–2.2 KB with 60–120 variables (`ahu`, `chiller`, and
-the optimised `ahu_opt`, `rtu`, `fcu` and `chiller2`), which fits every
-board but an Arduino Uno.
+the HVAC ones to 1.1–2.6 KB with 60–155 variables (`ahu`, `chiller`, and
+the optimised `ahu_opt`, `rtu`, `fcu` and `chiller2`, explained in the
+[HVAC examples guide](docs/HVAC_EXAMPLES.md)), which fits every board but an
+Arduino Uno.
 
 ## Design choices
 
@@ -149,4 +150,4 @@ board but an Arduino Uno.
 [user guide](docs/USER_GUIDE.md).
 
 Further reading: [changelog](CHANGELOG.md) · [language reference](docs/LANGUAGE.md) ·
-[IO map](docs/IO_MAP.md) · [wiring](docs/WIRING.md) · [bytecode and link protocol](docs/INTERNALS.md) · [porting to a new board](docs/PORTING.md) · [security](SECURITY.md).
+[IO map](docs/IO_MAP.md) · [wiring](docs/WIRING.md) · [HVAC examples](docs/HVAC_EXAMPLES.md) · [bytecode and link protocol](docs/INTERNALS.md) · [porting to a new board](docs/PORTING.md) · [security](SECURITY.md).

@@ -1,121 +1,288 @@
-// Packaged rooftop unit: constant volume with a two-speed fan, two DX
-// compressors, two gas heat stages and an integrated economizer. Optimised:
-// - occupied and setback (unoccupied) setpoints with a dead band, and a
-//   slow setpoint ramp so the morning recovery doesn't start every stage;
-// - free cooling first: the compressors only help once the economizer has
-//   been fully open for 5 minutes;
-// - compressor lockout in cold weather, heat lockout in warm weather;
-// - low fan speed for ventilation and stage 1, high speed only for stage 2;
-// - dehumidification: compressor 1 at low fan speed when the room is humid;
-// - lead/lag by run hours (kept through power cuts), standby on a trip,
-//   anti-short-cycle timers (a compressor also waits 5 min after a power
-//   cut), smoke shutdown.
-// Uses the HVAC library.
+// ============================================================================
+// RTU: packaged rooftop unit, single zone, two-speed fan, 2 DX + 2 gas stages
+// ============================================================================
+// Constant-volume packaged unit with a two-speed supply fan, two DX
+// compressors, a two-stage gas furnace and an integrated economizer, serving
+// one zone. Follows the control requirements of ASHRAE 90.1 for unitary
+// equipment (dead band, setback, optimum start, two-speed fan, integrated
+// economizer, outdoor air closed when unoccupied), ventilation per ASHRAE
+// 62.1, comfort limits of ASHRAE 55 / ISO 7730 and humidity limits of
+// Singapore SS 554 / NEA. Full guide: docs/HVAC_EXAMPLES.md. A starting point
+// for a real sequence: not tested on a unit, not a GMP-validated system.
+//
+// UNITS: IMPERIAL = false uses SI (°C, K, %, min/K); true uses I-P (°F, °F
+// difference, min/°F). Every setting gives its SI value and, in [IP: ...],
+// the I-P value; tools/hvac-units.mjs writes the I-P version for you.
+//
+// ---------------------------------------------------------------------------
+// SEQUENCE OF OPERATION
+// ---------------------------------------------------------------------------
+// 1 Modes and setpoints. Occupied (DI0): heat below OCC_HEAT, cool above
+//   OCC_COOL. Unoccupied: setback UNOCC_HEAT / UNOCC_COOL. The cooling
+//   setpoint is kept at least DB_MIN above the heating one (ASHRAE 90.1
+//   dead band).
+// 2 Optimum start. DI1 closes OPT_WINDOW minutes before occupancy. The unit
+//   estimates the recovery time, RECOVERY minutes per degree between the
+//   zone and the occupied setpoint, and starts recovery (occupied setpoints,
+//   outdoor air closed) only when the time left in the window is no more
+//   than that.
+// 3 Zone loops. Two PI loops give a cooling and a heating demand, 0..100 %.
+// 4 Supply fan. Occupied: runs continuously at low speed for ventilation.
+//   Otherwise only for a demand above 10 %, and FAN_TAIL after the last
+//   stage stops (uses the coil's stored cold or heat, purges the furnace).
+//   High speed only with the second cooling or heating stage (two-speed fan,
+//   ASHRAE 90.1). Proof (DI2) required within 30 s, or a critical alarm.
+// 5 Economizer (integrated). Allowed while ECON_ENABLE, the outdoor air is
+//   below the zone temperature and below ECON_HI, and the sensors are good.
+//   With a cooling demand the damper modulates to keep the supply air at
+//   SAT_ECON; the compressors may only help once it has been fully open for
+//   5 min, and then it stays fully open while they run.
+// 6 Cooling stages. Staged on the cooling demand: one more after STG_DELAY
+//   above STG_UP, one fewer after STG_DELAY below STG_DOWN. Not below
+//   COMP_LOCK outside (free cooling does it), not with the supply air below
+//   SAT_LOW (coil icing), never with heating. The compressor with fewer run
+//   hours leads (hours kept through power cuts); a tripped compressor (DI4,
+//   DI5) hands its stage to the other. Minimum run C_MINON, minimum off
+//   C_MINOFF (also after a power cut).
+// 7 Heating stages. Low fire, then high fire, on the heating demand, never
+//   with cooling, not above HEAT_LOCK outside, not while the furnace reports
+//   a lockout (DI6). Minimum on and off H_MINON / H_MINOFF.
+// 8 Dehumidification. Occupied, zone humidity above RH_HIGH, and the zone at
+//   least 1 K above the heating setpoint: compressor 1 runs at low fan speed
+//   (lower air flow removes more moisture), until RH_HIGH - RH_BAND.
+// 9 Outdoor air damper. Occupied: at least OA_MIN (ASHRAE 62.1, set by TAB).
+//   Closed when unoccupied, during optimum start recovery and in fire mode,
+//   except for unoccupied free cooling.
+// 10 Safeties. Fire relay (DI3) open, fan not proven, a compressor trip or a
+//   furnace lockout stop the stages concerned at once, inside their minimum
+//   run times.
+// 11 Sensor failure (below 3.6 mA): zone: all stages off, fan as scheduled;
+//   supply air: economizer off, one compressor at most; outdoor air:
+//   economizer off, no lockouts; humidity: no dehumidification. Each raises
+//   the maintenance alarm.
+// 12 Alarms. Critical (DO6): fire, fan failure, compressor trip, furnace
+//   lockout. Maintenance (DO7): dirty filter, failed sensor, humidity above
+//   RH_HIGH for 60 min, occupied zone more than 2 K outside its band for 60
+//   min.
+// ---------------------------------------------------------------------------
 program rtu
 cycle 500ms
 
-input  occupied : bool @ DI0     // schedule
-input  fanProof : bool @ DI1     // fan status
-input  smoke    : bool @ DI2     // duct smoke detector: true = smoke, unit stops
-input  trip1    : bool @ DI3     // compressor 1 safety (high/low pressure) tripped
-input  trip2    : bool @ DI4     // compressor 2 safety
-input  filter   : bool @ DI5     // dirty filter switch
-input  ztRaw    : int  @ AI0     // zone temperature, tenths of a degree C
-input  satRaw   : int  @ AI1     // supply air, tenths of a degree C
-input  oatRaw   : int  @ AI2     // outdoor air, 0..1000 = -40..+60 C
-input  rhRaw    : int  @ AI3     // zone humidity, 0..1000 = 0..100 %
+// ---- I/O ------------------------------------------------------------------
+// Digital inputs: true = contact closed. Safety inputs are normally closed
+// (true = healthy), so a broken wire is a trip.
+input  occupied : bool @ DI0     // occupied schedule: closed = occupied
+input  preOcc   : bool @ DI1     // optimum start window: closed from OPT_WINDOW min before occupancy
+input  fanProof : bool @ DI2     // fan proof: closed = air flow (dP switch or current switch)
+input  fireOk   : bool @ DI3     // fire alarm / duct smoke detector relay, NC: open = alarm
+input  c1Ok     : bool @ DI4     // compressor 1 safety chain (HP, LP, motor protector), NC: open = tripped
+input  c2Ok     : bool @ DI5     // compressor 2 safety chain, NC
+input  heatOk   : bool @ DI6     // furnace controller, NC: open = flame failure or high-limit lockout
+input  filterDP : bool @ DI7     // filter dP switch: closed = dirty
+// Analog inputs: 4-20 mA, RAW_ZERO (4 mA) ..1000 (20 mA) = the range;
+// below RAW_FAULT (3.6 mA) = failed.
+input  ztRaw    : int  @ AI0     // zone temperature (wall sensor, or return air), ZT_LO..ZT_HI (°C, or °F)
+input  satRaw   : int  @ AI1     // supply air temperature, SAT_LO..SAT_HI (°C, or °F)
+input  oatRaw   : int  @ AI2     // outdoor air temperature, OAT_LO..OAT_HI (°C, or °F)
+input  rhRaw    : int  @ AI3     // zone relative humidity, RH_LO..RH_HI (%)
 output fanLo    : bool @ DO0     // fan, low speed
-output fanHi    : bool @ DO1     // fan, high speed (never together with fanLo)
-output comp1    : bool @ DO2
-output comp2    : bool @ DO3
+output fanHi    : bool @ DO1     // fan, high speed (never together with low)
+output comp1    : bool @ DO2     // compressor 1
+output comp2    : bool @ DO3     // compressor 2
 output heat1    : bool @ DO4     // gas heat, low fire
 output heat2    : bool @ DO5     // gas heat, high fire
-output alarm    : bool @ DO6
-output damperO  : int  @ AO0     // outdoor air damper, 0..1000 = 0..100 %
+output alarm    : bool @ DO6     // critical alarm
+output maint    : bool @ DO7     // maintenance alarm
+output oaDamper : int  @ AO0     // outdoor air damper, 0..100 % (AO_ZERO..1000)
 
-const  OCC_HEAT   = 21.0         // occupied: heat below 21 C, cool above 24 C
-const  OCC_COOL   = 24.0
-const  UNOCC_HEAT = 16.0         // setback
-const  UNOCC_COOL = 29.0
-const  OA_MIN     = 20.0         // ventilation while occupied, %
-const  SAT_ECON   = 13.0         // the economizer mixes to this supply air, C
+// ---- Site settings ----------------------------------------------------------
+const  IMPERIAL   = false        // false: SI units; true: I-P units (use the [IP: ...] values)
+const  ECON_ENABLE = true        // false: no economizer (hot, humid climates, e.g. Singapore)
+const  RAW_ZERO   = 200          // input count at 4 mA (0 for 0-10 V transmitters)
+const  RAW_FAULT  = 180          // failed below 3.6 mA (NAMUR NE 43); -1 for 0-10 V
+const  AO_ZERO    = 0            // 0 for 0-10 V actuators, 200 for 2-10 V
+// sensor ranges (at 4 mA and 20 mA)
+const  ZT_LO      = 0.0          // °C   [IP: 32.0 °F]
+const  ZT_HI      = 50.0         // °C   [IP: 122.0 °F]
+const  SAT_LO     = 0.0          // °C   [IP: 32.0 °F]
+const  SAT_HI     = 80.0         // °C   [IP: 176.0 °F]
+const  OAT_LO     = -40.0        // °C   [IP: -40.0 °F]
+const  OAT_HI     = 60.0         // °C   [IP: 140.0 °F]
+const  RH_LO      = 0.0          // %    [IP: 0.0 %]
+const  RH_HI      = 100.0        // %    [IP: 100.0 %]
+// zone setpoints (Guideline 36 defaults; Singapore public-sector guidance: cool at 25 °C / 77 °F)
+const  OCC_HEAT   = 21.1         // °C   [IP: 70.0 °F]
+const  OCC_COOL   = 24.4         // °C   [IP: 76.0 °F]
+const  UNOCC_HEAT = 15.6         // °C   [IP: 60.0 °F]
+const  UNOCC_COOL = 32.2         // °C   [IP: 90.0 °F]
+const  DB_MIN     = 2.8          // K    [IP: 5.0 °F]     ASHRAE 90.1 minimum dead band
+const  FAR_BAND   = 2.0          // K    [IP: 3.6 °F]     alarm: occupied zone this far outside its band
+// optimum start
+const  OPT_WINDOW = 120          // min  length of the window on DI1
+const  RECOVERY   = 15.0         // min/K  [IP: 8.3 min/°F] recovery time per degree of error
+// outdoor air, economizer, lockouts
+const  OA_MIN     = 20.0         // %    damper for the minimum outdoor air (ASHRAE 62.1, set by TAB)
+const  SAT_ECON   = 12.8         // °C   [IP: 55.0 °F]    the economizer mixes to this supply air
+const  ECON_HI    = 21.1         // °C   [IP: 70.0 °F]    fixed dry-bulb high limit (ASHRAE 90.1, by climate zone)
+const  COMP_LOCK  = 10.0         // °C   [IP: 50.0 °F]    no compressors at or below
+const  HEAT_LOCK  = 18.3         // °C   [IP: 65.0 °F]    no heat at or above
+const  LOCK_BAND  = 1.1          // K    [IP: 2.0 °F]     hysteresis of the lockouts
+const  SAT_LOW    = 7.2          // °C   [IP: 45.0 °F]    coil icing: compressors off below ...
+const  SAT_LOWRST = 2.8          // K    [IP: 5.0 °F]     ... until this much above it
+// humidity (SS 554: relative humidity up to 65 %)
+const  RH_HIGH    = 65.0         // %    dehumidify above
+const  RH_BAND    = 5.0          // %    ... until this much below
+const  DEHUM_MIN  = 1.0          // K    [IP: 1.8 °F]     only with the zone this much above the heating setpoint
+// staging and protection timers
+const  STG_UP     = 70.0         // %    demand to add a stage
+const  STG_DOWN   = 20.0         // %    demand to drop one
+const  STG_DELAY  = 5m
+const  C_MINON    = 3m           // compressor minimum run (manufacturer's value)
+const  C_MINOFF   = 5m           // compressor minimum off
+const  H_MINON    = 2m
+const  H_MINOFF   = 2m
+const  FAN_TAIL   = 90s
+const  ZONE_KP    = 20.0         // %/K
+const  ZONE_TI    = 10m
 
+const  NAN : float = 0.0 / 0.0
+
+// ---- Working variables (SI units) ------------------------------------------
+var    ip = IMPERIAL
+var    econAllowed = ECON_ENABLE
 retain var hours : int[2]        // compressor run hours, for lead/lag
 
-var    zt, sat, oat, rh, tgtH, tgtC, spH, spC, cDem, hDem, econD, damper : float
+var    zt, sat, oat, rh : float
+var    occH, occC, unoccH, unoccC, farBand, recovery, satEcon, econHi : float
+var    compLock, heatLock, lockBand, satLow, satLowRst, dehumMin : float
+var    spH, spC, cDem, hDem, econD, damper, need, left : float
 var    nCool, nHeat, cMax, hMax, lead, dehumN : int
-var    econOk, econFull, lockC, lockH, lowSat, humid, dehum, freeCool : bool
-var    wantFan, run, proven, want1, want2, anyStage, tail, fanFail, tick : bool
-timer  proofT, econT, tailT, hourT
+var    ztBad, satBad, oatBad, rhBad, winEnd, recov, comfort : bool
+var    lockC, lockH, lowSat, humid, econOk, freeCool, econFull, dehum : bool
+var    run, proven, fanFail, want1, want2, anyStage, tail, tick, filterAlm, rhAlm, farAlm : bool
+timer  optT, econT, proofT, tailT, hourT, filT, rhT, farT
+
+// ---- Unit and signal helpers -------------------------------------------------
+func degC(x: float): float       // site temperature (°C or °F) -> °C
+  if ip then
+    return f_to_c(x)
+  end
+  return x
+end
+
+func dK(x: float): float         // site temperature difference (K or °F) -> K
+  if ip then
+    return df_to_dc(x)
+  end
+  return x
+end
+
+func ai(raw: int, lo: float, hi: float): float   // input count -> site units; NaN when failed
+  if raw < RAW_FAULT then
+    return NAN
+  end
+  return lo + (hi - lo) * float(raw - RAW_ZERO) / float(1000 - RAW_ZERO)
+end
+
+func ao(pct: float): int         // 0..100 % -> output count
+  return AO_ZERO + int(clamp(pct, 0.0, 100.0) * float(1000 - AO_ZERO) / 100.0)
+end
+
+init
+  occH = degC(OCC_HEAT)
+  occC = max(degC(OCC_COOL), occH + dK(DB_MIN))
+  unoccH = degC(UNOCC_HEAT)
+  unoccC = max(degC(UNOCC_COOL), unoccH + dK(DB_MIN))
+  farBand = dK(FAR_BAND)
+  recovery = RECOVERY
+  if ip then
+    recovery = RECOVERY * 1.8    // min/°F -> min/K
+  end
+  satEcon = degC(SAT_ECON)
+  econHi = degC(ECON_HI)
+  compLock = degC(COMP_LOCK)
+  heatLock = degC(HEAT_LOCK)
+  lockBand = dK(LOCK_BAND)
+  satLow = degC(SAT_LOW)
+  satLowRst = satLow + dK(SAT_LOWRST)
+  dehumMin = dK(DEHUM_MIN)
+end
 
 loop
-  zt = lag(float(ztRaw) / 10.0, 30s)
-  sat = lag(float(satRaw) / 10.0, 5s)
-  oat = lag(float(oatRaw) / 10.0 - 40.0, 60s)
-  rh = lag(float(rhRaw) / 10.0, 60s)
+  // -- measurements (SI); a failed signal holds the last good value and sets its flag
+  zt = lag(degC(ai(ztRaw, ZT_LO, ZT_HI)), 30s)
+  sat = lag(degC(ai(satRaw, SAT_LO, SAT_HI)), 5s)
+  oat = lag(degC(ai(oatRaw, OAT_LO, OAT_HI)), 60s)
+  rh = lag(ai(rhRaw, RH_LO, RH_HI), 60s)
+  ztBad = ztRaw < RAW_FAULT
+  satBad = satRaw < RAW_FAULT
+  oatBad = oatRaw < RAW_FAULT
+  rhBad = rhRaw < RAW_FAULT
 
-  // setpoints, ramped 1 C every 10 min after a mode change (optimal recovery);
-  // ramp is a block, so it is called on every scan, outside the if
-  tgtH = UNOCC_HEAT
-  tgtC = UNOCC_COOL
-  if occupied then
-    tgtH = OCC_HEAT
-    tgtC = OCC_COOL
+  // -- 2: optimum start: time left in the window against the recovery time needed
+  winEnd = ton(optT, preOcc and not occupied, OPT_WINDOW * 60000)   // the timer measures the window
+  left = float(OPT_WINDOW) - float(elapsed(optT)) / 60000.0
+  need = recovery * max(max(occH - zt, zt - occC), 0.0)
+  recov = preOcc and not occupied and not ztBad and (left <= need or winEnd)
+
+  // -- 1: setpoints
+  comfort = occupied or recov
+  spH = unoccH
+  spC = unoccC
+  if comfort then
+    spH = occH
+    spC = occC
   end
-  spH = ramp(tgtH, 1.0, 10m)
-  spC = ramp(tgtC, 1.0, 10m)
 
-  // zone loops: 0..100 % demand each; the dead band keeps them apart
-  cDem = pid(not smoke, spC, zt, -20.0, 10m, 0, 0.0, 100.0)
-  hDem = pid(not smoke, spH, zt, 20.0, 10m, 0, 0.0, 100.0)
+  // -- 3: zone loops (off with a failed zone sensor or in fire mode)
+  cDem = pid(fireOk and not ztBad, spC, zt, -ZONE_KP, ZONE_TI, 0, 0.0, 100.0)
+  hDem = pid(fireOk and not ztBad, spH, zt, ZONE_KP, ZONE_TI, 0, 0.0, 100.0)
 
-  // lockouts, with 1 C hysteresis
-  lockC = hyst(oat, 10.0, 11.0)       // no compressors at 10 C or below: free cooling does it
-  lockH = hyst(oat, 18.0, 17.0)       // no heat at 18 C or above
-  lowSat = hyst(sat, 9.0, 12.0)       // coil icing: drop the compressors below 9 C supply air
-  humid = hyst(rh, 60.0, 55.0)
+  // -- lockouts, coil icing, humidity
+  lockC = hyst(oat, compLock, compLock + lockBand) and not oatBad
+  lockH = hyst(oat, heatLock, heatLock - lockBand) and not oatBad
+  lowSat = hyst(sat, satLow, satLowRst) and not satBad
+  humid = hyst(rh, RH_HIGH, RH_HIGH - RH_BAND) and not rhBad
 
-  // economizer: outdoor air cooler than the room and below 21 C
-  econOk = econ(oat, zt, 21.0, 1.0)
+  // -- 5: integrated economizer
+  econOk = econ(oat, zt, econHi, lockBand) and econAllowed and not oatBad and not ztBad and not satBad
   freeCool = econOk and cDem > 1.0
-  econD = pid(freeCool and proven, SAT_ECON, sat, -10.0, 2m, 0, 0.0, 100.0)
+  econD = pid(freeCool and proven, satEcon, sat, -10.0, 2m, 0, 0.0, 100.0)
   econFull = ton(econT, freeCool and econD > 95.0, 5m)
 
-  // fan: always on (low) while occupied for ventilation; otherwise only for
-  // a call, plus 90 s afterwards to use the cold or heat left in the coil
-  wantFan = occupied or cDem > 10.0 or hDem > 10.0 or tail
-  run = wantFan and not smoke
+  // -- 4: supply fan
+  run = (occupied or cDem > 10.0 or hDem > 10.0 or tail) and fireOk
   proven = run and fanProof
   fanFail = ton(proofT, run and not fanProof, 30s)
 
-  // cooling stages: only with the fan proven, when the economizer can't keep up
-  if proven and not lockC and not lowSat and (not econOk or econFull) and not heat1 and not heat2 then
+  // -- 6: cooling stages
+  cMax = 0
+  if proven and not lockC and not lowSat and not ztBad and (not econOk or econFull) and not heat1 and not heat2 then
     cMax = 2
-  else
-    cMax = 0                           // n = 0: all stages off at once
+    if satBad then
+      cMax = 1
+    end
   end
-  nCool = stage(cDem, cMax, 70.0, 20.0, 5m)
+  nCool = stage(cDem, cMax, STG_UP, STG_DOWN, STG_DELAY)
 
-  // dehumidify: compressor 1 at low fan speed (more moisture comes out of the air)
-  dehum = occupied and humid and proven and not lockC and not lowSat and hDem < 1.0
+  // -- 8: dehumidification
+  dehum = occupied and humid and proven and not lockC and not lowSat and not ztBad and hDem < 1.0 and zt > spH + dehumMin
   dehumN = 0
   if dehum then
     dehumN = 1
   end
 
-  // heating stages; never together with cooling
-  if proven and not lockH and nCool == 0 and not dehum and not comp1 and not comp2 then
+  // -- 7: heating stages
+  hMax = 0
+  if proven and not lockH and heatOk and not ztBad and nCool == 0 and not dehum and not comp1 and not comp2 then
     hMax = 2
-  else
-    hMax = 0
   end
-  nHeat = stage(hDem, hMax, 70.0, 20.0, 3m)
+  nHeat = stage(hDem, hMax, STG_UP, STG_DOWN, STG_DELAY)
 
-  // lead compressor: the one with fewer hours, chosen while both are off;
-  // a tripped compressor hands its stage to the other at once
-  if trip1 then
+  // -- 6: lead compressor (fewer hours, chosen while both are off); trips hand over
+  if not c1Ok then
     lead = 1
-  elsif trip2 then
+  elsif not c2Ok then
     lead = 0
   elsif nCool == 0 and dehumN == 0 then
     lead = 0
@@ -123,33 +290,36 @@ loop
       lead = 1
     end
   end
-  want1 = seq_on(0, max(nCool, dehumN), lead, 2) and not trip1
-  want2 = seq_on(1, max(nCool, dehumN), lead, 2) and not trip2
-  // anti-short-cycle: 3 min on, 5 min off. The safeties (fan proven, smoke,
-  // trips) act at once, after minrun: it may not keep a stage on through them.
-  comp1 = minrun(want1, 3m, 5m) and proven and not trip1
-  comp2 = minrun(want2, 3m, 5m) and proven and not trip2
-  heat1 = minrun(nHeat >= 1, 2m, 2m) and proven
-  heat2 = minrun(nHeat >= 2, 2m, 2m) and proven
+  want1 = seq_on(0, max(nCool, dehumN), lead, 2) and c1Ok
+  want2 = seq_on(1, max(nCool, dehumN), lead, 2) and c2Ok
+
+  // -- 10: anti-short-cycle first, then the safeties, which act at once
+  comp1 = minrun(want1, C_MINON, C_MINOFF) and proven and c1Ok
+  comp2 = minrun(want2, C_MINON, C_MINOFF) and proven and c2Ok
+  heat1 = minrun(nHeat >= 1, H_MINON, H_MINOFF) and proven and heatOk
+  heat2 = minrun(nHeat >= 2, H_MINON, H_MINOFF) and proven and heatOk and heat1
 
   anyStage = comp1 or comp2 or heat1 or heat2
-  tail = tof(tailT, anyStage, 90s)
+  tail = tof(tailT, anyStage, FAN_TAIL)
 
-  // fan speed: high for the second stage, low otherwise and when dehumidifying
+  // -- 4: fan speed
   fanHi = run and (nCool >= 2 or nHeat >= 2) and not dehum
   fanLo = run and not fanHi
 
-  // outdoor air: free cooling, or at least the ventilation minimum when occupied
+  // -- 9: outdoor air damper
   damper = econD
+  if econOk and (comp1 or comp2) then
+    damper = 100.0                     // integrated: full outdoor air while the compressors help
+  end
   if occupied then
-    damper = max(OA_MIN, econD)
+    damper = max(OA_MIN, damper)
   end
   if not proven then
     damper = 0.0
   end
-  damperO = int(damper * 10.0)
+  oaDamper = ao(damper)
 
-  // compressor hour meters (a tick every hour)
+  // -- compressor hour meters
   tick = rise(blink(hourT, 30m))
   if tick and comp1 then
     hours[0] = hours[0] + 1
@@ -158,5 +328,10 @@ loop
     hours[1] = hours[1] + 1
   end
 
-  alarm = smoke or fanFail or trip1 or trip2 or filter
+  // -- 12: alarms
+  filterAlm = ton(filT, filterDP and proven, 60s)
+  rhAlm = ton(rhT, humid and occupied, 60m)
+  farAlm = ton(farT, occupied and not ztBad and (zt < spH - farBand or zt > spC + farBand), 60m)
+  alarm = not fireOk or fanFail or not c1Ok or not c2Ok or not heatOk
+  maint = filterAlm or ztBad or satBad or oatBad or rhBad or rhAlm or farAlm
 end
