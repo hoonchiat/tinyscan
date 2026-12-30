@@ -13,16 +13,6 @@ In development; not released yet. The latest release is 1.3.0.
   turn, and dropped once the message is answered, as DeepSeek's API asks.
   Tested against the live API. The IDE's security policy adds
   `api.deepseek.com`.
-- The **✦ AI** tab supports **OpenCode Zen**: one key from opencode.ai for
-  models from many companies. **↻** lists the ones that can do the IDE's
-  work (57 for a test account), and the IDE speaks each model's own API
-  format, read from OpenCode's model list: Chat Completions (DeepSeek, GLM,
-  Kimi …), Anthropic's Messages (Claude, Qwen) or Google's generateContent
-  (Gemini). The default is `deepseek-v4.1-flash`. OpenCode's API refuses
-  web pages, so it works with the IDE opened from `node tools/serve.mjs`,
-  which relays only OpenCode's model list and chat APIs, only for the
-  IDE's own page. A used-up free allowance (429) is reported at once
-  instead of retried. Tested against the live API in a browser.
 
 ## 1.3.0
 

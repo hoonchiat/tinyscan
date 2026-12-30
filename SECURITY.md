@@ -105,15 +105,6 @@ bug, and a reboot is the safe answer.
   `api.openai.com`, `api.deepseek.com`, in its `connect-src`), and those only when you send a
   message in the **✦ AI** tab with your own key. Examples and firmware are
   inside the single file.
-- OpenCode Zen's API refuses web pages, so `node tools/serve.mjs` relays
-  the AI tab's OpenCode requests to `https://opencode.ai`. The relay takes
-  only OpenCode's model list and three chat API paths (checked on the path
-  as sent, so `..` or `%2e` can't widen it), only same-origin requests that
-  carry the IDE's `x-tinyscan-relay` header (another site can't send that
-  without a preflight, which the server refuses), passes on only the
-  headers those APIs need (no cookies), takes at most 4 MB per request,
-  follows no redirects, and logs nothing. The server still listens on
-  127.0.0.1 only and refuses other `Host` names.
 - An AI key is kept in memory unless you tick *remember*; then it is in the
   browser's storage, readable by anyone using that browser profile. The AI
   sees your program and can replace the editor's text (undoable), and it
