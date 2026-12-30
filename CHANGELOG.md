@@ -1,8 +1,11 @@
 # Changelog
 
-## 1.5.0-dev
+## 1.5.0
 
-In development; not released yet. The latest release is 1.4.0.
+2026-12-30. OpenRouter in the IDE's AI tab, a waiting line with a seconds
+counter while the AI works, and the AI keeps its drafts out of the editor.
+The language, the image format and the firmware are the same as in 1.4.0:
+programs and boards need no change.
 
 **IDE**
 - The **✦ AI** tab supports **OpenRouter**: one key from openrouter.ai for
