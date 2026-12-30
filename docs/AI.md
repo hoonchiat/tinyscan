@@ -7,8 +7,9 @@ their own code before they show it to you.
 
 There are two ways to use them:
 
-- **In the IDE**: the **✦ AI** tab talks to Claude, Gemini, ChatGPT or DeepSeek with
-  your own API key, and can read and change the program in the editor.
+- **In the IDE**: the **✦ AI** tab talks to Claude, Gemini, ChatGPT,
+  DeepSeek or OpenCode Zen with your own API key, and can read and change
+  the program in the editor.
 - **In your AI app**: the TinyScan **MCP server** adds the same tools to
   Claude Code, Claude Desktop, Gemini CLI, ChatGPT or any other app that
   supports the Model Context Protocol.
@@ -36,9 +37,11 @@ A simulation runs on simulated time, so `simulate` with 6000 cycles of
 1. Open the **✦ AI** tab at the bottom (drag the bar above the tabs up for
    more room).
 2. Choose **Claude (Anthropic)**, **Gemini (Google)**, **ChatGPT
-   (OpenAI)** or **DeepSeek**.
+   (OpenAI)**, **DeepSeek** or **OpenCode Zen**. OpenCode Zen needs the
+   IDE opened from its local server: see [OpenCode Zen](#opencode-zen).
 3. Paste an API key for that provider. Get one at console.anthropic.com,
-   aistudio.google.com, platform.openai.com or platform.deepseek.com. An API key is separate from a
+   aistudio.google.com, platform.openai.com, platform.deepseek.com or
+   opencode.ai (Zen → API keys). An API key is separate from a
    chat subscription, and what you use is billed to that account.
 4. Check the model name. Press **↻** to list the models your key can use
    for coding: a drop-down appears next to the model box; pick one there,
@@ -98,6 +101,48 @@ The IDE's security policy lets it reach only `api.anthropic.com`,
 `generativelanguage.googleapis.com`, `api.openai.com` and `api.deepseek.com`,
 and only when you
 send something. It works the same from `tinyscan-ide.html` opened from disk.
+OpenCode Zen is the exception: see below.
+
+### OpenCode Zen
+
+[OpenCode Zen](https://opencode.ai) is a gateway: one key, from
+opencode.ai (Zen → API keys), reaches models from many companies: Claude,
+Gemini, DeepSeek, GLM, Kimi, Qwen, MiniMax and others, some of them free.
+What you use is paid from the balance on your OpenCode account.
+
+OpenCode's API doesn't accept requests from web pages, so the IDE can't
+reach it straight from your browser as it does the others. Instead, open
+the IDE from its local server, which passes the AI tab's OpenCode requests
+on to opencode.ai:
+
+```
+node tools/serve.mjs
+```
+
+then open http://localhost:8080/ (with Chrome or Edge, for Web Serial).
+From `tinyscan-ide.html` opened from disk, OpenCode is refused with a
+message that says this.
+
+- **↻** lists every OpenCode model that can do the IDE's work: chat models
+  with tool calling, in a format the IDE speaks. Each model has its own API
+  format (OpenAI's Chat Completions, Anthropic's Messages or Google's
+  generateContent); the IDE reads which from OpenCode's model list and
+  speaks it. Models that OpenCode serves only in OpenAI's newer Responses
+  format (GPT and Grok on OpenCode) are left out; use ChatGPT with an
+  OpenAI key for those.
+- The default is `deepseek-v4.1-flash`: quick, cheap and good with the
+  tools. Switching to a model in another format during a conversation
+  starts a new one (the tab says so).
+- *Your balance is empty* (402) means the account needs funds, at
+  opencode.ai → console → Billing. *Free usage limit reached* (429) means
+  the free models' allowance is used up; the IDE reports it at once rather
+  than retrying.
+
+The local server passes on only OpenCode's model list and its three chat
+APIs, only from the IDE's own page (a request from any other site, or
+without the IDE's own marker header, is refused), and only the headers
+those APIs need. Your key goes to opencode.ai and nowhere else, and the
+server logs nothing.
 
 ## In your AI app: the MCP server
 
