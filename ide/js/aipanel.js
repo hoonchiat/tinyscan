@@ -102,6 +102,29 @@ export function initAI(ctx) {
   };
 
   const scroll = () => { log.scrollTop = log.scrollHeight; };
+
+  // "Waiting for … 12 s": shows the page is not frozen while a model works
+  const statusBox = $('#aiStatus'), statusText = $('#aiStatusText');
+  const waiting = { timer: 0, start: 0, since: 0, step: 0, what: '' };
+  const secs = (t) => { const s = Math.floor((Date.now() - t) / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`; };
+  function showWait() {
+    if (!waiting.timer) return;
+    const total = waiting.step > 1 ? ` · ${secs(waiting.start)} in all` : '';
+    const slow = Date.now() - waiting.since > 45000 ? ' · thinking models can take a few minutes; Stop ends it' : '';
+    statusText.textContent = `${waiting.what}${waiting.step > 1 ? ` (step ${waiting.step})` : ''}… ${secs(waiting.since)}${total}${slow}`;
+  }
+  function wait(what, step) {
+    const now = Date.now();
+    if (!waiting.timer) { waiting.start = now; waiting.timer = setInterval(showWait, 1000); }
+    Object.assign(waiting, { what, step, since: now });
+    statusBox.hidden = false;
+    showWait();
+  }
+  function stopWait() {
+    clearInterval(waiting.timer);
+    waiting.timer = 0;
+    statusBox.hidden = true;
+  }
   function add(cls, s) {
     const d = document.createElement('div');
     d.className = cls;
@@ -248,13 +271,19 @@ export function initAI(ctx) {
     busy = new AbortController();
     send.textContent = 'Stop';
     const system = `${INSTRUCTIONS}\n\nThe person is using the TinyScan IDE; the selected board is "${ctx.board().name}". When they speak of "my program" or "this", read it with read_editor. To change their program, call write_editor with the whole new program (they can undo it), after it compiles. Show code in \`\`\`tinyscan blocks.`;
-    const onEvent = (ev) => { if (ev.type === 'text') addBot(ev.text); else if (ev.type === 'tool') addTool(ev); else note(ev.text); };
+    const onEvent = (ev) => {
+      if (ev.type === 'text') addBot(ev.text); else if (ev.type === 'tool') addTool(ev); else note(ev.text);
+      if (ev.type === 'tool') wait(`Running ${ev.name}, then back to the AI`, waiting.step);
+    };
+    const who = () => `Waiting for ${PROVIDERS[prov.value].label} · ${model.value.trim()}`;
+    const onWait = ({ step }) => wait(who(), step);
+    wait(who(), 1);
     const tried = [];
     try {
       // a refused model (retired, or not for this key): change to another one and ask again
       for (;;) {
         try {
-          await chat.send({ key: keys[prov.value], model: model.value.trim(), text: q, tools, system, signal: busy.signal, onEvent });
+          await chat.send({ key: keys[prov.value], model: model.value.trim(), text: q, tools, system, signal: busy.signal, onEvent, onWait });
           break;
         } catch (e) {
           const refused = modelRefused(e);
@@ -277,6 +306,7 @@ export function initAI(ctx) {
       add('m err', why(e));
       if (!text.value.trim()) putInBox(q);
     } finally {
+      stopWait();
       busy = null;
       send.textContent = 'Send';
     }

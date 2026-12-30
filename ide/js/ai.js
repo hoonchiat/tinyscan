@@ -3,9 +3,11 @@
 // and lets the model call the TinyScan tools (aitools.js) in a loop.
 //
 //   const chat = new Chat(provider)                 one conversation
-//   await chat.send({ key, model, text, tools, system, onEvent, signal, fetch })
+//   await chat.send({ key, model, text, tools, system, onEvent, onWait, signal, fetch })
 //
 // onEvent({ type: 'text', text }) | ({ type: 'tool', name, args, result, error })
+// onWait({ step }): a request to the model starts (step 1, then one more after
+// each round of tool calls), for a "waiting" display; it ends at the next event
 // The conversation is kept in the provider's own message format, so a chat
 // stays with one provider; switching provider starts a new one.
 //
@@ -310,7 +312,7 @@ export class Chat {
     this.msgs = [];
   }
 
-  async send({ key, model, text, tools, system, onEvent = () => {}, signal, fetch: f = fetch }) {
+  async send({ key, model, text, tools, system, onEvent = () => {}, onWait = () => {}, signal, fetch: f = fetch }) {
     if (!key) throw new Error('enter an API key first');
     if (!model) throw new Error('choose a model first');
     const a = ADAPTERS[this.provider];
@@ -319,6 +321,7 @@ export class Chat {
     try {
       for (let round = 0; round < MAX_ROUNDS; round++) {
         const onRetry = (status, ms) => onEvent({ type: 'note', text: `(${status === 429 ? 'too many requests' : 'the provider is busy'} (${status}): trying again in ${ms / 1000} s)` });
+        onWait({ step: round + 1 });
         const r = await a.turn({ f, key, model, system, tools: tools.list, msgs: this.msgs, signal, onRetry });
         // one message per model turn, even when the reply comes in several parts
         const said = r.texts.join('');

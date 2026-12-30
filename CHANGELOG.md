@@ -14,6 +14,10 @@ In development; not released yet. The latest release is 1.4.0.
   works from `tinyscan-ide.html` opened from disk: OpenRouter accepts
   requests from web pages. Tested against the live API with DeepSeek,
   Claude and Gemini models. The IDE's security policy adds `openrouter.ai`.
+- While the AI works, a line under the conversation shows a spinner and a
+  seconds counter (*Waiting for DeepSeek · deepseek-flash… 12 s*), with the
+  step and the total time once it has called tools, so a slow answer is
+  not mistaken for a frozen page.
 
 ## 1.4.0
 

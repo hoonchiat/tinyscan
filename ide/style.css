@@ -131,6 +131,11 @@ main { flex: 1; display: flex; min-height: 0; }
 .ai-log .m.user { background: var(--panel2); align-self: flex-end; max-width: 80%; }
 .ai-log .m.bot { background: var(--code-bg); border: 1px solid var(--line); }
 .ai-log .m.err { color: var(--err); }
+.ai-status { display: flex; align-items: center; gap: 8px; padding: 4px 8px; color: var(--muted); font-size: calc(12px * var(--k)); font-variant-numeric: tabular-nums; }
+.ai-status[hidden] { display: none; }
+.ai-status .spin { width: 10px; height: 10px; border: 2px solid var(--line); border-top-color: var(--accent, currentColor); border-radius: 50%; animation: ai-spin .8s linear infinite; flex: none; }
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ai-status .spin { animation: ai-pulse 2s ease-in-out infinite; } @keyframes ai-pulse { 50% { opacity: .3; } } }
 .ai-log .m.note, .ai-log .tool { color: var(--muted); font-size: calc(12px * var(--k)); }
 .ai-log .tool { font-family: var(--mono); padding: 0 8px; cursor: pointer; white-space: pre-wrap; }
 .ai-log .tool.err { color: var(--warn); }

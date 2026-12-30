@@ -79,6 +79,12 @@ A simulation runs on simulated time, so `simulate` with 6000 cycles of
    pump that runs for 5 minutes every hour on an ESP32-S3"*. Press Enter to
    send.
 
+While the model works, a line under the conversation shows a spinner and
+how long it has been waiting, counting each second: *Waiting for DeepSeek ·
+deepseek-flash… 12 s*. After the model calls tools it says which step it is
+on and the time in all (*step 3… 4 s · 31 s in all*). Thinking models can
+take a minute or more on a hard question; **Stop** ends the answer.
+
 The tab shows each tool the model calls (click a line for the whole
 result). When the model changes your program, the editor shows the new one
 at once; **Undo** brings back what you had. A program in its answer has a

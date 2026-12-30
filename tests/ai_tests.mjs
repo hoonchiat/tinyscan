@@ -154,8 +154,10 @@ export async function aiTests({ t, eq, ok, root }) {
     const reqs = [];
     const f = async (url, init) => { reqs.push({ url, headers: init.headers, body: JSON.parse(init.body) }); return new Response(JSON.stringify(turns[reqs.length - 1])); };
     const chat = new Chat('deepseek'), events = [];
-    await chat.send({ key: 'K', model: 'deepseek-v4-pro', text: 'check it', tools: makeTools(ctx), system: 'SYS', fetch: f, onEvent: (e) => events.push(e) });
+    const waits = [];
+    await chat.send({ key: 'K', model: 'deepseek-v4-pro', text: 'check it', tools: makeTools(ctx), system: 'SYS', fetch: f, onEvent: (e) => events.push(e), onWait: (w) => waits.push(w) });
     eq(events.map((e) => e.type), ['tool', 'text']);
+    eq(waits, [{ step: 1 }, { step: 2 }], 'onWait: one per request to the model');
     const [r1, r2] = reqs;
     eq([r1.url, r1.headers.authorization, r1.body.model, r1.body.max_tokens], ['https://api.deepseek.com/chat/completions', 'Bearer K', 'deepseek-v4-pro', 32768]);
     eq(r1.body.messages, [{ role: 'system', content: 'SYS' }, { role: 'user', content: 'check it' }]);
