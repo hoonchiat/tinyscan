@@ -18,6 +18,10 @@ In development; not released yet. The latest release is 1.4.0.
   seconds counter (*Waiting for DeepSeek · deepseek-flash… 12 s*), with the
   step and the total time once it has called tools, so a slow answer is
   not mistaken for a frozen page.
+- The AI is told to keep its drafts and test programs out of the editor:
+  it checks them with `compile` and `simulate` and writes only the
+  finished program, once, at the end. In a test, a model had left a
+  10-line probe in the editor over the program it was asked for.
 
 ## 1.4.0
 

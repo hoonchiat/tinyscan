@@ -100,7 +100,7 @@ const EDITOR = [
   },
   {
     name: 'write_editor',
-    description: 'Replace the program in the IDE editor (the person can undo it). Returns the compile result. Only write a program that compiles.',
+    description: 'Replace the person\'s program in the IDE editor with the finished program (they can undo it). Returns the compile result. Only write a program that compiles, and only the final one: never drafts, tests or probes (check those with compile and simulate, which take the source). Normally once per answer, as the last step.',
     schema: { type: 'object', properties: { source: str('The whole new program.') }, required: ['source'] },
   },
 ];
