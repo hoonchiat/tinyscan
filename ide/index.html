@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Only this folder's own files may run or load: no inline script, no other sites. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com https://api.deepseek.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com https://api.deepseek.com https://openrouter.ai; base-uri 'none'; form-action 'none'">
 <title>TinyScan IDE</title>
 <script src="js/prefs.js"></script>
 <link rel="stylesheet" href="style.css">
@@ -80,7 +80,7 @@
         <button data-tab="bytecode">Bytecode</button>
         <button data-tab="log">Device log</button>
         <button data-tab="help">Language</button>
-        <button data-tab="ai" title="AI assistant: Claude, Gemini, ChatGPT or DeepSeek with your own API key">✦ AI</button>
+        <button data-tab="ai" title="AI assistant: Claude, Gemini, ChatGPT, DeepSeek or OpenRouter with your own API key">✦ AI</button>
       </nav>
       <div class="tab-body" id="tab-problems"><ul id="problems"></ul></div>
       <div class="tab-body" id="tab-trace" hidden>

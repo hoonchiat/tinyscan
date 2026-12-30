@@ -136,7 +136,7 @@ const csp = [
   `script-src ${sha(safe(prefs))} ${sha(safe(runtime))}`,
   `style-src ${sha(`\n${css}`)}`,
   "img-src data: blob:",
-  "connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com https://api.deepseek.com",
+  "connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com https://api.deepseek.com https://openrouter.ai",
   "base-uri 'none'",
   "form-action 'none'",
 ].join('; ');

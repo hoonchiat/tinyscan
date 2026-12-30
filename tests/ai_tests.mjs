@@ -175,6 +175,41 @@ export async function aiTests({ t, eq, ok, root }) {
     eq(pickModel('deepseek', ['deepseek-reasoner', 'deepseek-chat']), 'deepseek-chat');
   });
 
+  await t('AI providers: OpenRouter: the model list, requests, and reasoning kept through a tool loop (recorded API shapes)', async () => {
+    // shaped like openrouter.ai/api/v1/models, December 2026
+    const m = (id, { tools = true, out = ['text'], inp = ['text'] } = {}) => ({ id, architecture: { input_modalities: inp, output_modalities: out }, supported_parameters: tools ? ['tools', 'tool_choice', 'max_tokens'] : ['max_tokens'] });
+    const listing = { data: [
+      m('deepseek/deepseek-v4.1-flash-1214', { inp: ['text', 'image'] }), m('deepseek/deepseek-v4.1-flash-1214:batch'), m('deepseek/deepseek-v4.1-flash-1214:tee'),
+      m('anthropic/claude-haiku-5.5'), m('google/gemini-3.5-flash'), m('deepseek/deepseek-v4.1-flash'), m('z-ai/glm-5.3:free'),
+      m('google/gemini-nano-banana-3', { out: ['image', 'text'] }), m('google/lyria-4', { out: ['text', 'audio'] }),
+      m('some/old-model', { tools: false }), m('openai/whisper', { inp: ['audio'] }),
+    ] };
+    const urls = [];
+    const ids = await listModels('openrouter', 'K', async (u, init) => { urls.push([u, init.headers.authorization]); return new Response(JSON.stringify(listing)); });
+    eq(urls, [['https://openrouter.ai/api/v1/models', 'Bearer K']]);
+    eq(ids, ['deepseek/deepseek-v4.1-flash-1214', 'anthropic/claude-haiku-5.5', 'google/gemini-3.5-flash', 'deepseek/deepseek-v4.1-flash', 'z-ai/glm-5.3:free']);
+    eq(pickModel('openrouter', ids), 'deepseek/deepseek-v4.1-flash', 'the plain name, not a dated copy');
+    eq(pickModel('openrouter', ['z-ai/glm-5.3:free', 'google/gemini-3.5-flash']), 'google/gemini-3.5-flash');
+    eq(pickModel('openrouter', ['z-ai/glm-5.3:free']), 'z-ai/glm-5.3:free');
+    // Gemini through OpenRouter: its thought signature is in reasoning_details,
+    // which must come back with the tool call, and is dropped at a new message
+    const details = [{ type: 'reasoning.encrypted', data: 'SIG', id: 'tool_0', format: 'google-gemini-v1', index: 0 }];
+    const turns = [
+      { choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: null, reasoning: 'compile it', reasoning_details: details, tool_calls: [{ id: 'tool_0', type: 'function', function: { name: 'compile', arguments: JSON.stringify({ source: PROG }) } }] } }] },
+      { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Compiles.', reasoning: 'done' } }] },
+      { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Hi.' } }] },
+    ];
+    const reqs = [];
+    const f = async (url, init) => { reqs.push({ url, headers: init.headers, body: JSON.parse(init.body) }); return new Response(JSON.stringify(turns[reqs.length - 1])); };
+    const chat = new Chat('openrouter');
+    await chat.send({ key: 'K', model: 'google/gemini-3.5-flash', text: 'check', tools: makeTools(ctx), system: 'SYS', fetch: f });
+    eq([reqs[0].url, reqs[0].headers.authorization, reqs[0].body.model, reqs[0].body.max_tokens], ['https://openrouter.ai/api/v1/chat/completions', 'Bearer K', 'google/gemini-3.5-flash', 32768]);
+    const back = reqs[1].body.messages[2];
+    eq([back.reasoning, back.reasoning_details, back.tool_calls[0].id], ['compile it', details, 'tool_0']);
+    await chat.send({ key: 'K', model: 'google/gemini-3.5-flash', text: 'hello', tools: makeTools(ctx), system: 'SYS', fetch: f });
+    ok(reqs[2].body.messages.every((x) => !('reasoning' in x) && !('reasoning_details' in x)), 'reasoning dropped for a new message');
+  });
+
   await t('AI providers: only models that can write code and call tools are listed', async () => {
     const list = (p, body) => listModels(p, 'K', async () => new Response(JSON.stringify(body)));
     const g = (name, extra = {}) => ({ name: `models/${name}`, supportedGenerationMethods: ['generateContent'], ...extra });

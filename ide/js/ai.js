@@ -1,5 +1,5 @@
 // The IDE's AI assistant: talks to Claude (Anthropic), Gemini (Google),
-// ChatGPT (OpenAI) or DeepSeek straight from the browser with the person's own API key,
+// ChatGPT (OpenAI), DeepSeek or OpenRouter straight from the browser with the person's own API key,
 // and lets the model call the TinyScan tools (aitools.js) in a loop.
 //
 //   const chat = new Chat(provider)                 one conversation
@@ -37,9 +37,15 @@ export const PROVIDERS = {
     keyHint: 'sk-…',
     keyUrl: 'platform.deepseek.com → API keys',
   },
+  openrouter: {
+    label: 'OpenRouter',
+    model: 'deepseek/deepseek-v4.1-flash',
+    keyHint: 'sk-or-…',
+    keyUrl: 'openrouter.ai → Keys',
+  },
 };
 // The only hosts the IDE talks to (also in its Content-Security-Policy).
-export const API_HOSTS = ['https://api.anthropic.com', 'https://generativelanguage.googleapis.com', 'https://api.openai.com', 'https://api.deepseek.com'];
+export const API_HOSTS = ['https://api.anthropic.com', 'https://generativelanguage.googleapis.com', 'https://api.openai.com', 'https://api.deepseek.com', 'https://openrouter.ai'];
 
 const MAX_ROUNDS = 16;  // model turns per message (each may call tools)
 const MAX_TOKENS = 8192;
@@ -121,6 +127,13 @@ export const CODING_MODEL = {
   // DeepSeek V4 (deepseek-flash, deepseek-v4-pro; the older names
   // deepseek-chat and deepseek-reasoner now run deepseek-flash): all call tools
   deepseek: (id) => /^deepseek-/.test(id) && !/(coder|ocr|vl\b|embedding)/.test(id),
+  // OpenRouter's list says what each model takes: tools, text in and text
+  // only out (not image, audio or video makers). ':batch' models answer
+  // only later, through the batch API; ':tee' are the same models again.
+  openrouter: (m) => (m.supported_parameters ?? []).includes('tools')
+    && (m.architecture?.input_modalities ?? ['text']).includes('text')
+    && (m.architecture?.output_modalities ?? ['text']).join() === 'text'
+    && !/:(batch|tee|online)$/.test(m.id),
 };
 
 export async function listModels(provider, key, f = fetch) {
@@ -137,6 +150,10 @@ export async function listModels(provider, key, f = fetch) {
   if (provider === 'openai') {
     const j = await answer(await f('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${key}` } }));
     return (j.data ?? []).map((m) => m.id).filter(CODING_MODEL.openai).sort().reverse();
+  }
+  if (provider === 'openrouter') {
+    const j = await answer(await f('https://openrouter.ai/api/v1/models', { headers: { authorization: `Bearer ${key}` } }));
+    return (j.data ?? []).filter(CODING_MODEL.openrouter).map((m) => m.id);
   }
   if (provider === 'deepseek') {
     const j = await answer(await f('https://api.deepseek.com/models', { headers: { authorization: `Bearer ${key}` } }));
@@ -166,6 +183,7 @@ export function pickModel(provider, list, skip = []) {
     gemini: [/^gemini-[\d.]+-flash$/, /^gemini-[\d.]+-flash-lite$/, /^gemini-[\d.]+-pro$/, /^gemini-/],
     anthropic: [/^claude-sonnet-[\d-]+$/, /^claude-sonnet/, /^claude-opus/, /^claude-/],
     openai: [/^gpt-[\d.]+$/, /^gpt-[\d.]+-mini$/, /^gpt-/, /^o\d/],
+    openrouter: [/^deepseek\/deepseek-v[\d.]+-flash$/, /^google\/gemini-[\d.]+-flash$/, /^anthropic\/claude-sonnet-/, /^openai\/gpt-[\d.]+-mini$/, /^(deepseek|google|anthropic|openai|qwen|z-ai|moonshotai)\//, /./],
     deepseek: [/^deepseek-flash$/, /^deepseek-v[\d.]+-flash$/, /^deepseek-v[\d.]+-pro$/, /^deepseek-chat$/, /^deepseek-/],
   }[provider] ?? [/./];
   for (const re of tiers) {
@@ -182,7 +200,11 @@ export function pickModel(provider, list, skip = []) {
 // Each returns { texts: [string], calls: [{ id, name, args }], done }, and
 // appends the model's reply to msgs. results(calls, outputs) appends the tool results.
 
-function chatCompletions(url, { maxTokens = 0, reasoning = false } = {}) {
+// reasoning: the fields of a thinking model's reasoning that go back while it
+// calls tools for one message (DeepSeek: reasoning_content; OpenRouter:
+// reasoning and reasoning_details, which carry Gemini's thought signatures
+// and Claude's signed thinking), dropped at the next message
+function chatCompletions(url, { maxTokens = 0, reasoning = [] } = {}) {
   return {
     async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {
       const j = await post(f, url, { authorization: `Bearer ${key}` }, {
@@ -192,7 +214,7 @@ function chatCompletions(url, { maxTokens = 0, reasoning = false } = {}) {
       }, signal, onRetry);
       const ch = j.choices?.[0];
       const m = ch?.message ?? { role: 'assistant', content: '' };
-      const think = reasoning && m.tool_calls?.length && typeof m.reasoning_content === 'string' ? { reasoning_content: m.reasoning_content } : {};
+      const think = m.tool_calls?.length ? Object.fromEntries(reasoning.filter((k) => m[k] != null).map((k) => [k, m[k]])) : {};
       msgs.push({ role: 'assistant', content: m.content ?? null, ...think, ...(m.tool_calls?.length ? { tool_calls: m.tool_calls } : {}) });
       return {
         texts: m.content ? [m.content] : [],
@@ -206,7 +228,7 @@ function chatCompletions(url, { maxTokens = 0, reasoning = false } = {}) {
     },
     user(msgs, text) {
       // a new message: the reasoning behind earlier answers is not sent again
-      if (reasoning) for (const m of msgs) delete m.reasoning_content;
+      for (const m of msgs) for (const k of reasoning) delete m[k];
       msgs.push({ role: 'user', content: text });
     },
     results(msgs, calls, outs) {
@@ -243,7 +265,9 @@ const ADAPTERS = {
   // message, that is sent back with its turns; once the message is answered
   // it is dropped, as DeepSeek's API asks. The thinking counts towards
   // max_tokens, hence the larger limit.
-  deepseek: chatCompletions('https://api.deepseek.com/chat/completions', { maxTokens: 4 * MAX_TOKENS, reasoning: true }),
+  deepseek: chatCompletions('https://api.deepseek.com/chat/completions', { maxTokens: 4 * MAX_TOKENS, reasoning: ['reasoning_content'] }),
+  // OpenRouter: OpenAI's format for every model it serves
+  openrouter: chatCompletions('https://openrouter.ai/api/v1/chat/completions', { maxTokens: 4 * MAX_TOKENS, reasoning: ['reasoning', 'reasoning_details'] }),
 
   gemini: {
     async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {

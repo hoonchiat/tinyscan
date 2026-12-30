@@ -100,9 +100,9 @@ bug, and a reboot is the safe answer.
   which listens on 127.0.0.1 only. Don't put the IDE folder on a shared web server
   next to other pages: the editor's autosave and the simulator's retained
   variables live in the browser's storage for that site.
-- The IDE reaches no network except the four AI APIs
+- The IDE reaches no network except the five AI APIs
   (`api.anthropic.com`, `generativelanguage.googleapis.com`,
-  `api.openai.com`, `api.deepseek.com`, in its `connect-src`), and those only when you send a
+  `api.openai.com`, `api.deepseek.com`, `openrouter.ai`, in its `connect-src`), and those only when you send a
   message in the **✦ AI** tab with your own key. Examples and firmware are
   inside the single file.
 - An AI key is kept in memory unless you tick *remember*; then it is in the

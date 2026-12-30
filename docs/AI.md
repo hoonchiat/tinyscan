@@ -7,8 +7,9 @@ their own code before they show it to you.
 
 There are two ways to use them:
 
-- **In the IDE**: the **✦ AI** tab talks to Claude, Gemini, ChatGPT or DeepSeek with
-  your own API key, and can read and change the program in the editor.
+- **In the IDE**: the **✦ AI** tab talks to Claude, Gemini, ChatGPT,
+  DeepSeek or OpenRouter with your own API key, and can read and change the
+  program in the editor.
 - **In your AI app**: the TinyScan **MCP server** adds the same tools to
   Claude Code, Claude Desktop, Gemini CLI, ChatGPT or any other app that
   supports the Model Context Protocol.
@@ -36,9 +37,10 @@ A simulation runs on simulated time, so `simulate` with 6000 cycles of
 1. Open the **✦ AI** tab at the bottom (drag the bar above the tabs up for
    more room).
 2. Choose **Claude (Anthropic)**, **Gemini (Google)**, **ChatGPT
-   (OpenAI)** or **DeepSeek**.
+   (OpenAI)**, **DeepSeek** or **OpenRouter**.
 3. Paste an API key for that provider. Get one at console.anthropic.com,
-   aistudio.google.com, platform.openai.com or platform.deepseek.com. An API key is separate from a
+   aistudio.google.com, platform.openai.com, platform.deepseek.com or
+   openrouter.ai (Keys). An API key is separate from a
    chat subscription, and what you use is billed to that account.
 4. Check the model name. Press **↻** to list the models your key can use
    for coding: a drop-down appears next to the model box; pick one there,
@@ -61,6 +63,17 @@ A simulation runs on simulated time, so `simulate` with 6000 cycles of
    `deepseek-flash`. DeepSeek's API is
    prepaid: with no balance on the account, every request is refused with
    *402 Insufficient Balance*; top up at platform.deepseek.com.
+
+   OpenRouter is a gateway: one key reaches models from many companies
+   (Claude, Gemini, GPT, DeepSeek, Qwen, GLM, Kimi and others), paid from
+   the credits on your OpenRouter account, all in the same format. **↻**
+   lists those that can do the IDE's work: about 300 that call tools and
+   answer in text (not image, audio or video models, and not the
+   `:batch` copies, which answer only later). Names include the company:
+   `anthropic/claude-haiku-5.5`, `google/gemini-3.5-flash`. The default
+   is `deepseek/deepseek-v4.1-flash`, quick and cheap. Models ending in
+   `:free` cost nothing but have low daily limits. *402* means the account
+   needs credits (openrouter.ai → Credits).
 5. Ask, for example: *"Make the LED blink twice as fast while the button is
    held"*, *"Why does my timer never fire?"* or *"Write a program for a
    pump that runs for 5 minutes every hour on an ESP32-S3"*. Press Enter to
@@ -95,7 +108,8 @@ this browser profile can read it). The IDE sends the provider your
 questions, your program and the tool results.
 
 The IDE's security policy lets it reach only `api.anthropic.com`,
-`generativelanguage.googleapis.com`, `api.openai.com` and `api.deepseek.com`,
+`generativelanguage.googleapis.com`, `api.openai.com`, `api.deepseek.com` and
+`openrouter.ai`,
 and only when you
 send something. It works the same from `tinyscan-ide.html` opened from disk.
 

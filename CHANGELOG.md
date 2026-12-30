@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.5.0-dev
+
+In development; not released yet. The latest release is 1.4.0.
+
+**IDE**
+- The **✦ AI** tab supports **OpenRouter**: one key from openrouter.ai for
+  models from many companies. **↻** lists the ones that call tools and
+  answer in text (about 300); the default is `deepseek/deepseek-v4.1-flash`.
+  A thinking model's reasoning (`reasoning`, `reasoning_details`, which
+  carry Gemini's thought signatures and Claude's signed thinking) is sent
+  back while it calls tools for one message, and dropped at the next. It
+  works from `tinyscan-ide.html` opened from disk: OpenRouter accepts
+  requests from web pages. Tested against the live API with DeepSeek,
+  Claude and Gemini models. The IDE's security policy adds `openrouter.ai`.
+
 ## 1.4.0
 
 2026-12-30. DeepSeek in the IDE's AI tab. The language, the image format
