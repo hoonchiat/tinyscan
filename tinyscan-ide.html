@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="tinyscan-build" content="0785794 2026-12-30">
+<meta name="tinyscan-build" content="162b5c7 2026-12-30">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Only this folder's own files may run or load: no inline script, no other sites. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ju8BW/sp2ikU5Lzxi5/j0Mi0tqukWSrTMwJ4YUIQpCM=' 'sha256-xAN3ePUBgfCoUT6k4JeU83j/h2P+PkIdwa8m6x21jDU='; style-src 'sha256-LZPUT1jaxrM5CR9htagJmmJijsb9BOklN008knc4RFM='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com https://api.deepseek.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ju8BW/sp2ikU5Lzxi5/j0Mi0tqukWSrTMwJ4YUIQpCM=' 'sha256-xRM+tpJU2bSbkgBxGDJvKSQIr2ayfxugwUieU7IaJw8='; style-src 'sha256-LZPUT1jaxrM5CR9htagJmmJijsb9BOklN008knc4RFM='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com https://api.deepseek.com; base-uri 'none'; form-action 'none'">
 <title>TinyScan IDE</title>
 <script>// The theme and text size the person chose, applied before the page is drawn
 // so it never shows the default first. A plain script (not a module) in
@@ -328,7 +328,7 @@ dialog#flashDlg::backdrop { background: rgba(0,0,0,.55); }
         <button data-tab="bytecode">Bytecode</button>
         <button data-tab="log">Device log</button>
         <button data-tab="help">Language</button>
-        <button data-tab="ai" title="AI assistant: Claude, Gemini, ChatGPT, DeepSeek or OpenCode Zen with your own API key">✦ AI</button>
+        <button data-tab="ai" title="AI assistant: Claude, Gemini, ChatGPT or DeepSeek with your own API key">✦ AI</button>
       </nav>
       <div class="tab-body" id="tab-problems"><ul id="problems"></ul></div>
       <div class="tab-body" id="tab-trace" hidden>
@@ -6082,8 +6082,7 @@ Object.assign(exports, { initAI });
 };
 __defs["js/ai.js"] = async (exports) => {
 // The IDE's AI assistant: talks to Claude (Anthropic), Gemini (Google),
-// ChatGPT (OpenAI) or DeepSeek straight from the browser, or to OpenCode Zen
-// through the IDE's local server (tools/serve.mjs), which OpenCode needs with the person's own API key,
+// ChatGPT (OpenAI) or DeepSeek straight from the browser with the person's own API key,
 // and lets the model call the TinyScan tools (aitools.js) in a loop.
 //
 //   const chat = new Chat(provider)                 one conversation
@@ -6121,18 +6120,7 @@ const PROVIDERS = {
     keyHint: 'sk-…',
     keyUrl: 'platform.deepseek.com → API keys',
   },
-  opencode: {
-    label: 'OpenCode Zen (local server)',
-    model: 'deepseek-v4.1-flash',
-    keyHint: 'oc_sk_… or sk-…',
-    keyUrl: 'opencode.ai → Zen → API keys',
-  },
 };
-// OpenCode's API answers servers but not web pages (no CORS), so the IDE
-// sends OpenCode requests to its own server, tools/serve.mjs, which passes
-// them on to opencode.ai. The path after this is the path on opencode.ai.
-const RELAY = '/relay/opencode';
-const RELAY_HEADER = { 'x-tinyscan-relay': '1' };
 // The only hosts the IDE talks to (also in its Content-Security-Policy).
 const API_HOSTS = ['https://api.anthropic.com', 'https://generativelanguage.googleapis.com', 'https://api.openai.com', 'https://api.deepseek.com'];
 
@@ -6161,7 +6149,7 @@ async function post(f, url, headers, body, signal, onRetry) {
     let r;
     try {
       r = await f(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: ac.signal });
-      if (!BUSY.has(r.status) || i >= RETRY_MS.length || await quotaGone(r)) return await answer(r);
+      if (!BUSY.has(r.status) || i >= RETRY_MS.length) return await answer(r);
     } catch (e) {
       if (late) {
         const t = new Error(`no answer in ${LIMITS.requestMs / 1000} s`);
@@ -6176,12 +6164,6 @@ async function post(f, url, headers, body, signal, onRetry) {
     onRetry?.(r.status, RETRY_MS[i]);
     await pause(RETRY_MS[i], signal);
   }
-}
-// a 429 that waiting a few seconds will not cure: a used-up allowance
-// (OpenCode's free models, a spent quota) is reported at once
-async function quotaGone(r) {
-  if (r.status !== 429 || typeof r.clone !== 'function') return false;
-  try { return /FreeUsageLimit|usage limit reached|insufficient_quota|exceeded your current quota/i.test(await r.clone().text()); } catch { return false; }
 }
 async function answer(r) {
   let j = null;
@@ -6239,7 +6221,6 @@ async function listModels(provider, key, f = fetch) {
     const j = await answer(await f('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${key}` } }));
     return (j.data ?? []).map((m) => m.id).filter(CODING_MODEL.openai).sort().reverse();
   }
-  if (provider === 'opencode') return [...(await openCodeModels(key, f)).keys()];
   if (provider === 'deepseek') {
     const j = await answer(await f('https://api.deepseek.com/models', { headers: { authorization: `Bearer ${key}` } }));
     return (j.data ?? []).map((m) => m.id).filter(CODING_MODEL.deepseek);
@@ -6268,7 +6249,6 @@ function pickModel(provider, list, skip = []) {
     gemini: [/^gemini-[\d.]+-flash$/, /^gemini-[\d.]+-flash-lite$/, /^gemini-[\d.]+-pro$/, /^gemini-/],
     anthropic: [/^claude-sonnet-[\d-]+$/, /^claude-sonnet/, /^claude-opus/, /^claude-/],
     openai: [/^gpt-[\d.]+$/, /^gpt-[\d.]+-mini$/, /^gpt-/, /^o\d/],
-    opencode: [/^deepseek-v[\d.]+-flash$/, /^claude-sonnet-[\d-]+$/, /^gemini-[\d.]+-flash$/, /^glm-/, /./],
     deepseek: [/^deepseek-flash$/, /^deepseek-v[\d.]+-flash$/, /^deepseek-v[\d.]+-pro$/, /^deepseek-chat$/, /^deepseek-/],
   }[provider] ?? [/./];
   for (const re of tiers) {
@@ -6285,14 +6265,13 @@ function pickModel(provider, list, skip = []) {
 // Each returns { texts: [string], calls: [{ id, name, args }], done }, and
 // appends the model's reply to msgs. results(calls, outputs) appends the tool results.
 
-function chatCompletions(url, { maxTokens = 0, reasoning = false, headers = {} } = {}) {
+function chatCompletions(url, { maxTokens = 0, reasoning = false } = {}) {
   return {
-    async turn({ f, key, model, system, tools, msgs, signal, onRetry, maxTokens: mt }) {
-      const limit = mt || maxTokens;
-      const j = await post(f, url, { authorization: `Bearer ${key}`, ...headers }, {
+    async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {
+      const j = await post(f, url, { authorization: `Bearer ${key}` }, {
         model, messages: [{ role: 'system', content: system }, ...msgs],
         tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })),
-        ...(limit ? { max_tokens: limit } : {}),
+        ...(maxTokens ? { max_tokens: maxTokens } : {}),
       }, signal, onRetry);
       const ch = j.choices?.[0];
       const m = ch?.message ?? { role: 'assistant', content: '' };
@@ -6319,12 +6298,11 @@ function chatCompletions(url, { maxTokens = 0, reasoning = false, headers = {} }
   };
 }
 
-// Anthropic's Messages API (Claude; also Qwen through OpenCode)
-function messagesApi(url, headers) {
-  return {
-    async turn({ f, key, model, system, tools, msgs, signal, onRetry, maxTokens }) {
-      const j = await post(f, url, headers(key), {
-        model, max_tokens: maxTokens || MAX_TOKENS, system, messages: msgs,
+const ADAPTERS = {
+  anthropic: {
+    async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {
+      const j = await post(f, 'https://api.anthropic.com/v1/messages', anthropicHeaders(key), {
+        model, max_tokens: MAX_TOKENS, system, messages: msgs,
         tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema })),
       }, signal, onRetry);
       const content = j.content ?? [];
@@ -6339,15 +6317,21 @@ function messagesApi(url, headers) {
     results(msgs, calls, outs) {
       msgs.push({ role: 'user', content: calls.map((c, i) => ({ type: 'tool_result', tool_use_id: c.id, content: outs[i].text, ...(outs[i].error ? { is_error: true } : {}) })) });
     },
-  };
-}
+  },
 
-// Google's generateContent (Gemini)
-function generateContent(urlOf, headers) {
-  return {
+  openai: chatCompletions('https://api.openai.com/v1/chat/completions'),
+
+  // DeepSeek's API is OpenAI's Chat Completions. Its models think first and
+  // return reasoning_content: while one is calling tools to answer a
+  // message, that is sent back with its turns; once the message is answered
+  // it is dropped, as DeepSeek's API asks. The thinking counts towards
+  // max_tokens, hence the larger limit.
+  deepseek: chatCompletions('https://api.deepseek.com/chat/completions', { maxTokens: 4 * MAX_TOKENS, reasoning: true }),
+
+  gemini: {
     async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {
       if (!/^[\w.-]+$/.test(model)) throw new Error('bad model name');
-      const j = await post(f, urlOf(model), headers(key), {
+      const j = await post(f, `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { 'x-goog-api-key': key }, {
         systemInstruction: { parts: [{ text: system }] },
         contents: msgs,
         tools: [{
@@ -6375,92 +6359,12 @@ function generateContent(urlOf, headers) {
         parts: calls.map((c, i) => ({ functionResponse: { ...(c.id ? { id: c.id } : {}), name: c.name, response: outs[i].error ? { error: outs[i].text } : { result: outs[i].text } } })),
       });
     },
-  };
-}
-
-const ADAPTERS = {
-  anthropic: messagesApi('https://api.anthropic.com/v1/messages', anthropicHeaders),
-
-  openai: chatCompletions('https://api.openai.com/v1/chat/completions'),
-
-  // DeepSeek's API is OpenAI's Chat Completions. Its models think first and
-  // return reasoning_content: while one is calling tools to answer a
-  // message, that is sent back with its turns; once the message is answered
-  // it is dropped, as DeepSeek's API asks. The thinking counts towards
-  // max_tokens, hence the larger limit.
-  deepseek: chatCompletions('https://api.deepseek.com/chat/completions', { maxTokens: 4 * MAX_TOKENS, reasoning: true }),
-
-  gemini: generateContent((model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, (key) => ({ 'x-goog-api-key': key })),
-
+  },
 };
-
-// ------------------------------------------------------------------ OpenCode Zen
-// One key reaches many models, each in its own API format; the model list
-// says which (api, recommended_api) and where (base_url, on opencode.ai).
-// The IDE speaks three of them. OpenAI's Responses format (GPT, Grok on
-// OpenCode) is not one: those models are left out of the list.
-const OPENCODE_FORMATS = ['chat-completions', 'messages', 'generate-content'];
-const ocLists = new Map(); // key -> Promise<Map(model -> { format, path, maxOut })>
-async function openCodeModels(key, f, fresh = false) {
-  if (!fresh && ocLists.has(key)) return ocLists.get(key);
-  const p = (async () => {
-    let r;
-    try {
-      r = await f(`${RELAY}/zen/v1/models`, { headers: { authorization: `Bearer ${key}`, ...RELAY_HEADER } });
-    } catch (e) { throw noRelay(e); }
-    if (r.status === 404 || r.status === 405 || !/json/.test(r.headers?.get?.('content-type') ?? 'application/json')) throw noRelay();
-    const j = await answer(r);
-    const out = new Map();
-    for (const m of j.data ?? []) {
-      if (m.type && m.type !== 'chat') continue;
-      if (m.capabilities?.tools?.supported === false) continue;
-      const fmt = [m.recommended_api, ...OPENCODE_FORMATS].find((x) => OPENCODE_FORMATS.includes(x) && m.api?.[x]);
-      if (!fmt) continue;
-      let base;
-      try { base = new URL(m.api[fmt].base_url); } catch { continue; }
-      if (base.origin !== 'https://opencode.ai') continue;
-      out.set(m.id, { format: fmt, path: base.pathname.replace(/\/$/, ''), maxOut: Math.min(m.limit?.output || MAX_TOKENS, 4 * MAX_TOKENS) });
-    }
-    return out;
-  })();
-  ocLists.set(key, p);
-  p.catch(() => ocLists.delete(key));
-  return p;
-}
-function noRelay(e) {
-  const x = new Error('OpenCode works only when the IDE is opened from its local server: run node tools/serve.mjs and open http://localhost:8080/ (OpenCode does not accept requests from web pages, so the server passes them on)');
-  if (e) x.cause = e;
-  return x;
-}
-const ocAdapters = new Map();
-function openCodeAdapter(format, path) {
-  const k = `${format} ${path}`;
-  if (!ocAdapters.has(k)) {
-    const base = RELAY + path;
-    ocAdapters.set(k, {
-      'chat-completions': () => chatCompletions(`${base}/chat/completions`, { reasoning: true, headers: RELAY_HEADER }),
-      messages: () => messagesApi(`${base}/messages`, (key) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01', ...RELAY_HEADER })),
-      'generate-content': () => generateContent((model) => `${base}/models/${model}:generateContent`, (key) => ({ 'x-goog-api-key': key, ...RELAY_HEADER })),
-    }[format]());
-  }
-  return ocAdapters.get(k);
-}
-// the model's format and adapter; a model OpenCode does not list is refused
-// like a retired one, so the panel picks another
-async function openCodeRoute(key, model, f) {
-  let meta = (await openCodeModels(key, f)).get(model);
-  if (!meta) meta = (await openCodeModels(key, f, true)).get(model);
-  if (!meta) {
-    const e = new Error(`404: model ${model} is not available on OpenCode Zen for this IDE (not listed, or only in OpenAI's Responses format)`);
-    e.status = 404;
-    throw e;
-  }
-  return { ...meta, adapter: openCodeAdapter(meta.format, meta.path) };
-}
 
 class Chat {
   constructor(provider) {
-    if (!ADAPTERS[provider] && provider !== 'opencode') throw new Error(`unknown provider ${provider}`);
+    if (!ADAPTERS[provider]) throw new Error(`unknown provider ${provider}`);
     this.provider = provider;
     this.msgs = [];
   }
@@ -6468,24 +6372,13 @@ class Chat {
   async send({ key, model, text, tools, system, onEvent = () => {}, signal, fetch: f = fetch }) {
     if (!key) throw new Error('enter an API key first');
     if (!model) throw new Error('choose a model first');
-    let a = ADAPTERS[this.provider], maxTokens = 0;
-    if (this.provider === 'opencode') {
-      const r = await openCodeRoute(key, model, f);
-      // a conversation is kept in one API format: another format starts anew
-      if (this.format && this.format !== r.format && this.msgs.length) {
-        this.msgs.length = 0;
-        onEvent({ type: 'note', text: `(${model} uses another API format: this is a new conversation)` });
-      }
-      this.format = r.format;
-      a = r.adapter;
-      maxTokens = r.maxOut;
-    }
+    const a = ADAPTERS[this.provider];
     const mark = this.msgs.length;
     a.user(this.msgs, text);
     try {
       for (let round = 0; round < MAX_ROUNDS; round++) {
         const onRetry = (status, ms) => onEvent({ type: 'note', text: `(${status === 429 ? 'too many requests' : 'the provider is busy'} (${status}): trying again in ${ms / 1000} s)` });
-        const r = await a.turn({ f, key, model, system, tools: tools.list, msgs: this.msgs, signal, onRetry, maxTokens });
+        const r = await a.turn({ f, key, model, system, tools: tools.list, msgs: this.msgs, signal, onRetry });
         // one message per model turn, even when the reply comes in several parts
         const said = r.texts.join('');
         if (said.trim()) onEvent({ type: 'text', text: said });
@@ -6532,7 +6425,7 @@ function addHistory(list, text, max = HISTORY_MAX) {
   return [...list.filter((x) => x !== t), t].slice(-max);
 }
 
-Object.assign(exports, { PROVIDERS, RELAY, API_HOSTS, RETRY_MS, LIMITS, CODING_MODEL, listModels, modelRefused, pickModel, OPENCODE_FORMATS, Chat, HISTORY_MAX, addHistory });
+Object.assign(exports, { PROVIDERS, API_HOSTS, RETRY_MS, LIMITS, CODING_MODEL, listModels, modelRefused, pickModel, Chat, HISTORY_MAX, addHistory });
 
 };
 __defs["js/aitools.js"] = async (exports) => {
