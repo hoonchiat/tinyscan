@@ -1,8 +1,10 @@
 # Changelog
 
-## 1.4.0-dev
+## 1.4.0
 
-In development; not released yet. The latest release is 1.3.0.
+2026-12-30. DeepSeek in the IDE's AI tab. The language, the image format
+and the firmware are the same as in 1.3.0: programs and boards need no
+change.
 
 **IDE**
 - The **✦ AI** tab supports **DeepSeek**: `deepseek-flash` (the default)
