@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta name="tinyscan-build" content="ea1e5de 2026-12-30">
+<meta name="tinyscan-build" content="fc5947a 2026-12-30">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <!-- Only this folder's own files may run or load: no inline script, no other sites. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ju8BW/sp2ikU5Lzxi5/j0Mi0tqukWSrTMwJ4YUIQpCM=' 'sha256-f2hkUKF/Q6OCFCmvNehqHsEofMXHNqgPn2GOAy2ZdqA='; style-src 'sha256-LZPUT1jaxrM5CR9htagJmmJijsb9BOklN008knc4RFM='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com https://api.deepseek.com https://openrouter.ai; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ju8BW/sp2ikU5Lzxi5/j0Mi0tqukWSrTMwJ4YUIQpCM=' 'sha256-EGX6puB2ztJeg/PefG06ItQfEUGve54MLJQ5js6vXLs='; style-src 'sha256-99Cw33rROF42OG8OixjvBDScZ7Y/4RdU9rYBp9ZtBOI='; img-src data: blob:; connect-src https://api.anthropic.com https://generativelanguage.googleapis.com https://api.openai.com https://api.deepseek.com https://openrouter.ai; base-uri 'none'; form-action 'none'">
 <title>TinyScan IDE</title>
 <script>// The theme and text size the person chose, applied before the page is drawn
 // so it never shows the default first. A plain script (not a module) in
@@ -162,6 +162,11 @@ main { flex: 1; display: flex; min-height: 0; }
 .ai-log .m.user { background: var(--panel2); align-self: flex-end; max-width: 80%; }
 .ai-log .m.bot { background: var(--code-bg); border: 1px solid var(--line); }
 .ai-log .m.err { color: var(--err); }
+.ai-status { display: flex; align-items: center; gap: 8px; padding: 4px 8px; color: var(--muted); font-size: calc(12px * var(--k)); font-variant-numeric: tabular-nums; }
+.ai-status[hidden] { display: none; }
+.ai-status .spin { width: 10px; height: 10px; border: 2px solid var(--line); border-top-color: var(--accent, currentColor); border-radius: 50%; animation: ai-spin .8s linear infinite; flex: none; }
+@keyframes ai-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ai-status .spin { animation: ai-pulse 2s ease-in-out infinite; } @keyframes ai-pulse { 50% { opacity: .3; } } }
 .ai-log .m.note, .ai-log .tool { color: var(--muted); font-size: calc(12px * var(--k)); }
 .ai-log .tool { font-family: var(--mono); padding: 0 8px; cursor: pointer; white-space: pre-wrap; }
 .ai-log .tool.err { color: var(--warn); }
@@ -349,6 +354,7 @@ dialog#flashDlg::backdrop { background: rgba(0,0,0,.55); }
           <button id="aiNew" title="Start a new conversation">New chat</button>
         </div>
         <div id="aiLog" class="ai-log" aria-live="polite"></div>
+        <div id="aiStatus" class="ai-status" role="status" hidden><span class="spin" aria-hidden="true"></span><span id="aiStatusText"></span></div>
         <div id="aiEditing" class="ai-editing" hidden>Editing an earlier message: sending it drops that message and everything after it. <button id="aiCancelEdit">Cancel</button></div>
         <div class="ai-input">
           <select id="aiHistory" title="Your recent prompts: pick one to put it in the box (↑ and ↓ in the box step through them too)"><option value="">Recent ▾</option></select>
@@ -5886,6 +5892,29 @@ function initAI(ctx) {
   };
 
   const scroll = () => { log.scrollTop = log.scrollHeight; };
+
+  // "Waiting for … 12 s": shows the page is not frozen while a model works
+  const statusBox = $('#aiStatus'), statusText = $('#aiStatusText');
+  const waiting = { timer: 0, start: 0, since: 0, step: 0, what: '' };
+  const secs = (t) => { const s = Math.floor((Date.now() - t) / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, '0')} s`; };
+  function showWait() {
+    if (!waiting.timer) return;
+    const total = waiting.step > 1 ? ` · ${secs(waiting.start)} in all` : '';
+    const slow = Date.now() - waiting.since > 45000 ? ' · thinking models can take a few minutes; Stop ends it' : '';
+    statusText.textContent = `${waiting.what}${waiting.step > 1 ? ` (step ${waiting.step})` : ''}… ${secs(waiting.since)}${total}${slow}`;
+  }
+  function wait(what, step) {
+    const now = Date.now();
+    if (!waiting.timer) { waiting.start = now; waiting.timer = setInterval(showWait, 1000); }
+    Object.assign(waiting, { what, step, since: now });
+    statusBox.hidden = false;
+    showWait();
+  }
+  function stopWait() {
+    clearInterval(waiting.timer);
+    waiting.timer = 0;
+    statusBox.hidden = true;
+  }
   function add(cls, s) {
     const d = document.createElement('div');
     d.className = cls;
@@ -6032,13 +6061,19 @@ function initAI(ctx) {
     busy = new AbortController();
     send.textContent = 'Stop';
     const system = `${INSTRUCTIONS}\n\nThe person is using the TinyScan IDE; the selected board is "${ctx.board().name}". When they speak of "my program" or "this", read it with read_editor. To change their program, call write_editor with the whole new program (they can undo it), after it compiles. Show code in \`\`\`tinyscan blocks.`;
-    const onEvent = (ev) => { if (ev.type === 'text') addBot(ev.text); else if (ev.type === 'tool') addTool(ev); else note(ev.text); };
+    const onEvent = (ev) => {
+      if (ev.type === 'text') addBot(ev.text); else if (ev.type === 'tool') addTool(ev); else note(ev.text);
+      if (ev.type === 'tool') wait(`Running ${ev.name}, then back to the AI`, waiting.step);
+    };
+    const who = () => `Waiting for ${PROVIDERS[prov.value].label} · ${model.value.trim()}`;
+    const onWait = ({ step }) => wait(who(), step);
+    wait(who(), 1);
     const tried = [];
     try {
       // a refused model (retired, or not for this key): change to another one and ask again
       for (;;) {
         try {
-          await chat.send({ key: keys[prov.value], model: model.value.trim(), text: q, tools, system, signal: busy.signal, onEvent });
+          await chat.send({ key: keys[prov.value], model: model.value.trim(), text: q, tools, system, signal: busy.signal, onEvent, onWait });
           break;
         } catch (e) {
           const refused = modelRefused(e);
@@ -6061,6 +6096,7 @@ function initAI(ctx) {
       add('m err', why(e));
       if (!text.value.trim()) putInBox(q);
     } finally {
+      stopWait();
       busy = null;
       send.textContent = 'Send';
     }
@@ -6086,9 +6122,11 @@ __defs["js/ai.js"] = async (exports) => {
 // and lets the model call the TinyScan tools (aitools.js) in a loop.
 //
 //   const chat = new Chat(provider)                 one conversation
-//   await chat.send({ key, model, text, tools, system, onEvent, signal, fetch })
+//   await chat.send({ key, model, text, tools, system, onEvent, onWait, signal, fetch })
 //
 // onEvent({ type: 'text', text }) | ({ type: 'tool', name, args, result, error })
+// onWait({ step }): a request to the model starts (step 1, then one more after
+// each round of tool calls), for a "waiting" display; it ends at the next event
 // The conversation is kept in the provider's own message format, so a chat
 // stays with one provider; switching provider starts a new one.
 //
@@ -6393,7 +6431,7 @@ class Chat {
     this.msgs = [];
   }
 
-  async send({ key, model, text, tools, system, onEvent = () => {}, signal, fetch: f = fetch }) {
+  async send({ key, model, text, tools, system, onEvent = () => {}, onWait = () => {}, signal, fetch: f = fetch }) {
     if (!key) throw new Error('enter an API key first');
     if (!model) throw new Error('choose a model first');
     const a = ADAPTERS[this.provider];
@@ -6402,6 +6440,7 @@ class Chat {
     try {
       for (let round = 0; round < MAX_ROUNDS; round++) {
         const onRetry = (status, ms) => onEvent({ type: 'note', text: `(${status === 429 ? 'too many requests' : 'the provider is busy'} (${status}): trying again in ${ms / 1000} s)` });
+        onWait({ step: round + 1 });
         const r = await a.turn({ f, key, model, system, tools: tools.list, msgs: this.msgs, signal, onRetry });
         // one message per model turn, even when the reply comes in several parts
         const said = r.texts.join('');
