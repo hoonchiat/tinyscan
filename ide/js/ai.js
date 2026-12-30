@@ -1,5 +1,5 @@
-// The IDE's AI assistant: talks to Claude (Anthropic), Gemini (Google) or
-// ChatGPT (OpenAI) straight from the browser with the person's own API key,
+// The IDE's AI assistant: talks to Claude (Anthropic), Gemini (Google),
+// ChatGPT (OpenAI) or DeepSeek straight from the browser with the person's own API key,
 // and lets the model call the TinyScan tools (aitools.js) in a loop.
 //
 //   const chat = new Chat(provider)                 one conversation
@@ -31,9 +31,15 @@ export const PROVIDERS = {
     keyHint: 'sk-…',
     keyUrl: 'platform.openai.com → API keys',
   },
+  deepseek: {
+    label: 'DeepSeek',
+    model: 'deepseek-flash',
+    keyHint: 'sk-…',
+    keyUrl: 'platform.deepseek.com → API keys',
+  },
 };
 // The only hosts the IDE talks to (also in its Content-Security-Policy).
-export const API_HOSTS = ['https://api.anthropic.com', 'https://generativelanguage.googleapis.com', 'https://api.openai.com'];
+export const API_HOSTS = ['https://api.anthropic.com', 'https://generativelanguage.googleapis.com', 'https://api.openai.com', 'https://api.deepseek.com'];
 
 const MAX_ROUNDS = 16;  // model turns per message (each may call tools)
 const MAX_TOKENS = 8192;
@@ -112,6 +118,9 @@ export const CODING_MODEL = {
   openai: (id) => /^(gpt-|o\d)/.test(id)
     && !/(audio|realtime|transcribe|tts|image|search|embedding|instruct|chat-latest|codex|deep-research|-pro\b|-pro-)/.test(id)
     && !/^(gpt-3|gpt-4(-|$)|o1-(mini|preview))/.test(id),
+  // DeepSeek V4 (deepseek-flash, deepseek-v4-pro; the older names
+  // deepseek-chat and deepseek-reasoner now run deepseek-flash): all call tools
+  deepseek: (id) => /^deepseek-/.test(id) && !/(coder|ocr|vl\b|embedding)/.test(id),
 };
 
 export async function listModels(provider, key, f = fetch) {
@@ -128,6 +137,10 @@ export async function listModels(provider, key, f = fetch) {
   if (provider === 'openai') {
     const j = await answer(await f('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${key}` } }));
     return (j.data ?? []).map((m) => m.id).filter(CODING_MODEL.openai).sort().reverse();
+  }
+  if (provider === 'deepseek') {
+    const j = await answer(await f('https://api.deepseek.com/models', { headers: { authorization: `Bearer ${key}` } }));
+    return (j.data ?? []).map((m) => m.id).filter(CODING_MODEL.deepseek);
   }
   throw new Error(`unknown provider ${provider}`);
 }
@@ -153,6 +166,7 @@ export function pickModel(provider, list, skip = []) {
     gemini: [/^gemini-[\d.]+-flash$/, /^gemini-[\d.]+-flash-lite$/, /^gemini-[\d.]+-pro$/, /^gemini-/],
     anthropic: [/^claude-sonnet-[\d-]+$/, /^claude-sonnet/, /^claude-opus/, /^claude-/],
     openai: [/^gpt-[\d.]+$/, /^gpt-[\d.]+-mini$/, /^gpt-/, /^o\d/],
+    deepseek: [/^deepseek-flash$/, /^deepseek-v[\d.]+-flash$/, /^deepseek-v[\d.]+-pro$/, /^deepseek-chat$/, /^deepseek-/],
   }[provider] ?? [/./];
   for (const re of tiers) {
     // skip previews and dated snapshots when a plain name exists
@@ -167,6 +181,39 @@ export function pickModel(provider, list, skip = []) {
 // ------------------------------------------------------------------ one model turn per provider
 // Each returns { texts: [string], calls: [{ id, name, args }], done }, and
 // appends the model's reply to msgs. results(calls, outputs) appends the tool results.
+
+function chatCompletions(url, { maxTokens = 0, reasoning = false } = {}) {
+  return {
+    async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {
+      const j = await post(f, url, { authorization: `Bearer ${key}` }, {
+        model, messages: [{ role: 'system', content: system }, ...msgs],
+        tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })),
+        ...(maxTokens ? { max_tokens: maxTokens } : {}),
+      }, signal, onRetry);
+      const ch = j.choices?.[0];
+      const m = ch?.message ?? { role: 'assistant', content: '' };
+      const think = reasoning && m.tool_calls?.length && typeof m.reasoning_content === 'string' ? { reasoning_content: m.reasoning_content } : {};
+      msgs.push({ role: 'assistant', content: m.content ?? null, ...think, ...(m.tool_calls?.length ? { tool_calls: m.tool_calls } : {}) });
+      return {
+        texts: m.content ? [m.content] : [],
+        calls: (m.tool_calls ?? []).filter((c) => c.type === 'function').map((c) => {
+          let args = {};
+          try { args = JSON.parse(c.function.arguments || '{}'); } catch { args = { __bad: c.function.arguments }; }
+          return { id: c.id, name: c.function.name, args };
+        }),
+        stop: ch?.finish_reason,
+      };
+    },
+    user(msgs, text) {
+      // a new message: the reasoning behind earlier answers is not sent again
+      if (reasoning) for (const m of msgs) delete m.reasoning_content;
+      msgs.push({ role: 'user', content: text });
+    },
+    results(msgs, calls, outs) {
+      calls.forEach((c, i) => msgs.push({ role: 'tool', tool_call_id: c.id, content: outs[i].text }));
+    },
+  };
+}
 
 const ADAPTERS = {
   anthropic: {
@@ -189,30 +236,14 @@ const ADAPTERS = {
     },
   },
 
-  openai: {
-    async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {
-      const j = await post(f, 'https://api.openai.com/v1/chat/completions', { authorization: `Bearer ${key}` }, {
-        model, messages: [{ role: 'system', content: system }, ...msgs],
-        tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })),
-      }, signal, onRetry);
-      const ch = j.choices?.[0];
-      const m = ch?.message ?? { role: 'assistant', content: '' };
-      msgs.push({ role: 'assistant', content: m.content ?? null, ...(m.tool_calls?.length ? { tool_calls: m.tool_calls } : {}) });
-      return {
-        texts: m.content ? [m.content] : [],
-        calls: (m.tool_calls ?? []).filter((c) => c.type === 'function').map((c) => {
-          let args = {};
-          try { args = JSON.parse(c.function.arguments || '{}'); } catch { args = { __bad: c.function.arguments }; }
-          return { id: c.id, name: c.function.name, args };
-        }),
-        stop: ch?.finish_reason,
-      };
-    },
-    user: (msgs, text) => msgs.push({ role: 'user', content: text }),
-    results(msgs, calls, outs) {
-      calls.forEach((c, i) => msgs.push({ role: 'tool', tool_call_id: c.id, content: outs[i].text }));
-    },
-  },
+  openai: chatCompletions('https://api.openai.com/v1/chat/completions'),
+
+  // DeepSeek's API is OpenAI's Chat Completions. Its models think first and
+  // return reasoning_content: while one is calling tools to answer a
+  // message, that is sent back with its turns; once the message is answered
+  // it is dropped, as DeepSeek's API asks. The thinking counts towards
+  // max_tokens, hence the larger limit.
+  deepseek: chatCompletions('https://api.deepseek.com/chat/completions', { maxTokens: 4 * MAX_TOKENS, reasoning: true }),
 
   gemini: {
     async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {

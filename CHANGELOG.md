@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.0-dev
+
+In development; not released yet. The latest release is 1.3.0.
+
+**IDE**
+- The **✦ AI** tab supports **DeepSeek**: `deepseek-flash` (the default)
+  and `deepseek-v4-pro`, with your own key from platform.deepseek.com.
+  **↻** lists the models your key can use, and a refused model is replaced
+  as for the other providers. DeepSeek's models think first: while one
+  calls tools to answer a message, its reasoning is sent back with each
+  turn, and dropped once the message is answered, as DeepSeek's API asks.
+  Tested against the live API. The IDE's security policy adds
+  `api.deepseek.com`.
+
 ## 1.3.0
 
 2026-12-23. An I/O expander for the ESP32-C6, ESP32-S3 and RP2040/RP2350

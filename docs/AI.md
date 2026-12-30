@@ -7,7 +7,7 @@ their own code before they show it to you.
 
 There are two ways to use them:
 
-- **In the IDE**: the **✦ AI** tab talks to Claude, Gemini or ChatGPT with
+- **In the IDE**: the **✦ AI** tab talks to Claude, Gemini, ChatGPT or DeepSeek with
   your own API key, and can read and change the program in the editor.
 - **In your AI app**: the TinyScan **MCP server** adds the same tools to
   Claude Code, Claude Desktop, Gemini CLI, ChatGPT or any other app that
@@ -35,10 +35,10 @@ A simulation runs on simulated time, so `simulate` with 6000 cycles of
 
 1. Open the **✦ AI** tab at the bottom (drag the bar above the tabs up for
    more room).
-2. Choose **Claude (Anthropic)**, **Gemini (Google)** or **ChatGPT
-   (OpenAI)**.
+2. Choose **Claude (Anthropic)**, **Gemini (Google)**, **ChatGPT
+   (OpenAI)** or **DeepSeek**.
 3. Paste an API key for that provider. Get one at console.anthropic.com,
-   aistudio.google.com or platform.openai.com. An API key is separate from a
+   aistudio.google.com, platform.openai.com or platform.deepseek.com. An API key is separate from a
    chat subscription, and what you use is billed to that account.
 4. Check the model name. Press **↻** to list the models your key can use
    for coding: a drop-down appears next to the model box; pick one there,
@@ -53,6 +53,14 @@ A simulation runs on simulated time, so `simulate` with 6000 cycles of
    answers *high demand* at times), the IDE asks again after 2 and 6
    seconds, and gives up on a request after 2 minutes; then send again
    later or pick another model.
+
+   DeepSeek has two models, both of which can do the IDE's work:
+   `deepseek-flash` (the default: quick and cheap) and `deepseek-v4-pro`
+   (slower, better at hard bugs). Both think before they answer. The older
+   names `deepseek-chat` and `deepseek-reasoner` still work and run
+   `deepseek-flash`. DeepSeek's API is
+   prepaid: with no balance on the account, every request is refused with
+   *402 Insufficient Balance*; top up at platform.deepseek.com.
 5. Ask, for example: *"Make the LED blink twice as fast while the button is
    held"*, *"Why does my timer never fire?"* or *"Write a program for a
    pump that runs for 5 minutes every hour on an ESP32-S3"*. Press Enter to
@@ -87,7 +95,8 @@ this browser profile can read it). The IDE sends the provider your
 questions, your program and the tool results.
 
 The IDE's security policy lets it reach only `api.anthropic.com`,
-`generativelanguage.googleapis.com` and `api.openai.com`, and only when you
+`generativelanguage.googleapis.com`, `api.openai.com` and `api.deepseek.com`,
+and only when you
 send something. It works the same from `tinyscan-ide.html` opened from disk.
 
 ## In your AI app: the MCP server

@@ -1,6 +1,6 @@
 # TinyScan user guide
 
-For TinyScan 1.3.0.
+For TinyScan 1.4.0-dev.
 
 This guide teaches the TinyScan language step by step, then shows how to test
 and debug programs in the IDE. For exact rules, see the
@@ -1191,7 +1191,7 @@ The screen has five areas:
 - Your work is saved in the browser automatically. **Save** (Ctrl+S)
   downloads a `.tsn` file; **Open** loads one.
 - The **Language** tab has a quick reference.
-- The **✦ AI** tab lets Claude, Gemini or ChatGPT write or fix the program,
+- The **✦ AI** tab lets Claude, Gemini, ChatGPT or DeepSeek write or fix the program,
   with your own API key: see [Writing TinyScan with AI](AI.md). ↑/↓ in its
   input box recall earlier prompts, **Recent** lists them, and each sent
   message has **Edit** and **Resend** to change or repeat it.

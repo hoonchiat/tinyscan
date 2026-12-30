@@ -132,8 +132,47 @@ export async function aiTests({ t, eq, ok, root }) {
       anthropic: { data: [{ id: 'claude-a' }] },
       gemini: { models: [{ name: 'models/gemini-b', supportedGenerationMethods: ['generateContent'] }, { name: 'models/embed', supportedGenerationMethods: ['embedContent'] }] },
       openai: { data: [{ id: 'gpt-c' }, { id: 'whisper-1' }, { id: 'gpt-4o-realtime' }] },
+      // as the live API answers (December 2026), shortened
+      deepseek: { object: 'list', data: [{ id: 'deepseek-flash', object: 'model', owned_by: 'deepseek', name: 'DeepSeek-V4.1-Flash' }, { id: 'deepseek-v4-pro', object: 'model', owned_by: 'deepseek' }] },
     };
-    for (const [p, body] of Object.entries(lists)) eq(await listModels(p, 'K', async () => new Response(JSON.stringify(body))), [{ anthropic: 'claude-a', gemini: 'gemini-b', openai: 'gpt-c' }[p]]);
+    for (const [p, body] of Object.entries(lists)) {
+      let url = '', auth = '';
+      const got = await listModels(p, 'K', async (u, init) => { url = u; auth = init.headers.authorization; return new Response(JSON.stringify(body)); });
+      eq(got, { anthropic: ['claude-a'], gemini: ['gemini-b'], openai: ['gpt-c'], deepseek: ['deepseek-flash', 'deepseek-v4-pro'] }[p]);
+      if (p === 'deepseek') eq([url, auth], ['https://api.deepseek.com/models', 'Bearer K']);
+    }
+  });
+
+  await t('AI providers: DeepSeek requests, the tool loop, and the thinking model\'s reasoning (recorded API shapes)', async () => {
+    // V4 models think: reasoning_content goes back while one calls tools for
+    // one message, and is dropped once a new message starts (live API, December 2026)
+    const turns = [
+      { choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', content: '', reasoning_content: 'I should compile it.', tool_calls: [{ id: 'call_0', type: 'function', function: { name: 'compile', arguments: JSON.stringify({ source: PROG }) } }] } }] },
+      { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'It compiles.', reasoning_content: 'Done.' } }] },
+      { choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'Hi again.', reasoning_content: 'Greeting.' } }] },
+    ];
+    const reqs = [];
+    const f = async (url, init) => { reqs.push({ url, headers: init.headers, body: JSON.parse(init.body) }); return new Response(JSON.stringify(turns[reqs.length - 1])); };
+    const chat = new Chat('deepseek'), events = [];
+    await chat.send({ key: 'K', model: 'deepseek-v4-pro', text: 'check it', tools: makeTools(ctx), system: 'SYS', fetch: f, onEvent: (e) => events.push(e) });
+    eq(events.map((e) => e.type), ['tool', 'text']);
+    const [r1, r2] = reqs;
+    eq([r1.url, r1.headers.authorization, r1.body.model, r1.body.max_tokens], ['https://api.deepseek.com/chat/completions', 'Bearer K', 'deepseek-v4-pro', 32768]);
+    eq(r1.body.messages, [{ role: 'system', content: 'SYS' }, { role: 'user', content: 'check it' }]);
+    eq(r1.body.tools.map((x) => x.type), r1.body.tools.map(() => 'function'));
+    const back = r2.body.messages[2];
+    eq([back.role, back.reasoning_content, back.tool_calls[0].id], ['assistant', 'I should compile it.', 'call_0']);
+    eq([r2.body.messages[3].role, r2.body.messages[3].tool_call_id], ['tool', 'call_0']);
+    await chat.send({ key: 'K', model: 'deepseek-v4-pro', text: 'hello', tools: makeTools(ctx), system: 'SYS', fetch: f });
+    ok(reqs[2].body.messages.every((m) => !('reasoning_content' in m)), 'reasoning dropped for a new message');
+    eq(reqs[2].body.messages.at(-1), { role: 'user', content: 'hello' });
+    // OpenAI requests stay as they were: no max_tokens, no reasoning field
+    const o = [];
+    await new Chat('openai').send({ key: 'K', model: 'gpt-5', text: 'x', tools: makeTools(ctx), system: '', fetch: async (u, init) => { o.push(JSON.parse(init.body)); return new Response(JSON.stringify(turns[1])); } });
+    ok(!('max_tokens' in o[0]), 'no max_tokens for OpenAI');
+    eq(pickModel('deepseek', ['deepseek-v4-pro', 'deepseek-flash']), 'deepseek-flash');
+    eq(pickModel('deepseek', ['deepseek-v4-pro']), 'deepseek-v4-pro');
+    eq(pickModel('deepseek', ['deepseek-reasoner', 'deepseek-chat']), 'deepseek-chat');
   });
 
   await t('AI providers: only models that can write code and call tools are listed', async () => {
@@ -212,6 +251,7 @@ export async function aiTests({ t, eq, ok, root }) {
       anthropic: (n) => ({ content: [{ type: 'text', text: `reply ${n}` }], stop_reason: 'end_turn' }),
       openai: (n) => ({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: `reply ${n}` } }] }),
       gemini: (n) => ({ candidates: [{ finishReason: 'STOP', content: { role: 'model', parts: [{ text: `reply ${n}` }] } }] }),
+      deepseek: (n) => ({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: `reply ${n}`, reasoning_content: 'r' } }] }),
     };
     for (const p of Object.keys(replies)) {
       let n = 0;
