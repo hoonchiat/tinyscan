@@ -1,8 +1,10 @@
 # Changelog
 
-## 1.6.0-dev
+## 1.6.0
 
-In development; not released yet. The latest release is 1.5.0.
+2026-12-31. The IDE's AI uses about half the tokens per request, and
+Claude requests use prompt caching. The language, the image format and the
+firmware are the same as in 1.5.0: programs and boards need no change.
 
 **AI: fewer tokens**
 - `get_language_reference` gives the core of the reference by default
