@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.6.0-dev
+
+In development; not released yet. The latest release is 1.5.0.
+
+**AI: fewer tokens**
+- `get_language_reference` gives the core of the reference by default
+  (half the size: everything but the detailed function reference, with
+  the psychrometric and unit-conversion tables cut to their names), and
+  any section in full with `topic` (`pid`, `Timers`, `Structs`, `all` …).
+  `list_boards` gives the current board's pins, and one line for each other
+  board; `board` asks for another. The MCP server's tools do the same.
+- The model is told that `simulate` and `write_editor` compile too, to test
+  several cases in one simulation, to use few steps, and not to repeat a
+  program it has put in the editor.
+- Requests to Claude, directly or through OpenRouter, mark the tools, the
+  system prompt and the newest message for Anthropic's prompt cache.
+- Measured on an air-handler request: DeepSeek sent 136,000 and 156,000
+  tokens instead of 326,000 and 262,000, in 7 requests instead of 9;
+  Claude Haiku through OpenRouter 97,000 instead of 267,000, 69% of them
+  from the cache, at $0.011 instead of $0.037. Every program compiled.
+
 ## 1.5.0
 
 2026-12-30. OpenRouter in the IDE's AI tab, a waiting line with a seconds
@@ -25,6 +46,7 @@ programs and boards need no change.
   it checks them with `compile` and `simulate` and writes only the
   finished program, once, at the end. In a test, a model had left a
   10-line probe in the editor over the program it was asked for.
+
 
 ## 1.4.0
 

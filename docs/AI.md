@@ -21,9 +21,9 @@ looked at the program and tried it in the simulator.
 
 | Tool | What it does |
 |---|---|
-| `get_language_reference` | The [language reference](LANGUAGE.md). |
+| `get_language_reference` | The [language reference](LANGUAGE.md): its core (everything but the detailed function reference, about half the size), or with `topic` one section in full (`pid`, `Timers`, `Structs`, `Psychrometrics` …, or `all`). |
 | `list_examples`, `get_example` | The example programs that come with the IDE. |
-| `list_boards` | Each board profile's IO slots, pins and named slots (`LED`, `BOOT` …). |
+| `list_boards` | Each board profile's IO slots, one line per board, and the current board's pins and named slots (`LED`, `BOOT` …); with `board`, another board's (or `all`). |
 | `compile` | Compile a program for a board: errors and warnings with line and column, or its size, RAM and variables. |
 | `simulate` | Run a program for up to 20 000 cycles with inputs set at chosen cycles, and report how the variables change. |
 | `disassemble` | The bytecode, with source line numbers. |
@@ -31,6 +31,17 @@ looked at the program and tried it in the simulator.
 
 A simulation runs on simulated time, so `simulate` with 6000 cycles of
 100 ms shows ten minutes of the program in a moment.
+
+Every request to a model sends the whole conversation again, so a long
+tool result is paid for at every later step. The tools keep results short
+(the core reference, one board in full), the model is asked to check and
+test in one `simulate` call and to use few steps, and its reply doesn't
+repeat a program it has put in the editor. Requests to Claude, directly or
+through OpenRouter, mark the repeated part for Anthropic's prompt cache,
+which bills it at about a tenth; OpenAI, DeepSeek and Gemini cache by
+themselves. For a typical air-handler request this halved the tokens sent
+(about 330,000 to 150,000 with DeepSeek) and cut Claude Haiku's cost by
+two thirds.
 
 ## In the IDE: the ✦ AI tab
 

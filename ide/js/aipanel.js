@@ -270,7 +270,7 @@ export function initAI(ctx) {
     const bubble = addUser(q, chat.msgs.length);
     busy = new AbortController();
     send.textContent = 'Stop';
-    const system = `${INSTRUCTIONS}\n\nThe person is using the TinyScan IDE; the selected board is "${ctx.board().name}". When they speak of "my program" or "this", read it with read_editor. To change their program, call write_editor with the whole new program (they can undo it), after it compiles. The editor holds the person's program, not your drafts: try programs, test snippets and probes with compile and simulate (they take the source), and call write_editor only with the finished program, normally once per answer and as your last step. Show code in \`\`\`tinyscan blocks.`;
+    const system = `${INSTRUCTIONS}\n\nThe person is using the TinyScan IDE; the selected board is "${ctx.board().name}". When they speak of "my program" or "this", read it with read_editor. To change their program, call write_editor with the whole new program (they can undo it), after it compiles. The editor holds the person's program, not your drafts: try programs, test snippets and probes with compile and simulate (they take the source), and call write_editor only with the finished program, normally once per answer and as your last step. write_editor compiles it and returns the result, so it needs no compile after it. Once the program is in the editor, don't repeat it in your reply: say in a few sentences what it does and which slots it uses. Show code in \`\`\`tinyscan blocks.`;
     const onEvent = (ev) => {
       if (ev.type === 'text') addBot(ev.text); else if (ev.type === 'tool') addTool(ev); else note(ev.text);
       if (ev.type === 'tool') wait(`Running ${ev.name}, then back to the AI`, waiting.step);

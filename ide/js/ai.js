@@ -206,11 +206,26 @@ export function pickModel(provider, list, skip = []) {
 // calls tools for one message (DeepSeek: reasoning_content; OpenRouter:
 // reasoning and reasoning_details, which carry Gemini's thought signatures
 // and Claude's signed thinking), dropped at the next message
-function chatCompletions(url, { maxTokens = 0, reasoning = [] } = {}) {
+// Prompt caching. Every request re-sends the conversation; providers can
+// bill the part they have seen before at about a tenth. OpenAI, DeepSeek
+// and Gemini do it by themselves; Claude only caches up to the blocks a
+// request marks. The marks go on a copy: the tools and system prompt (the
+// same in every request), and the newest message, so the next request finds
+// everything before it in the cache.
+const CACHE = { type: 'ephemeral' };
+function cacheLast(m) {
+  if (typeof m.content === 'string') return { ...m, content: [{ type: 'text', text: m.content, cache_control: CACHE }] };
+  if (Array.isArray(m.content) && m.content.length) return { ...m, content: [...m.content.slice(0, -1), { ...m.content.at(-1), cache_control: CACHE }] };
+  return m;
+}
+const cachedTail = (msgs) => msgs.length ? [...msgs.slice(0, -1), cacheLast(msgs.at(-1))] : msgs;
+
+function chatCompletions(url, { maxTokens = 0, reasoning = [], cache = () => false } = {}) {
   return {
     async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {
+      const marks = cache(model);
       const j = await post(f, url, { authorization: `Bearer ${key}` }, {
-        model, messages: [{ role: 'system', content: system }, ...msgs],
+        model, messages: marks ? [cacheLast({ role: 'system', content: system }), ...cachedTail(msgs)] : [{ role: 'system', content: system }, ...msgs],
         tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } })),
         ...(maxTokens ? { max_tokens: maxTokens } : {}),
       }, signal, onRetry);
@@ -243,8 +258,10 @@ const ADAPTERS = {
   anthropic: {
     async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {
       const j = await post(f, 'https://api.anthropic.com/v1/messages', anthropicHeaders(key), {
-        model, max_tokens: MAX_TOKENS, system, messages: msgs,
-        tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema })),
+        model, max_tokens: MAX_TOKENS,
+        system: [{ type: 'text', text: system, cache_control: CACHE }],
+        messages: cachedTail(msgs),
+        tools: tools.map((t, i) => ({ name: t.name, description: t.description, input_schema: t.schema, ...(i === tools.length - 1 ? { cache_control: CACHE } : {}) })),
       }, signal, onRetry);
       const content = j.content ?? [];
       msgs.push({ role: 'assistant', content });
@@ -269,7 +286,7 @@ const ADAPTERS = {
   // max_tokens, hence the larger limit.
   deepseek: chatCompletions('https://api.deepseek.com/chat/completions', { maxTokens: 4 * MAX_TOKENS, reasoning: ['reasoning_content'] }),
   // OpenRouter: OpenAI's format for every model it serves
-  openrouter: chatCompletions('https://openrouter.ai/api/v1/chat/completions', { maxTokens: 4 * MAX_TOKENS, reasoning: ['reasoning', 'reasoning_details'] }),
+  openrouter: chatCompletions('https://openrouter.ai/api/v1/chat/completions', { maxTokens: 4 * MAX_TOKENS, reasoning: ['reasoning', 'reasoning_details'], cache: (model) => /^anthropic\//.test(model) }),
 
   gemini: {
     async turn({ f, key, model, system, tools, msgs, signal, onRetry }) {

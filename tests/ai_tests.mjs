@@ -102,10 +102,15 @@ export async function aiTests({ t, eq, ok, root }) {
       if (prov === 'anthropic') {
         eq(r1.url, 'https://api.anthropic.com/v1/messages');
         eq([r1.headers['x-api-key'], r1.headers['anthropic-version'], r1.headers['anthropic-dangerous-direct-browser-access']], ['K', '2023-06-01', 'true']);
-        eq([r1.body.model, r1.body.system, r1.body.messages[0]], ['m-1', 'SYS', { role: 'user', content: 'hello' }]);
+        // prompt caching: marks on the tools, the system prompt and the newest message only
+        const C = { type: 'ephemeral' };
+        eq([r1.body.model, r1.body.system, r1.body.messages[0]], ['m-1', [{ type: 'text', text: 'SYS', cache_control: C }], { role: 'user', content: [{ type: 'text', text: 'hello', cache_control: C }] }]);
         ok(r1.body.tools.every((x) => x.input_schema.type === 'object'), 'tool schemas');
+        eq(r1.body.tools.map((x) => !!x.cache_control), r1.body.tools.map((x, i, a) => i === a.length - 1), 'last tool marked');
         const res = r2.body.messages.at(-1).content;
-        eq(res.map((b) => [b.type, b.tool_use_id, !!b.is_error]), [['tool_result', 'a1', false], ['tool_result', 'a2', true]]);
+        eq(res.map((b) => [b.type, b.tool_use_id, !!b.is_error, !!b.cache_control]), [['tool_result', 'a1', false, false], ['tool_result', 'a2', true, true]]);
+        eq(r2.body.messages[0], { role: 'user', content: 'hello' }, 'an older message carries no mark');
+        eq(chat.msgs.flatMap((m) => Array.isArray(m.content) ? m.content : [m]).filter((b) => b.cache_control).length, 0, 'the stored conversation stays unmarked');
       } else if (prov === 'openai') {
         eq([r1.url, r1.headers.authorization], ['https://api.openai.com/v1/chat/completions', 'Bearer K']);
         eq(r1.body.messages.slice(0, 2), [{ role: 'system', content: 'SYS' }, { role: 'user', content: 'hello' }]);
@@ -115,7 +120,7 @@ export async function aiTests({ t, eq, ok, root }) {
         eq([r1.url, r1.headers['x-goog-api-key']], ['https://generativelanguage.googleapis.com/v1beta/models/m-1:generateContent', 'K']);
         eq(r1.body.systemInstruction, { parts: [{ text: 'SYS' }] });
         const decl = r1.body.tools[0].functionDeclarations;
-        ok(!decl.find((d) => d.name === 'list_boards').parameters && decl.find((d) => d.name === 'compile').parameters, 'no empty object schemas');
+        ok(!decl.find((d) => d.name === 'list_examples').parameters && decl.find((d) => d.name === 'compile').parameters, 'no empty object schemas');
         eq(r2.body.contents[1].parts[1].thoughtSignature, 's', 'model turn sent back as it came');
         eq(r2.body.contents[2].parts.map((p) => p.functionResponse.name), ['compile', 'list_boards']);
       }
@@ -210,6 +215,31 @@ export async function aiTests({ t, eq, ok, root }) {
     eq([back.reasoning, back.reasoning_details, back.tool_calls[0].id], ['compile it', details, 'tool_0']);
     await chat.send({ key: 'K', model: 'google/gemini-3.5-flash', text: 'hello', tools: makeTools(ctx), system: 'SYS', fetch: f });
     ok(reqs[2].body.messages.every((x) => !('reasoning' in x) && !('reasoning_details' in x)), 'reasoning dropped for a new message');
+    ok(JSON.stringify(reqs).indexOf('cache_control') < 0, 'no cache marks for Gemini (it caches by itself)');
+    // Claude through OpenRouter caches only what is marked
+    const c = [];
+    await new Chat('openrouter').send({ key: 'K', model: 'anthropic/claude-haiku-5.5', text: 'hi', tools: makeTools(ctx), system: 'SYS', fetch: async (u, init) => { c.push(JSON.parse(init.body)); return new Response(JSON.stringify(turns[2])); } });
+    eq(c[0].messages, [{ role: 'system', content: [{ type: 'text', text: 'SYS', cache_control: { type: 'ephemeral' } }] }, { role: 'user', content: [{ type: 'text', text: 'hi', cache_control: { type: 'ephemeral' } }] }]);
+  });
+
+  await t('AI tools: the core language reference, topics in full, and the board list', async () => {
+    const tools = makeTools({ ...ctx, board: () => boardByName('Arduino Uno') });
+    const core = await tools.call('get_language_reference');
+    const full = await tools.call('get_language_reference', { topic: 'all' });
+    ok(core.length < full.length * 0.55, `core ${core.length} of ${full.length} chars`);
+    for (const must of ['## Declarations', '## Statements', '`pid(en, sp, pv, kp, ti, td, lo, hi)`', '`ton(t, in, time)`', 'dewpoint(t, rh)', 'c_to_f', '## More detail', '## Errors and warnings']) ok(core.includes(must), must);
+    ok(!core.includes('## Function reference'), 'no detailed function reference in the core');
+    ok((await tools.call('get_language_reference', { topic: 'pid' })).startsWith('#### `pid('), 'a block by name');
+    ok((await tools.call('get_language_reference', { topic: 'ton' })).startsWith('### Timers'), 'a function by name finds its section');
+    ok((await tools.call('get_language_reference', { topic: 'Psychrometrics' })).includes('dewpoint'), 'a section by heading');
+    let err = null;
+    try { await tools.call('get_language_reference', { topic: 'no such thing' }); } catch (e) { err = e; }
+    ok(err instanceof ToolError && /Topics:/.test(err.message), 'an unknown topic lists the topics');
+    const boards = await tools.call('list_boards');
+    ok(boards.startsWith('Current board: Arduino Uno:') && boards.includes('pins:'), 'the current board in full');
+    ok(boards.split('\n').filter((l) => l.includes('pins:')).length === 1, 'other boards one line each');
+    ok((await tools.call('list_boards', { board: 'esp32-s3 (idf' })).startsWith('Board: ESP32-S3 (IDF port)'), 'a named board, as the other tools match names');
+    ok((await tools.call('list_boards', { board: 'all' })).split('pins:').length > 10, 'all');
   });
 
   await t('AI providers: only models that can write code and call tools are listed', async () => {

@@ -28,8 +28,57 @@ import { VERSION } from './version.js';
 export class ToolError extends Error {}
 
 export const INSTRUCTIONS = `You help people write TinyScan programs. TinyScan (version ${VERSION}) is a small scan-cycle language for microcontrollers, like a PLC: a program declares inputs and outputs mapped to IO slots (DI, DO, AI, AO, PWM), variables and timers, and its loop block runs once every cycle. It is not C, Python or Structured Text: read the language reference (get_language_reference) before you write code, and copy the style of the examples.
-Always check a program with compile before you show it or write it, and fix every error and warning. Use simulate to show that it behaves as asked (set inputs, watch outputs over time). Keep programs small: they run on tiny chips. Explain briefly what the program does and which slots it uses.
+Check a program before you show it or write it, and fix every error and warning. simulate compiles first and reports errors and warnings, so it checks and tests in one step: you need no compile before it (compile alone is for a quick check without running). Test several cases in one simulate call: set inputs at different cycles, and watch only the variables that matter.
+Every tool call re-sends the whole conversation, which costs time and tokens: read the language reference once (its core is enough for most programs; ask for a topic only when you need a detail), fetch at most one or two examples, and use as few steps as you can. Keep programs small: they run on tiny chips. Explain briefly what the program does and which slots it uses.
 You cannot upload to a board; the person does that in the IDE.`;
+
+// ---- The language reference, in two sizes
+// Every request to a model re-sends the whole conversation, so a long tool
+// result is paid again at every later step. The core (all of LANGUAGE.md
+// before its "Function reference", with the psychrometric, air-side and unit
+// conversion tables cut to their function names) is about half the size;
+// any section comes whole on request, by heading or function name.
+const REF_LINES = LANGUAGE_REFERENCE.split('\n');
+const HEADINGS = [];
+REF_LINES.forEach((l, i) => { const m = /^(#{2,4}) (.*)$/.exec(l); if (m) HEADINGS.push({ line: i, level: m[1].length, title: m[2].replace(/`/g, '') }); });
+HEADINGS.forEach((h, k) => { h.end = HEADINGS.slice(k + 1).find((x) => x.level <= h.level)?.line ?? REF_LINES.length; });
+const headingLine = (re) => HEADINGS.find((h) => re.test(h.title));
+const fnRef = headingLine(/^Function reference$/);
+const errors = headingLine(/^Errors and warnings$/);
+const TOPICS = HEADINGS.filter((h) => h.line > fnRef.line && h.line < (errors?.line ?? Infinity) && h.level >= 3 && h.end - h.line > 2).map((h) => h.title);
+function refCore() {
+  const core = REF_LINES.slice(0, fnRef.line);
+  // the stateless HVAC functions: names only, details by topic
+  const from = core.findIndex((l) => l.startsWith('**Functions** keep no memory'));
+  const to = core.findIndex((l, i) => i > from && l.startsWith('A program\'s own `func`'));
+  if (from > 0 && to > from) {
+    const cut = core.slice(from + 2, to).join('\n');
+    const calls = [...new Set([...cut.matchAll(/^\| `([a-z][a-z0-9_]*\([^)`]*\))`/gm)].map((m) => m[1]))];
+    const conv = [...new Set([...cut.matchAll(/`([a-z0-9]+_to_[a-z0-9]+)`/g)].map((m) => m[1]))].filter((n) => n !== 'a_to_b' && n !== 'b_to_a');
+    core.splice(from + 2, to - from - 2,
+      `Psychrometrics (SI; each also as name_ip in I-P units) and air side and plant: ${calls.join(', ')}.`, '',
+      `Unit conversion, x in, x out: ${conv.join(', ')}.`, '',
+      'Their arguments, units and results: get_language_reference with topic "Psychrometrics", "Air side and plant" or "Unit conversion".', '');
+  }
+  const tail = errors ? REF_LINES.slice(errors.line, errors.end) : [];
+  return [...core, '## More detail', '',
+    'Each function and block has its own section, with details and an example program. Ask get_language_reference for one by its topic or function name (e.g. "pid", "ton", "Structs"), or "all" for the whole reference:', '',
+    TOPICS.join(' · '), '', ...tail].join('\n');
+}
+const REF_CORE = refCore();
+export function languageReference(topic) {
+  const t = String(topic ?? '').trim().toLowerCase().replace(/[`()]/g, '');
+  if (!t) return REF_CORE;
+  if (t === 'all' || t === 'full') return LANGUAGE_REFERENCE;
+  const words = (h) => h.title.toLowerCase().split(/[^a-z0-9_]+/);
+  let hit = HEADINGS.filter((h) => h.title.toLowerCase() === t || h.title.toLowerCase().startsWith(t + ':'));
+  if (!hit.length) hit = HEADINGS.filter((h) => words(h).includes(t) || h.title.toLowerCase().startsWith(t));
+  if (!hit.length) hit = HEADINGS.filter((h) => h.title.toLowerCase().includes(t));
+  // a section and one inside it: the outer one is enough
+  hit = hit.filter((h) => !hit.some((o) => o !== h && o.line < h.line && o.end >= h.end));
+  if (!hit.length) throw new ToolError(`no section "${topic}". Topics: ${HEADINGS.map((h) => h.title).join(' · ')}`);
+  return hit.slice(0, 4).map((h) => REF_LINES.slice(h.line, h.end).join('\n').trim()).join('\n\n');
+}
 
 const str = (description) => ({ type: 'string', description });
 const int = (description) => ({ type: 'integer', description });
@@ -38,8 +87,8 @@ const BOARD_ARG = str('Board profile name from list_boards (sets which IO slots 
 const BASE = [
   {
     name: 'get_language_reference',
-    description: 'The TinyScan language reference: program structure, declarations, types, statements, built-in functions, timers, limits. Read it before writing code.',
-    schema: { type: 'object', properties: {} },
+    description: 'The TinyScan language reference. Without a topic: the core (program structure, declarations, types, statements, every built-in function and HVAC block in a table, limits, errors), enough for most programs; read it once before writing code. With a topic: that section in full, with details and an example.',
+    schema: { type: 'object', properties: { topic: str('Optional: a section heading or function name, e.g. "pid", "Timers", "Structs", "Psychrometrics", or "all" for the whole reference (about twice the core).') } },
   },
   {
     name: 'list_examples',
@@ -53,8 +102,8 @@ const BASE = [
   },
   {
     name: 'list_boards',
-    description: 'The board profiles: how many DI, DO, AI, AO and PWM slots each has, their pins, and named slots such as LED or BOOT.',
-    schema: { type: 'object', properties: {} },
+    description: 'The board profiles: how many DI, DO, AI, AO and PWM slots each has, one line per board, and for the current board (or the one you name) its pins and named slots such as LED or BOOT.',
+    schema: { type: 'object', properties: { board: str('Optional: a board profile name, for its pins and named slots; "all" for every board\'s.') } },
   },
   {
     name: 'compile',
@@ -247,7 +296,7 @@ function simulate(a, ctx) {
 export function makeTools(ctx = {}) {
   const list = ctx.editor ? [...BASE, ...EDITOR] : BASE;
   const handlers = {
-    get_language_reference: () => LANGUAGE_REFERENCE,
+    get_language_reference: (a) => languageReference(a.topic),
     list_examples: async () => {
       const out = [];
       for (const n of await ctx.examples()) {
@@ -261,12 +310,17 @@ export function makeTools(ctx = {}) {
       if (!names.includes(a.name)) throw new ToolError(`no example "${a.name}"; examples: ${names.join(', ')}`);
       return ctx.example(a.name);
     },
-    list_boards: () => BOARDS.map((b) => {
-      const slots = KINDS.map((k) => `${b[k] ?? 0} ${k}`).join(', ');
-      const pins = b.pins ? '\n  pins: ' + KINDS.filter((k) => b.pins[k].length).map((k) => b.pins[k].map((p, i) => `${k}${i}=${p}`).join(' ')).join(' | ') : '';
-      const named = b.aliases ? `\n  named slots: ${Object.entries(b.aliases).map(([n, s]) => `${n}=${s}`).join(' ')}` : '';
-      return `${b.name}: ${slots}${b.firmware ? ` (${b.firmware})` : ''}${pins}${named}`;
-    }).join('\n'),
+    list_boards: (a) => {
+      const line = (b) => `${b.name}: ${KINDS.map((k) => `${b[k] ?? 0} ${k}`).join(', ')}${b.firmware ? ` (${b.firmware})` : ''}`;
+      const full = (b) => line(b)
+        + (b.pins ? '\n  pins: ' + KINDS.filter((k) => b.pins[k].length).map((k) => b.pins[k].map((p, i) => `${k}${i}=${p}`).join(' ')).join(' | ') : '')
+        + (b.aliases ? `\n  named slots: ${Object.entries(b.aliases).map(([n, s]) => `${n}=${s}`).join(' ')}` : '');
+      if (a.board === 'all') return BOARDS.map(full).join('\n');
+      let pick = a.board ? boardOf(a.board, ctx) : ctx.board?.();
+      if (pick && !BOARDS.includes(pick)) pick = BOARDS.find((b) => b.name === pick.name);
+      const head = pick ? `${a.board ? 'Board' : 'Current board'}: ${full(pick)}\n\nAll boards (pins and named slots: list_boards with board set to a name):\n` : 'Boards (pins and named slots: list_boards with board set to a name, or "all"):\n';
+      return head + BOARDS.map(line).join('\n');
+    },
     compile: (a) => { const board = boardOf(a.board, ctx); return compileText(compile(needSource(a), board), board); },
     simulate: (a) => simulate(a, ctx),
     disassemble: (a) => {
